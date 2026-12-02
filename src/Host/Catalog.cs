@@ -220,25 +220,29 @@ static class Catalog
                     throw new ArgumentException(f.Label + " is required.");
                 continue;
             }
-            var str = v.ValueKind == JsonValueKind.String ? v.GetString() : null;
-            bool valid = f.Kind switch
-            {
-                "text" => str is { Length: <= 8000 }
-                    && (!f.Required || !string.IsNullOrWhiteSpace(str)),
-                "choice" => str != null && f.Options!.Contains(str),
-                "bool" => v.ValueKind is JsonValueKind.True or JsonValueKind.False,
-                "time" => DateTimeOffset.TryParse(str, out _),
-                "date" => DateOnly.TryParseExact(str, "yyyy-MM-dd", out _),
-                "ingredients" => ValidIngredients(v),
-                _ => v.ValueKind == JsonValueKind.Number
-                    && v.TryGetDouble(out var n)
-                    && double.IsFinite(n)
-                    && !(n < f.Min || n > f.Max)
-                    && (f.Kind != "scale" || n == Math.Truncate(n)),
-            };
-            if (!valid)
+            if (!Accepts(f, v))
                 throw new ArgumentException("Check " + f.Label.ToLowerInvariant() + ".");
         }
+    }
+
+    internal static bool Accepts(Field f, JsonElement v)
+    {
+        var str = v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+        return f.Kind switch
+        {
+            "text" => str is { Length: <= 8000 }
+                && (!f.Required || !string.IsNullOrWhiteSpace(str)),
+            "choice" => str != null && f.Options!.Contains(str),
+            "bool" => v.ValueKind is JsonValueKind.True or JsonValueKind.False,
+            "time" => DateTimeOffset.TryParse(str, out _),
+            "date" => DateOnly.TryParseExact(str, "yyyy-MM-dd", out _),
+            "ingredients" => ValidIngredients(v),
+            _ => v.ValueKind == JsonValueKind.Number
+                && v.TryGetDouble(out var n)
+                && double.IsFinite(n)
+                && !(n < f.Min || n > f.Max)
+                && (f.Kind != "scale" || n == Math.Truncate(n)),
+        };
     }
 
     static bool ValidIngredients(JsonElement v)

@@ -30,6 +30,26 @@ try
     await Database.Initialize(db);
     await using var sql = await db.OpenConnectionAsync();
     var zone = TimeZoneInfo.FindSystemTimeZoneById("Europe/Amsterdam");
+    var coffeeLabel = JournalLabels.Get("Coffee");
+    Check(
+        DraftAssistant.ExplicitlyAbsent(coffeeLabel, "Ik heb geen koffie gedronken.")
+            && !DraftAssistant.ExplicitlyAbsent(coffeeLabel, "Ik dronk koffie zonder suiker.")
+            && !DraftAssistant.ExplicitlyAbsent(
+                coffeeLabel,
+                "Geen koffie bij het ontbijt, maar later wel een kop."
+            ),
+        "explicit absence applies only to a whole negative statement about the same entry type"
+    );
+    Check(
+        DraftAssistant.ResolveLocalTime("2026-03-28T08:15", zone)?.UtcDateTime
+            == new DateTime(2026, 3, 28, 7, 15, 0, DateTimeKind.Utc)
+            && DraftAssistant.ResolveLocalTime("2026-03-29T09:00", zone)?.UtcDateTime
+                == new DateTime(2026, 3, 29, 7, 0, 0, DateTimeKind.Utc)
+            && DraftAssistant.ResolveLocalTime("2026-03-29T02:30", zone) == null
+            && DraftAssistant.ResolveLocalTime("2026-10-25T02:30", zone) == null
+            && DraftAssistant.ResolveLocalTime("2026-10-25", zone) == null,
+        "draft timestamps use historical offsets and leave ambiguous, missing or nonexistent clock times for review"
+    );
     Check(
         (
             Database.Midnight(new(2026, 3, 30), zone) - Database.Midnight(new(2026, 3, 29), zone)
@@ -131,6 +151,24 @@ try
     start.Environment["OWNER_PASSWORD"] = password;
     start.Environment["LOCAL_HTTP"] = "true";
     start.Environment["KEY_DIRECTORY"] = keyPath.FullName;
+    await using var whisper = await DictationChecks.StartFixture();
+    var speechFile = Environment.GetEnvironmentVariable("LIFE_TEST_WHISPER_WAV");
+    start.Environment["WHISPER_URL"] =
+        speechFile == null
+            ? whisper.Urls.Single()
+            : Environment.GetEnvironmentVariable("LIFE_TEST_WHISPER_URL")
+                ?? "http://127.0.0.1:5189";
+    var evaluationModel = Environment.GetEnvironmentVariable("LIFE_TEST_OLLAMA_MODEL");
+    if (!string.IsNullOrWhiteSpace(evaluationModel))
+    {
+        var modelServer = new Uri(
+            Environment.GetEnvironmentVariable("LIFE_TEST_OLLAMA_URL") ?? "http://127.0.0.1:11434"
+        );
+        if (!modelServer.IsLoopback)
+            throw new Exception("The model evaluation requires a loopback Ollama server.");
+        start.Environment["OLLAMA_URL"] = modelServer.AbsoluteUri;
+        start.Environment["OLLAMA_MODEL"] = evaluationModel;
+    }
     start.Environment["HTTPS_PROXY"] = "http://127.0.0.1:1";
     start.Environment["NO_PROXY"] = "localhost,127.0.0.1";
     using var process = Process.Start(start)!;
@@ -144,7 +182,7 @@ try
         using var http = new HttpClient
         {
             BaseAddress = new Uri("http://127.0.0.1:" + port + "/api/v1/"),
-            Timeout = TimeSpan.FromSeconds(10),
+            Timeout = evaluationModel is null ? TimeSpan.FromSeconds(10) : TimeSpan.FromMinutes(4),
         };
         for (int i = 0; ; i++)
         {
@@ -443,6 +481,9 @@ try
         if (Environment.GetEnvironmentVariable("LIFE_BENCHMARK") == "1")
             await Benchmark.Run(sql, http, garmin, secret, today);
         await GarminAccountChecks.Run(http, sql, keys, today);
+        await DictationChecks.Run(http, sql, speechFile);
+        if (!string.IsNullOrWhiteSpace(evaluationModel))
+            await DutchJournalChecks.Run(http, sql, evaluationModel);
         Console.WriteLine("All checks passed.");
     }
     finally

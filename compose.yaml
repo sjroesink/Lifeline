@@ -28,6 +28,7 @@ services:
       LOCAL_HTTP: ${LOCAL_HTTP:-false}
       HA_URL: ${HA_URL:-}
       OLLAMA_URL: ${OLLAMA_URL:-}
+      WHISPER_URL: ${WHISPER_URL:-}
       OLLAMA_MODEL: ${OLLAMA_MODEL:-}
       GEMINI_KEY: ${GEMINI_KEY:-}
       GEMINI_MODEL: ${GEMINI_MODEL:-}

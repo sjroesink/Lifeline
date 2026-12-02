@@ -11,6 +11,7 @@ import {
   time,
 } from "./data";
 import { Ingredients } from "./Ingredients";
+import { VoiceInput } from "./VoiceInput";
 export type Edit = { type: string; values: Values; at: string; entry?: Entry };
 export function Modal({
   title,
@@ -146,6 +147,16 @@ export function JournalForm({
         </label>
         {type && (
           <InputFields type={type} values={values} fieldValue={fieldValue} />
+        )}
+        {key === "note" && (
+          <VoiceInput
+            onTranscript={(transcript) =>
+              setValues((old) => ({
+                ...old,
+                text: [old.text, transcript].filter(Boolean).join("\n"),
+              }))
+            }
+          />
         )}
         <details>
           <summary>{labels.saveAsFavorite}</summary>

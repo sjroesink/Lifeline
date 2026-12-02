@@ -53,6 +53,12 @@ User-defined entry types, favorites, ingredients and corrections work independen
 
 For a local text model, set `OLLAMA_URL` to the reachable Ollama server and `OLLAMA_MODEL` to an installed model. For optional external processing, set `GEMINI_KEY` and `GEMINI_MODEL`. Recreate the application service after editing environment settings. The input flow previews the exact payload, requests model processing, and lets the owner edit and confirm individual drafts. Journal, imports and statistical reports work with both providers disabled.
 
+For private Dutch dictation, run [whisper.cpp's HTTP server](https://github.com/ggml-org/whisper.cpp/tree/master/examples/server) with a multilingual model on your own machine. For a native Lifeline host, for example, run `whisper-server --host 127.0.0.1 --port 5189 -m ggml-base.bin` and set `WHISPER_URL=http://127.0.0.1:5189` before starting Lifeline. For Compose, use a private address reachable from the app container. Use HTTPS on a phone or loopback on a computer to grant microphone access.
+
+Open a note or **Uit tekst vastleggen**, record up to one minute and listen back. **Lokaal omzetten naar tekst** sends the recording to your configured Whisper server. Lifeline keeps the audio in memory and returns editable text. Dictating a note works with the text models disabled. For structured drafts, review the transcript before approving the separate model request, then confirm the entries you want to keep.
+
+On the Windows test host on 2026-12-02, whisper.cpp build b5907 with the multilingual base model transcribed a 3.59-second synthetic Dutch recording through the authenticated API. It split one compound word. A CPU-only Gemma 4 run (model manifest `c6eb396dbd59`, 8,192-token context) passed the five synthetic Dutch text cases in 4.4–15.8 seconds per request. The cases cover explicit negation, planned events, relative times across the spring clock change, multiple events, and unknown quantities. Earlier runs produced a false alcohol draft and missed a decaf label. Each result still goes through owner review. Set the model and endpoint explicitly on your installation.
+
 The MCP adapter is a separate **stdio client process** run by the owner's agent application. Install its dependencies with `npm ci --prefix src/Mcp`. Configure the agent to invoke `node` with the absolute path to `src/Mcp/server.mjs`, and set `LIFE_BASE_URL` to the private HTTPS deployment or loopback trial URL. The adapter exposes eight read-only report tools. In **Beheer → Analyse delen met een agent**, review a bounded server result, create a one-time grant and pass that grant to the corresponding tool. Grants expire after ten minutes and can be revoked in the app. A remote model may retain results once shared.
 
 ## Storage and recovery
@@ -81,6 +87,7 @@ To run the native host, provide `ConnectionStrings__Database` (an Npgsql connect
 | --- | --- |
 | API, imports and retention | Set `LIFE_TEST_DB` to a test PostgreSQL server where the role can create databases. Run `dotnet run --project tests/Checks -c Release`. It creates and removes a separate test database. Set `LIFE_BENCHMARK=1` for the optional five-year fixture. |
 | Mobile offline queue | On an isolated running installation set `LIFE_TEST_URL` and `LIFE_TEST_PASSWORD`. In `src/Web`, run `npx playwright install chromium` and `npx playwright test`. Set `LIFE_BROWSER_CHANNEL=msedge` to use an installed Edge browser. |
+| Dutch AI input | The API suite checks the Whisper HTTP contract against a local fixture. To exercise a real server, set `LIFE_TEST_WHISPER_URL`, `LIFE_TEST_WHISPER_WAV` (synthetic 16 kHz mono PCM, canonical 44-byte WAV header) and `LIFE_TEST_WHISPER_EXPECTED` (expected phrase). Set `LIFE_TEST_OLLAMA_MODEL` and optionally `LIFE_TEST_OLLAMA_URL` for the Dutch text corpus. It uses only synthetic input, a loopback model server, authenticated preview and draft routes, and verifies that unconfirmed drafts create zero entries. |
 | MCP protocol | Install `src/Mcp` dependencies. Provide the same test URL on loopback and owner password, then run `node src/Mcp/test.mjs`. |
 
 ## Roadmap status
@@ -91,4 +98,4 @@ The implemented vertical slice spans offline entry, correction, source ingestion
 
 The Linux release workflow exercises an encrypted restic backup and restore on fresh volumes. It verifies an original session key, a journal hash, a known night, a later erasure and paused integrations. The Garmin importer accepts uploads up to 1 GiB and individual FIT files up to 64 MiB. It inventories unrelated and invalid files, retains selected measurements by source digest and excludes erased days on replay. Keep the original export for future decoders.
 
-Later work includes a community adapter if a real data gap warrants one, speech and meal photos and open-ended natural-language analysis. The available MCP route uses per-report stdio grants. See the [implementation plan](docs/plan/README.md) and [roadmap acceptance criteria](docs/plan/06-roadmap-en-tests.md).
+Later work includes a community adapter if a real data gap warrants one, meal photos and open-ended natural-language analysis. The available MCP route uses per-report stdio grants. See the [implementation plan](docs/plan/README.md) and [roadmap acceptance criteria](docs/plan/06-roadmap-en-tests.md).

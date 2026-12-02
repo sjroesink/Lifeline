@@ -1,4 +1,5 @@
 {
+  "Explicit absence pattern": "^(?:(?:vandaag|gisteren|vanmiddag|vanmorgen|vanavond)\\s+)?(?:ik\\s+(?:heb|had|dronk|at|nam)\\s+)?(?:vandaag\\s+|gisteren\\s+)?geen\\s+(?:enkele\\s+)?{0}(?:\\s+(?:gedronken|gehad|genomen|gegeten))?[.!]?\\s*$",
   "Coffee": "Koffie",
   "Cups": "Koppen",
   "Kind": "Soort",

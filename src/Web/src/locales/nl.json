@@ -1,4 +1,13 @@
 {
+  "recordVoice": "Spraak opnemen (max. 1 minuut)",
+  "stopRecording": "Opname stoppen",
+  "listenToRecording": "Opname beluisteren",
+  "transcribeLocally": "Lokaal omzetten naar tekst",
+  "discardRecording": "Opname weggooien",
+  "transcribing": "Spraak wordt lokaal omgezet naar tekst…",
+  "preparingRecording": "Opname voorbereiden…",
+  "recordingFailed": "Opnemen is mislukt. Controleer de microfoontoegang en probeer het opnieuw.",
+  "transcriptionFailed": "Omzetten is mislukt. Je kunt deze opname opnieuw proberen.",
   "captureFromText": "Uit tekst vastleggen",
   "journalText": "Dagboektekst",
   "processing": "Verwerking",

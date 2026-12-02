@@ -2,6 +2,7 @@ import labels from "./locales/nl.json";
 import { useEffect, useState } from "react";
 import { EntryType, Values, api } from "./data";
 import { Modal, InputFields, formTime } from "./JournalForm";
+import { VoiceInput } from "./VoiceInput";
 type Draft = {
   id: string;
   type: string;
@@ -70,6 +71,16 @@ export function AssistantInput({
                   maxLength={8000}
                 />
               </label>
+              {!busy && (
+                <VoiceInput
+                  onTranscript={(transcript) => {
+                    setText((current) =>
+                      [current, transcript].filter(Boolean).join("\n"),
+                    );
+                    setPreview(null);
+                  }}
+                />
+              )}
               <label>
                 {labels.processing}
                 <select

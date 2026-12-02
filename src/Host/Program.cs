@@ -73,6 +73,9 @@ builder
     .Services.AddHttpClient("sources", client => client.Timeout = TimeSpan.FromSeconds(30))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 builder.Logging.AddFilter("System.Net.Http.HttpClient", LogLevel.Warning);
+builder
+    .Services.AddHttpClient("drafts", client => client.Timeout = TimeSpan.FromMinutes(3))
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 builder.Services.AddSingleton<SourceReader>();
 builder.Services.AddSingleton<Privacy>();
 builder.Services.AddSingleton<ReportShares>();
@@ -88,7 +91,7 @@ app.Use(
         ctx.Response.Headers.XContentTypeOptions = "nosniff";
         ctx.Response.Headers["Referrer-Policy"] = "no-referrer";
         ctx.Response.Headers["Content-Security-Policy"] =
-            "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
+            "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
         if (ctx.Request.Path.StartsWithSegments("/api"))
         {
             ctx.Response.Headers.CacheControl = "no-store";
@@ -153,6 +156,7 @@ Analysis.Map(api);
 Statistics.Map(api);
 Privacy.Map(api);
 DraftAssistant.Map(api);
+Dictation.Map(api);
 ReportShares.Map(api);
 PortableArchive.Map(api);
 app.MapGet("/health/ready", async () =>

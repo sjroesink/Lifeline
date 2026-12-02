@@ -1,0 +1,25 @@
+[
+  {
+    "name": "negation and future plan", "text": "Ik had vandaag geen hoofdpijn. Morgen wil ik weer koffie drinken.",
+    "expected": []
+  },
+  {
+    "name": "quantity and relative clock time", "text": "Gisteren om 08:15 dronk ik twee koppen cafeïnevrije koffie.",
+    "expected": [{ "type": "coffee", "observedAt": "2026-03-28T08:15:00+01:00", "values": {"cups": 2, "kind": "Cafeïnevrij"} }]
+  },
+  {
+    "name": "two distinct events across daylight saving time", "text": "Gisteren om 22:00 dronk ik 300 ml water. Vandaag om 09:00 had ik lichte hoofdpijn.",
+    "expected": [
+      { "type": "water", "observedAt": "2026-03-28T22:00:00+01:00", "values": {"ml": 300} },
+      { "type": "headache", "observedAt": "2026-03-29T09:00:00+02:00", "values": {"severity": "Licht"} }
+    ]
+  },
+  {
+    "name": "unknown water portion and time", "text": "Vanmiddag heb ik wat water gedronken, de hoeveelheid weet ik niet.",
+    "expected": [{ "type": "water", "observedAt": null, "absent": ["ml"] }]
+  },
+  {
+    "name": "observed event alongside denied exposure", "text": "Geen alcohol gedronken. Om 15:10 dronk ik een halve liter water.",
+    "expected": [{ "type": "water", "observedAt": "2026-03-29T15:10:00+02:00", "values": {"ml": 500} }]
+  }
+]
