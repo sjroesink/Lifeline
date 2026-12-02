@@ -22,7 +22,7 @@ De volgende dekking is vastgesteld in de officiële Personal-specificatie. Bewaa
 | Activiteiten en trainingen | Gepagineerde activiteitenlijst, detail, uitgevoerde workout en download van origineel activiteitsbestand. Onderzoek geplande trainingsschema's apart wanneer daar behoefte aan is. |
 | VO₂max | Datumreeks met sportfilter. Bewaar sport en meetdatum. |
 | Trainingsbelasting en hersteltijd | Het activiteitenschema bevat `activityTrainingLoad`. Voor een reeks acute/chronische belasting of resterende herstelduur is geen gelijkwaardig persoonlijk endpoint vastgesteld. `recoveryHeartRate` beschrijft herstelhartslag. |
-| Gewicht | Individuele wegingen en periodeoverzichten. Gebruik de individuele weging als feit en leid eigen dagoverzichten daaruit af. |
+| Gewicht | Lifeline gebruikt `/weight-service/weight/all/{startDate}/{endDate}`. Elke weging heeft een gewicht in kilogram en een GMT-meetmoment in epochmilliseconden. De afzonderlijke `range`-route bevat ook gemiddelden en aangrenzende wegingen. |
 
 ### Historie, kosten en limieten
 

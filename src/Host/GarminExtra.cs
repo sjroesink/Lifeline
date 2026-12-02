@@ -140,15 +140,25 @@ static class GarminExtra
                     );
                     break;
                 case "spo2":
-                    if (row.Number("avgSleepSpO2") is double avg && avg > 0)
+                    if (row.Number("avgSleepSpO2") is double avg && avg is > 0 and <= 100)
                         points.Add(new("spo2.sleep", midnight, avg, null, "%"));
                     ReadArray(
                         row,
                         "spO2SingleValues",
                         "spO2SingleValuesDescriptorList",
+                        "spo2ValueDescriptor",
+                        "spo2Reading",
+                        "spo2",
+                        "%",
+                        points
+                    );
+                    ReadArray(
+                        row,
+                        "spO2HourlyAverages",
+                        "spO2HourlyAveragesDescriptorList",
                         "spo2ValueDesc",
                         "spo2Level",
-                        "spo2",
+                        "spo2.hourly",
                         "%",
                         points
                     );
@@ -171,39 +181,56 @@ static class GarminExtra
     {
         var descriptors = row.Child(descriptorsKey);
         var values = row.Child(valuesKey);
-        if (descriptors.ValueKind != JsonValueKind.Array || values.ValueKind != JsonValueKind.Array)
+        if (values.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
             return;
+        if (values.ValueKind != JsonValueKind.Array)
+            throw new SourceProblem($"Garmin returned an invalid {valuesKey} list.");
+        if (values.GetArrayLength() == 0)
+            return;
+        if (descriptors.ValueKind != JsonValueKind.Array)
+            throw new SourceProblem($"Garmin omitted column definitions for {valuesKey}.");
+        // Preserve the abbreviated single-reading layout accepted by earlier importers.
+        if (metric == "spo2" && !descriptors.EnumerateArray().Any(d => d.String(prefix + "Key") != null))
+        {
+            prefix = "spo2ValueDesc";
+            valueKey = "spo2Level";
+        }
         var indexes = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var columns = new HashSet<int>();
         foreach (var d in descriptors.EnumerateArray())
+        {
             if (
-                d.String(prefix + "Key") is string key
-                && d.Number(prefix + "Index") is double index
-                && index >= 0
+                d.String(prefix + "Key") is not string key
+                || d.Child(prefix + "Index") is not { ValueKind: JsonValueKind.Number } number
+                || !number.TryGetInt32(out var index)
+                || index < 0
+                || !columns.Add(index)
+                || !indexes.TryAdd(key, index)
             )
-                indexes[key] = (int)index;
+                throw new SourceProblem($"Garmin returned invalid column definitions for {valuesKey}.");
+        }
         if (
             !indexes.TryGetValue("timestamp", out var time)
             || !indexes.TryGetValue(valueKey, out var value)
         )
-            return;
+            throw new SourceProblem($"Garmin returned unknown columns for {valuesKey}.");
         foreach (var v in values.EnumerateArray())
+        {
             if (
-                v.ValueKind == JsonValueKind.Array
-                && v.GetArrayLength() > Math.Max(time, value)
-                && v[time].ValueKind == JsonValueKind.Number
-                && v[time].TryGetInt64(out var ms)
-                && v[value].ValueKind == JsonValueKind.Number
-                && v[value].TryGetDouble(out var level)
-                && level >= 0
+                v.ValueKind != JsonValueKind.Array
+                || v.GetArrayLength() <= Math.Max(time, value)
             )
-                points.Add(
-                    new(
-                        metric,
-                        DateTimeOffset.FromUnixTimeMilliseconds(ms).UtcDateTime,
-                        level,
-                        null,
-                        unit
-                    )
-                );
+                throw new SourceProblem($"Garmin returned a short measurement row for {valuesKey}.");
+            var reading = v[value];
+            if (reading.ValueKind == JsonValueKind.Null)
+                continue;
+            if (reading.ValueKind != JsonValueKind.Number || !reading.TryGetDouble(out var level))
+                throw new SourceProblem($"Garmin returned a nonnumeric reading for {valuesKey}.");
+            if (level < 0 || (unit == "%" && level is 0 or > 100))
+                continue;
+            if (v[time].ValueKind != JsonValueKind.Number || !v[time].TryGetInt64(out var ms))
+                throw new SourceProblem($"Garmin returned an invalid measurement time for {valuesKey}.");
+            points.Add(new(metric, DateTimeOffset.FromUnixTimeMilliseconds(ms).UtcDateTime, level, null, unit));
+        }
     }
 }

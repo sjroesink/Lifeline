@@ -1,6 +1,11 @@
 import labels from "./locales/nl.json";
 import { useEffect, useState } from "react";
 import { api, seriesPath, time } from "./data";
+const metricLabels: Record<string, string> = {
+  spo2: labels.oxygenSample,
+  "spo2.hourly": labels.oxygenHourly,
+  "spo2.sleep": labels.oxygenSleep,
+};
 type Series = {
   source: string;
   label: string;
@@ -54,7 +59,8 @@ export function Series({ day, zone }: { day: string; zone: string }) {
             <select value={index} onChange={(e) => setIndex(+e.target.value)}>
               {series.map((s, i) => (
                 <option key={i} value={i}>
-                  {s.label} · {s.metric} {s.unit || labels.noUnitSpecified} ·{" "}
+                  {s.label} · {metricLabels[s.metric] ?? s.metric}{" "}
+                  {s.unit || labels.noUnitSpecified} ·{" "}
                   {s.first} – {s.last}
                 </option>
               ))}
