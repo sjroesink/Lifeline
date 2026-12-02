@@ -14,6 +14,9 @@ type Source = {
   lastError: string | null;
   oldest: string | null;
   pending: number;
+  liveEnabled: boolean;
+  liveStatus: string;
+  liveReceivedAt: string | null;
 };
 export function Manage({
   types,
@@ -201,6 +204,40 @@ export function Manage({
             )}
             {s.kind === "ha" && (
               <>
+                <label className="check">
+                  <input
+                    type="checkbox"
+                    checked={s.liveEnabled}
+                    onChange={(event) => {
+                      const action = event.target.checked
+                        ? "live-on"
+                        : "live-off";
+                      void act(() =>
+                        api("/connections/" + s.id + "/sync", "POST", {
+                          action,
+                        }),
+                      );
+                    }}
+                  />
+                  {labels.liveUpdates}
+                </label>
+                {s.liveEnabled && (
+                  <p>
+                    {s.paused
+                      ? labels.paused
+                      : ((
+                          {
+                            connected: labels.liveConnected,
+                            connecting: labels.liveConnecting,
+                            retrying: labels.liveRetrying,
+                            credentials: labels.liveCredentials,
+                          } as Record<string, string>
+                        )[s.liveStatus] ?? labels.liveConnecting)}
+                    {s.liveReceivedAt &&
+                      " · " +
+                        new Date(s.liveReceivedAt).toLocaleString("nl-NL")}
+                  </p>
+                )}
                 <label>
                   {labels.renamedEntityId}
                   <input

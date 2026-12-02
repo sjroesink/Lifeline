@@ -63,6 +63,7 @@ static class Sources
                 """
                 SELECT id,kind,label,entity,paused,interval_minutes AS "intervalMinutes",last_success AS "lastSuccess",
                   last_error AS "lastError",next_run AS "nextRun",start_day AS "startDay",
+                  live_enabled AS "liveEnabled",live_status AS "liveStatus",live_received_at AS "liveReceivedAt",
                   (SELECT count(*) FROM sync_jobs j WHERE j.source_id=s.id AND j.due_at<=now()) pending,
                   (SELECT min(day) FROM source_windows w WHERE w.source_id=s.id AND record_count>0) oldest
                 FROM sources s ORDER BY label
@@ -215,6 +216,24 @@ static class Sources
                     );
                 switch (input.Action)
                 {
+                    case "live-on":
+                    case "live-off":
+                        if (kind != "ha")
+                            throw new ArgumentException(
+                                "Live updates require a Home Assistant entity."
+                            );
+                        bool enabled = input.Action == "live-on";
+                        await c.ExecuteAsync(
+                            "UPDATE sources SET live_enabled=@enabled,live_status=@status WHERE id=@id",
+                            new
+                            {
+                                id,
+                                enabled,
+                                status = enabled ? "connecting" : "off",
+                            },
+                            tx
+                        );
+                        break;
                     case "pause":
                         await c.ExecuteAsync(
                             "UPDATE sources SET paused=true WHERE id=@id",

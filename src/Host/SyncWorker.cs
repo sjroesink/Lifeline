@@ -44,8 +44,10 @@ sealed class SyncWorker(
         await c.ExecuteAsync(
             """
             INSERT INTO sync_jobs(source_id,day)
-            SELECT s.id,@today FROM sources s WHERE NOT s.paused AND start_day<=@today
-              AND NOT EXISTS(SELECT FROM excluded_days x WHERE x.source_id=s.id AND x.day=@today)
+            SELECT s.id,first_day+n FROM sources s
+            CROSS JOIN LATERAL (SELECT coalesce(max(day)+1,s.start_day) AS first_day FROM sync_jobs j WHERE j.source_id=s.id) pending
+            CROSS JOIN LATERAL generate_series(0,CAST(@today AS date)-first_day) n
+            WHERE NOT s.paused AND NOT EXISTS(SELECT FROM excluded_days x WHERE x.source_id=s.id AND x.day=first_day+n)
             ON CONFLICT DO NOTHING
             """,
             new { today },
@@ -137,12 +139,13 @@ sealed class SyncWorker(
         return true;
     }
 
-    static async Task Store(
+    internal static async Task Store(
         NpgsqlConnection c,
         NpgsqlTransaction tx,
         SourceRow source,
         DateOnly day,
-        Batch batch
+        Batch batch,
+        bool completeWindow = true
     )
     {
         var raw = batch.Raw.GetRawText();
@@ -221,6 +224,8 @@ sealed class SyncWorker(
                 },
                 tx
             );
+        if (!completeWindow)
+            return;
         await c.ExecuteAsync(
             """
             INSERT INTO source_windows(source_id,dataset,day,record_count) VALUES(@id,@dataset,@day,@count)

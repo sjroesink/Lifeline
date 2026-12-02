@@ -382,6 +382,25 @@ try
             "restored sources are paused"
         );
         await GarminFileChecks.Run(http, sql, garmin);
+        await HomeLiveChecks.Run(http, sql, secret);
+        var catchup = Guid.NewGuid();
+        await sql.ExecuteAsync(
+            """
+            INSERT INTO sources(id,kind,label,base_url,secret,entity,interval_minutes,start_day,backfill_day,next_run)
+            VALUES(@id,'ha','Offline fixture','http://fixture.invalid','','sensor.fixture',10,CAST(@today AS date)-3,CAST(@today AS date)-3,'infinity');
+            INSERT INTO sync_jobs(source_id,day) VALUES(@id,CAST(@today AS date)-3);
+            INSERT INTO excluded_days VALUES(@id,CAST(@today AS date)-1)
+            """,
+            new { id = catchup, today }
+        );
+        await worker.RunOne(default);
+        Check(
+            await sql.ExecuteScalarAsync<int>(
+                "SELECT count(*) FROM sync_jobs WHERE source_id=@id",
+                new { id = catchup }
+            ) == 3,
+            "downtime schedules all missed days except erased days"
+        );
         if (Environment.GetEnvironmentVariable("LIFE_BENCHMARK") == "1")
             await Benchmark.Run(sql, http, garmin, ha, today);
         Console.WriteLine("All checks passed.");

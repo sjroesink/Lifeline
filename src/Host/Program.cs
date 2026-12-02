@@ -77,6 +77,7 @@ builder.Services.AddSingleton<SourceReader>();
 builder.Services.AddSingleton<Privacy>();
 builder.Services.AddSingleton<ReportShares>();
 builder.Services.AddHostedService<SyncWorker>();
+builder.Services.AddHostedService<HomeLiveWorker>();
 var app = builder.Build();
 var db = app.Services.GetRequiredService<NpgsqlDataSource>();
 await Database.Initialize(db);

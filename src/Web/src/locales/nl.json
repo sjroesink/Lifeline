@@ -303,5 +303,10 @@
   "trainingSessions": "Trainingen",
   "trainingSession": "Training",
   "fitMatched": "API en bestand komen overeen op starttijd, duur en afstand.",
-  "fitReview": "Meerdere bronnen melden dezelfde starttijd. Controleer deze registraties."
+  "fitReview": "Meerdere bronnen melden dezelfde starttijd. Controleer deze registraties.",
+  "liveUpdates": "Wijzigingen van deze entity live volgen",
+  "liveConnecting": "Verbinding met Home Assistant wordt geopend.",
+  "liveConnected": "Liveverbinding actief",
+  "liveRetrying": "Liveverbinding onderbroken. Nieuwe poging volgt automatisch.",
+  "liveCredentials": "Controleer het Home Assistant-token voor de liveverbinding."
 }

@@ -64,6 +64,12 @@ static class PortableArchive
                             createdAt = DateTime.UtcNow,
                             encoding = "UTF-8",
                             origin = "Garmin, Home Assistant and journal entries",
+                            liveSources = (
+                                await c.QueryAsync<Guid>(
+                                    "SELECT id FROM sources WHERE live_enabled",
+                                    transaction: tx
+                                )
+                            ).ToArray(),
                             definitions = "entry_types.csv",
                             units = "points.unit",
                         },
@@ -135,11 +141,14 @@ static class PortableArchive
             var manifest = zip.GetEntry("manifest.json");
             if (manifest == null)
                 return Results.BadRequest(new { error = "Missing manifest." });
+            Guid[] liveSources = [];
             using (var stream = manifest.Open())
             {
                 using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: ct);
                 if (doc.RootElement.String("format") != "daglicht-csv-1")
                     return Results.BadRequest(new { error = "Unknown archive format." });
+                if (doc.RootElement.TryGetProperty("liveSources", out var live))
+                    liveSources = live.Deserialize<Guid[]>() ?? [];
             }
             await using var c = await db.OpenConnectionAsync(ct);
             await using var tx = await c.BeginTransactionAsync(ct);
@@ -206,6 +215,11 @@ static class PortableArchive
                 }
                 await c.ExecuteAsync("DROP TABLE stage", transaction: tx);
             }
+            await c.ExecuteAsync(
+                "UPDATE sources SET live_enabled=true WHERE kind='ha' AND id=ANY(@liveSources)",
+                new { liveSources },
+                tx
+            );
             // Existing local deletion markers take precedence over an older imported archive.
             await c.ExecuteAsync(
                 """
