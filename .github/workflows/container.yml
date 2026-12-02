@@ -73,11 +73,27 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-          docker push "$LIFELINE_IMAGE"
-          docker buildx imagetools inspect "$LIFELINE_IMAGE"
-          branch_head=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
-          if [[ "$branch_head" == "$GITHUB_SHA" ]]; then
-            docker tag "$LIFELINE_IMAGE" "$IMAGE:latest"
-            docker push "$IMAGE:latest"
-          fi
+          set -o pipefail
+          retry() {
+            local delay
+            for delay in 5 15; do
+              if "$@"; then return 0; fi
+              printf 'Release operation failed. Retrying in %s seconds.\n' "$delay" >&2
+              sleep "$delay"
+            done
+            "$@"
+          }
+          registry_login() {
+            printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          }
+          publish_latest() {
+            local branch_head
+            branch_head=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha) || return 1
+            if [[ "$branch_head" == "$GITHUB_SHA" ]]; then
+              docker tag "$LIFELINE_IMAGE" "$IMAGE:latest" && docker push "$IMAGE:latest"
+            fi
+          }
+          retry registry_login
+          retry docker push "$LIFELINE_IMAGE"
+          retry docker buildx imagetools inspect "$LIFELINE_IMAGE"
+          retry publish_latest
