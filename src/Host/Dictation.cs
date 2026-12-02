@@ -94,7 +94,7 @@ static class Dictation
                     );
                 }
             }
-        );
+        ).WithBinaryBody("audio/wav");
 
     static bool ValidHeader(byte[] header, uint size) =>
         header.AsSpan(0, 4).SequenceEqual("RIFF"u8)

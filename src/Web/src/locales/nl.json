@@ -1,4 +1,5 @@
 {
+  "invalidApiResponse": "De server gaf een onverwacht antwoord. Vernieuw de pagina en probeer het opnieuw.",
   "recordVoice": "Spraak opnemen (max. 1 minuut)",
   "stopRecording": "Opname stoppen",
   "listenToRecording": "Opname beluisteren",

@@ -186,6 +186,8 @@ dotnet build src/Host/Life.csproj -c Release
 
 To run the native host, provide `ConnectionStrings__Database` (an Npgsql connection string), `OWNER_PASSWORD`, a persistent `KEY_DIRECTORY` and `LIFE_ZONE`. For a private local development instance, use `ASPNETCORE_URLS=http://127.0.0.1:5080` and `LOCAL_HTTP=true`, then run `dotnet run --project src/Host`.
 
+The signed-in owner can download the OpenAPI document at `/api/v1/openapi/v1.json`. To regenerate the web client types after a route change, set `LIFE_TEST_OPENAPI` to an absolute output filename in an existing temporary directory and run the API checks below. In `src/Web`, run `npm run api:generate -- <absolute-path-to-json>`. The release test regenerates the declaration from the running container and checks it against the committed version. Session handling, Garmin account settings, source status and measurement series use the generated contract. Some older report handlers still return SQL-generated JSON with the shape documented by their integration tests.
+
 | Check | How to run |
 | --- | --- |
 | API, imports and retention | Set `LIFE_TEST_DB` to a test PostgreSQL server where the role can create databases. Run `dotnet run --project tests/Checks -c Release`. It creates and removes a separate test database. Set `LIFE_BENCHMARK=1` for the optional five-year fixture. |

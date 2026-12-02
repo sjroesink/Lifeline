@@ -15,6 +15,7 @@ static class GarminFiles
     public static void Map(RouteGroupBuilder api)
     {
         api.MapPost("/garmin-files/{operation}", Handle)
+            .WithBinaryBody("application/octet-stream", "application/zip")
             .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(MaxUpload));
         api.MapGet("/activities", (DateOnly day, NpgsqlDataSource db, TimeZoneInfo zone) =>
             Database.List(

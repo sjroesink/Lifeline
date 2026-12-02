@@ -1,15 +1,9 @@
 import { useEffect, useState } from "react";
-import { api, dayShift } from "./data";
+import { ownerApi, requireData, dayShift } from "./data";
 import labels from "./locales/nl.json";
 
-type Summary = {
-  day: string;
-  records: number;
-  numeric: number;
-  minimum: number | null;
-  median: number | null;
-  maximum: number | null;
-};
+import type { components } from "./owner-api";
+type Summary = components["schemas"]["SeriesDaySummary"];
 
 const number = new Intl.NumberFormat("nl-NL", { maximumSignificantDigits: 5 });
 const display = (value: number | null) =>
@@ -26,11 +20,7 @@ export function SeriesHistory({
 }) {
   const { source, dataset, metric, unit } = series;
   const from = dayShift(end, 1 - days);
-  const path =
-    "/series/" +
-    source +
-    "/daily?" +
-    new URLSearchParams({ dataset, metric, unit, from, to: end });
+  const path = JSON.stringify([source, dataset, metric, unit, from, end]);
   const [report, setReport] = useState<{
     path: string;
     rows: Summary[];
@@ -38,7 +28,14 @@ export function SeriesHistory({
   }>();
   useEffect(() => {
     let active = true;
-    api<Summary[]>(path)
+    ownerApi
+      .GET("/api/v1/series/{source}/daily", {
+        params: {
+          path: { source },
+          query: { dataset, metric, unit, from, to: end },
+        },
+      })
+      .then(requireData)
       .then((rows) => {
         if (active) setReport({ path, rows });
       })
@@ -48,7 +45,7 @@ export function SeriesHistory({
     return () => {
       active = false;
     };
-  }, [path]);
+  }, [path, source, dataset, metric, unit, from, end]);
   if (report?.path !== path) return <p role="status">{labels.calculating}</p>;
   if (report.error) return <p role="alert">{report.error}</p>;
   const rows = report.rows;
@@ -74,10 +71,20 @@ export function SeriesHistory({
             role="img"
             aria-label={labels.seriesHistoryLegend}
           >
-            <text x="0" y={y(high) + 4}>{display(high)}</text>
-            {low !== high && <text x="0" y={y(low) + 4}>{display(low)}</text>}
-            <text x="62" y="120">{from}</text>
-            <text x="496" y="120" textAnchor="end">{end}</text>
+            <text x="0" y={y(high) + 4}>
+              {display(high)}
+            </text>
+            {low !== high && (
+              <text x="0" y={y(low) + 4}>
+                {display(low)}
+              </text>
+            )}
+            <text x="62" y="120">
+              {from}
+            </text>
+            <text x="496" y="120" textAnchor="end">
+              {end}
+            </text>
             {rows.map((r, i) => {
               if (r.median == null || r.minimum == null || r.maximum == null)
                 return null;

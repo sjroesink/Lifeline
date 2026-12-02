@@ -44,8 +44,9 @@ static class PortableArchive
 
     public static void Map(RouteGroupBuilder api)
     {
-        api.MapGet("/archive", Export);
+        api.MapGet("/archive", Export).Produces<Stream>(200, "application/zip");
         api.MapPost("/archive/import", Import)
+            .WithBinaryBody("application/zip")
             .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(ArchiveLimit));
     }
 

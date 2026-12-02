@@ -9,7 +9,6 @@ static class SeriesPoints
 {
     sealed record Selection(Guid Source, DateOnly Day, string Metric, string? Dataset, string? Unit);
     sealed record Cursor(Selection Selection, DateTime At, string LastDataset);
-    sealed record Reading(DateTime At, string Dataset, double? Value, string? State, string Unit);
 
     const string Filter = """
         FROM points p WHERE source_id=@source AND metric=@metric AND day=@day
@@ -40,7 +39,7 @@ static class SeriesPoints
             args.Add("lastDataset", position.LastDataset);
         }
         await using var connection = await db.OpenConnectionAsync(ct);
-        var rows = (await connection.QueryAsync<Reading>(new CommandDefinition(
+        var rows = (await connection.QueryAsync<SeriesReading>(new CommandDefinition(
             "SELECT observed_at AS at,dataset,value,state,unit " + Filter + after +
             " ORDER BY observed_at,dataset LIMIT @limit", args, cancellationToken: ct))).AsList();
         string? nextCursor = null;
@@ -51,7 +50,7 @@ static class SeriesPoints
             nextCursor = WebEncoders.Base64UrlEncode(JsonSerializer.SerializeToUtf8Bytes(
                 new Cursor(selection, last.At, last.Dataset)));
         }
-        return Results.Ok(new { points = rows, nextCursor });
+        return Results.Ok(new MeasurementPage(rows, nextCursor));
     }
 
     static Cursor Decode(string token, Selection selection)

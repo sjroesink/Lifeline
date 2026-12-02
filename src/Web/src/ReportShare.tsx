@@ -1,6 +1,13 @@
 import labels from "./locales/nl.json";
 import { useRef, useState } from "react";
-import { api, localDate, seriesPath, readMeasurementPage } from "./data";
+import {
+  api,
+  localDate,
+  listSeries,
+  type SeriesDescriptor,
+  seriesPath,
+  readMeasurementPage,
+} from "./data";
 import { coveragePath } from "./SourceCoverage";
 import {
   PeriodFields,
@@ -33,15 +40,7 @@ export function ReportShare({
     [x, setX] = useState("sleep"),
     [y, setY] = useState("hrv"),
     [lag, setLag] = useState(0);
-  const [series, setSeries] = useState<
-      {
-        source: string;
-        label: string;
-        metric: string;
-        unit: string;
-        dataset: string;
-      }[]
-    >([]),
+  const [series, setSeries] = useState<SeriesDescriptor[]>([]),
     [index, setIndex] = useState(0);
   const [dates, setDates] = useState(() =>
     previousPeriods(localDate(), "month"),
@@ -116,7 +115,8 @@ export function ReportShare({
       let data: unknown;
       if (kind === "get_series") {
         const page = await readMeasurementPage(
-          query[kind],
+          selected,
+          day,
           cursors[cursors.length - 1],
         );
         if (current !== revision.current) return;
@@ -232,7 +232,7 @@ export function ReportShare({
               }
               if (e.target.value === "get_series")
                 try {
-                  setSeries(await api("/series"));
+                  setSeries(await listSeries());
                 } catch (err) {
                   setError((err as Error).message);
                 }

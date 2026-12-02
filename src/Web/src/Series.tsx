@@ -1,6 +1,6 @@
 import labels from "./locales/nl.json";
 import { useEffect, useState } from "react";
-import { api, seriesPath } from "./data";
+import { listSeries, type SeriesDescriptor, seriesPath } from "./data";
 import { SeriesDay } from "./SeriesDay";
 import { SeriesHistory } from "./SeriesHistory";
 const metricLabels: Record<string, string> = {
@@ -10,18 +10,9 @@ const metricLabels: Record<string, string> = {
   "spo2.hourly": labels.oxygenHourly,
   "spo2.sleep": labels.oxygenSleep,
 };
-type Series = {
-  source: string;
-  label: string;
-  dataset: string;
-  metric: string;
-  unit: string;
-  first: string;
-  last: string;
-};
 export function Series({ day, zone }: { day: string; zone: string }) {
   const [open, setOpen] = useState(false),
-    [series, setSeries] = useState<Series[]>([]),
+    [series, setSeries] = useState<SeriesDescriptor[]>([]),
     [index, setIndex] = useState(0),
     [days, setDays] = useState(1),
     [error, setError] = useState("");
@@ -29,7 +20,7 @@ export function Series({ day, zone }: { day: string; zone: string }) {
     let active = true;
     if (open) {
       setError("");
-      api<Series[]>("/series")
+      listSeries()
         .then((rows) => {
           if (active) setSeries(rows);
         })
@@ -91,7 +82,7 @@ export function Series({ day, zone }: { day: string; zone: string }) {
         {open && series[index] && days === 1 && (
           <SeriesDay
             key={seriesPath(series[index], day)}
-            path={seriesPath(series[index], day)}
+            series={series[index]}
             day={day}
             zone={zone}
           />

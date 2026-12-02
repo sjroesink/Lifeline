@@ -71,6 +71,7 @@ builder
         };
     });
 builder.Services.AddAuthorization();
+ApiContract.Configure(builder.Services);
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = 429;
@@ -151,15 +152,17 @@ app.MapPost("/api/v1/login", async (Login input, HttpContext ctx) =>
         );
         return Results.NoContent();
     })
-    .RequireRateLimiting("signin");
+    .RequireRateLimiting("signin")
+    .Produces(204).Produces(401).Produces(429);
+app.MapOpenApi("/api/v1/openapi/{documentName}.json").RequireAuthorization();
 var api = app.MapGroup("/api/v1").RequireAuthorization();
 api.MapGet("/mcp/clients", () => mcp.Clients);
-api.MapGet("/session", () => new { owner = "owner", zone = zone.Id });
+api.MapGet("/session", () => new OwnerSession("owner", zone.Id));
 api.MapPost("/logout", async (HttpContext ctx) =>
 {
     await ctx.SignOutAsync();
     return Results.NoContent();
-});
+}).Produces(204);
 Journal.Map(api);
 Sources.Map(api);
 GarminFiles.Map(api);

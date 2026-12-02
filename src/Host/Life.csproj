@@ -7,6 +7,7 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Checks" />
     <PackageReference Include="Garmin.FIT.Sdk" Version="21.223.0" />
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.15" />
     <PackageReference Include="Npgsql" Version="10.0.3" />
     <PackageReference Include="Dapper" Version="2.1.89" />
     <PackageReference Include="System.IO.Hashing" Version="10.0.12" />

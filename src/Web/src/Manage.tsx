@@ -1,27 +1,20 @@
 import labels from "./locales/nl.json";
 import { useEffect, useState } from "react";
-import { EntryType, Field, api, dayShift, localDate } from "./data";
+import {
+  EntryType,
+  Field,
+  api,
+  ownerApi,
+  requireData,
+  type SourceStatus,
+  dayShift,
+  localDate,
+} from "./data";
 import { ReportShare } from "./ReportShare";
 import { SourceCoverage } from "./SourceCoverage";
 import { GarminAccount } from "./GarminAccount";
 import { GarminFileImport } from "./GarminFiles";
-type Source = {
-  id: string;
-  kind: string;
-  label: string;
-  entity: string;
-  paused: boolean;
-  intervalMinutes: number;
-  lastSuccess: string | null;
-  nextRun: string;
-  lastError: string | null;
-  oldest: string | null;
-  startDay: string;
-  pending: number;
-  liveEnabled: boolean;
-  liveStatus: string;
-  liveReceivedAt: string | null;
-};
+type Source = SourceStatus;
 function EarlierHistory({
   source,
   reload,
@@ -133,7 +126,7 @@ export function Manage({
     [coverageSource, setCoverageSource] = useState("");
   const weather = kind === "weather" || kind === "air";
   async function load() {
-    setSources(await api<Source[]>("/connections"));
+    setSources(requireData(await ownerApi.GET("/api/v1/connections")));
   }
   useEffect(() => {
     load().catch((e) => setMessage(e.message));

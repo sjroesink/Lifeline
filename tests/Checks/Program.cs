@@ -291,7 +291,25 @@ try
             "CSRF protection"
         );
         http.DefaultRequestHeaders.Add("X-Life-Request", "1");
+        Check((await http.GetAsync("openapi/v1.json")).StatusCode == HttpStatusCode.Unauthorized,
+            "owner API contract requires a signed-in session");
         (await http.PostAsJsonAsync("login", new { password })).EnsureSuccessStatusCode();
+        using (var response = await http.GetAsync("openapi/v1.json"))
+        {
+            response.EnsureSuccessStatusCode();
+            var schema = await response.Content.ReadAsStringAsync();
+            var document = JsonSerializer.Deserialize<JsonElement>(schema);
+            var paths = document.GetProperty("paths");
+            Check(response.Headers.CacheControl?.NoStore == true &&
+                paths.EnumerateObject().All(p => p.Name.StartsWith("/api/v1/", StringComparison.Ordinal)) &&
+                paths.GetProperty("/api/v1/series/{source}/points").GetProperty("get")
+                    .GetProperty("responses").GetProperty("200").GetProperty("content")
+                    .GetProperty("application/json").GetProperty("schema").GetProperty("oneOf").GetArrayLength() == 2 &&
+                document.GetProperty("components").GetProperty("securitySchemes").GetProperty("OwnerSession")
+                    .String("name") == "Life.Session", "private owner contract includes both measurement response shapes");
+            if (Environment.GetEnvironmentVariable("LIFE_TEST_OPENAPI") is { Length: > 0 } destination)
+                await File.WriteAllTextAsync(destination, schema);
+        }
         var mealId = Guid.NewGuid();
         var portions = JsonSerializer.Deserialize<JsonElement>(
             """[{"name":"oats"},{"name":"milk","grams":80,"portionOrigin":"estimated","kcal":65,"nutritionOrigin":"reference","reference":"fixture label v1"}]"""

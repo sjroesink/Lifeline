@@ -139,8 +139,17 @@ static class Analysis
                 """);
         }
         api.MapGet("/metrics", (bool? byDataset, NpgsqlDataSource db) => Catalog(db, byDataset == true));
-        api.MapGet("/series", (NpgsqlDataSource db) => Catalog(db, true));
-        api.MapGet("/series/{source:guid}/points", SeriesPoints.Read);
+        api.MapGet("/series", (NpgsqlDataSource db) => Catalog(db, true)).Produces<SeriesDescriptor[]>();
+        api.MapGet("/series/{source:guid}/points", SeriesPoints.Read)
+            .Produces<MeasurementPage>().Produces(400)
+            .WithDescription("Supply pageSize (1–1000) or cursor to receive a page. Omitting both returns up to 10,000 readings in a legacy array.")
+            .AddOpenApiOperationTransformer(async (operation, context, ct) =>
+            {
+                operation.Parameters!.Add(ApiContract.Unit(false));
+                var media = operation.Responses!["200"].Content!["application/json"];
+                var legacy = await context.GetOrCreateSchemaAsync(typeof(LegacyReading[]), cancellationToken: ct);
+                media.Schema = new Microsoft.OpenApi.OpenApiSchema { OneOf = [media.Schema!, legacy] };
+            });
         api.MapGet("/series/{source:guid}/daily", (Guid source, string metric, string dataset,
             DateOnly from, DateOnly to, HttpRequest request, NpgsqlDataSource db) =>
         {
@@ -162,7 +171,12 @@ static class Analysis
                 FROM (SELECT @from::date+i AS day FROM generate_series(0,@to::date-@from::date) i) dates
                 LEFT JOIN daily d USING(day) ORDER BY dates.day
                 """, new { source, metric, dataset, unit = unit.ToString(), from, to });
-        });
+        }).Produces<SeriesDaySummary[]>().Produces(400)
+            .AddOpenApiOperationTransformer((operation, _, _) =>
+            {
+                operation.Parameters!.Add(ApiContract.Unit(true));
+                return Task.CompletedTask;
+            });
         api.MapGet(
             "/analyses/compare",
             async (DateOnly end, int days, NpgsqlDataSource db, TimeZoneInfo zone) =>

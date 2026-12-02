@@ -1,3 +1,5 @@
+import createClient from "openapi-fetch";
+import type { components, paths } from "./owner-api";
 import labels from "./locales/nl.json";
 import type { Pixels } from "./MealPhoto";
 export type Ingredient = {
@@ -95,20 +97,54 @@ export function seriesPath(
   if (series.dataset) query.set("dataset", series.dataset);
   return "/series/" + series.source + "/points?" + query;
 }
-export type MeasurementPage = {
-  points: {
-    at: string;
-    dataset: string;
-    value: number | null;
-    state: string | null;
-    unit: string;
-  }[];
-  nextCursor: string | null;
-};
-export function readMeasurementPage(path: string, cursor: string | null) {
-  const query = new URLSearchParams({ pageSize: "100" });
-  if (cursor) query.set("cursor", cursor);
-  return api<MeasurementPage>(path + "&" + query);
+export type MeasurementPage = components["schemas"]["MeasurementPage"];
+export type SeriesDescriptor = components["schemas"]["SeriesDescriptor"];
+export type SourceStatus = components["schemas"]["SourceStatus"];
+
+export const ownerApi = createClient<paths>({
+  baseUrl: location.origin,
+  cache: "no-store",
+  fetch: async (request) => {
+    const response = await fetch(request);
+    await checkResponse(response);
+    return response;
+  },
+});
+export const writeHeaders = { "X-Life-Request": "1" } as const;
+
+export function requireData<T>(result: { data?: T }): T {
+  if (result.data === undefined) throw new Error(labels.invalidApiResponse);
+  return result.data;
+}
+export async function listSeries() {
+  return requireData(await ownerApi.GET("/api/v1/series"));
+}
+export async function readSession() {
+  return requireData(await ownerApi.GET("/api/v1/session"));
+}
+export async function readMeasurementPage(
+  series: SeriesDescriptor,
+  day: string,
+  cursor: string | null,
+) {
+  const { source, dataset, metric, unit } = series;
+  const page = requireData(
+    await ownerApi.GET("/api/v1/series/{source}/points", {
+      params: {
+        path: { source },
+        query: {
+          dataset,
+          metric,
+          unit,
+          day,
+          pageSize: 100,
+          cursor: cursor ?? undefined,
+        },
+      },
+    }),
+  );
+  if (Array.isArray(page)) throw new Error(labels.invalidApiResponse);
+  return page;
 }
 export class RequestError extends Error {
   constructor(
@@ -134,6 +170,12 @@ export async function api<T>(
     body: data === undefined ? undefined : JSON.stringify(data),
     cache: "no-store",
   });
+  await checkResponse(response);
+  const text = await response.text();
+  const result: unknown = text ? JSON.parse(text) : undefined;
+  return result as T;
+}
+async function checkResponse(response: Response) {
   if (!response.ok) {
     const body = await response.json().catch(() => ({}));
     const message =
@@ -150,9 +192,6 @@ export async function api<T>(
       labels.requestFailed + response.status + ").";
     throw new RequestError(response.status, message);
   }
-  const text = await response.text();
-  const result: unknown = text ? JSON.parse(text) : undefined;
-  return result as T;
 }
 let connection: Promise<IDBDatabase> | undefined;
 export class QueueStorageError extends Error {}

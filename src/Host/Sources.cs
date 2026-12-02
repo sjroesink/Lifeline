@@ -76,12 +76,8 @@ static class Sources
         api.MapGet("/garmin/account", async (NpgsqlDataSource db) =>
         {
             await using var c = await db.OpenConnectionAsync();
-            return new
-            {
-                configured = await c.ExecuteScalarAsync<bool>(
-                    "SELECT EXISTS(SELECT FROM garmin_account)"
-                ),
-            };
+            return new GarminAccountStatus(await c.ExecuteScalarAsync<bool>(
+                "SELECT EXISTS(SELECT FROM garmin_account)"));
         });
         api.MapPut(
             "/garmin/account",
@@ -92,7 +88,7 @@ static class Sources
                 await c.ExecuteAsync(SaveGarminKey, new { secret });
                 return Results.NoContent();
             }
-        );
+        ).Produces(204).Produces(400);
         api.MapGet("/connections", (NpgsqlDataSource db) =>
             Database.List(
                 db,
@@ -105,7 +101,7 @@ static class Sources
                 FROM sources s ORDER BY label
                 """
             )
-        );
+        ).Produces<SourceStatus[]>();
         api.MapPost(
             "/connections/discover",
             async (

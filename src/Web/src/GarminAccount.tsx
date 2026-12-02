@@ -1,5 +1,12 @@
 import { useEffect, useState } from "react";
-import { api, dayShift } from "./data";
+import {
+  api,
+  ownerApi,
+  requireData,
+  writeHeaders,
+  type SourceStatus,
+  dayShift,
+} from "./data";
 import labels from "./locales/nl.json";
 
 const datasets = {
@@ -12,13 +19,7 @@ const datasets = {
   spo2: labels.spo2,
 };
 
-type Source = {
-  id: string;
-  kind: string;
-  entity: string;
-  label: string;
-  paused: boolean;
-};
+type Source = Pick<SourceStatus, "id" | "kind" | "entity" | "label" | "paused">;
 
 export function GarminAccount({
   sources,
@@ -38,7 +39,7 @@ export function GarminAccount({
   const [interval, setInterval] = useState(360);
 
   async function loadAccount() {
-    const account = await api<{ configured: boolean }>("/garmin/account");
+    const account = requireData(await ownerApi.GET("/api/v1/garmin/account"));
     setConfigured(account.configured);
   }
   useEffect(() => {
@@ -99,7 +100,10 @@ export function GarminAccount({
           onSubmit={(e) => {
             e.preventDefault();
             void save(async () => {
-              await api("/garmin/account", "PUT", { token });
+              await ownerApi.PUT("/api/v1/garmin/account", {
+                params: { header: writeHeaders },
+                body: { token },
+              });
               setToken("");
               setConfigured(true);
               setReplace(false);

@@ -1,13 +1,17 @@
 import { useEffect, useState } from "react";
-import { readMeasurementPage, type MeasurementPage } from "./data";
+import {
+  readMeasurementPage,
+  type MeasurementPage,
+  type SeriesDescriptor,
+} from "./data";
 import labels from "./locales/nl.json";
 
 export function SeriesDay({
-  path,
+  series,
   day,
   zone,
 }: {
-  path: string;
+  series: SeriesDescriptor;
   day: string;
   zone: string;
 }) {
@@ -21,7 +25,7 @@ export function SeriesDay({
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let active = true;
-    readMeasurementPage(path, cursor)
+    readMeasurementPage(series, day, cursor)
       .then((page) => {
         if (active) setReply({ cursor, page });
       })
@@ -31,7 +35,7 @@ export function SeriesDay({
     return () => {
       active = false;
     };
-  }, [path, cursor, attempt]);
+  }, [series, day, cursor, attempt]);
   const page = reply?.cursor === cursor ? reply.page : undefined;
   const error = reply?.cursor === cursor ? reply.error : undefined;
   const clock = new Intl.DateTimeFormat("nl-NL", {

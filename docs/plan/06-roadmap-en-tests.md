@@ -2,7 +2,7 @@
 
 ## Bouwvolgorde
 
-**D0 is de documentatieoplevering.** T1–T12 zijn toekomstige implementatietaken. De MVP loopt tot en met T7. Na T3 kunnen het dagboek en de twee bronadapters afzonderlijk worden gebouwd. T6 brengt beide gebruikersstromen samen.
+**D0 is de documentatieoplevering.** Onderstaande tabel bevat de acceptatiecriteria voor T1–T12. De MVP loopt tot en met T7. Dagboek en bronadapters komen samen in het dagoverzicht van T6.
 
 | Taak | Afhankelijk van | Oplevering en acceptatie |
 |---|---|---|
@@ -44,4 +44,11 @@
 | Verlies van niet-gesynchroniseerde mobiele invoer | T4 toont lokale opslagstatus en controleert foutgedrag bij volle opslag. De beheerinterface laat wachtende invoer zien vóór het ontkoppelen van een toestel. |
 | Gevoelige gegevens van huisgenoten of onverwachte AI-overdracht | T5 test bronselectie vóór opslag. T11/T12 toetsen de afzonderlijke goedkeuring van externe payloads. Het platform blijft lokaal bruikbaar. |
 
-Voor de concrete vrijgave tellen een geslaagde restore en gebruik op het echte doeltoestel mee, naast de automatische tests. De testresultaten van T1–T12 horen bij hun toekomstige oplevering.
+## Stand van de verificatie op 2 december 2026
+
+| Taken | Beschikbaar bewijs | Openstaande praktijkproef of uitbreiding |
+|---|---|---|
+| T1, T5 | De lokale Garmin-proef vergelijkt de genormaliseerde waarden, bewaarde bronrecords en een nieuwe API-opvraag. Tests gebruiken synthetische gegevens voor Garmin en voor HA Recorder en WebSocket. | Controleer waarden ook in de eigen Garmin Connect-weergave en vergelijk voor twee door de eigenaar gekozen HA-entities de bewaarde resolutie en retentie. Bewaar persoonlijke proefresultaten lokaal. |
+| T2–T4, T6–T7 | De releaseworkflow start Compose met verse volumes, voert de API-, database- en mobiele browsertests uit en controleert een versleutelde restore. De [vijfjaarsmeting](../../README.md#roadmap-status) gebruikt gelijktijdige imports op de Windows-testhost. | Verifieer private HTTPS, tien getimede invoeracties en zeven dagen gebruik op de eigen telefoon. Meet ook responstijd en herstel op de gekozen doelhost. |
+| T8–T9 | De applicatie ondersteunt Garmin-bestanden, aanvullende officiële datasets, HA live, weer en maaltijdingrediënten. De tests controleren overlappende activiteiten en de herkomst van hoeveelheden. | T9 vereist een aantoonbaar ontbrekende, door het gebruikte apparaat geleverde metriek. Selecteer dan een aanvullende bron en vergelijk de uitkomst. |
+| T10–T12 | De tests dekken onder andere ontbrekende waarden, vertraagde verbanden, experimentfasen, bevestiging van AI-invoer en eenmalige MCP-vrijgaven. De lokale vraaginterface ondersteunt de ingebouwde analyses. | Vrije vragen buiten de ondersteunde analyses en evaluatie van modelkwaliteit op de uiteindelijke hardware blijven uitbreidingswerk. |

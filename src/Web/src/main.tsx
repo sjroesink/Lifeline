@@ -12,6 +12,9 @@ import {
   RequestError,
   QueueStorageError,
   api,
+  ownerApi,
+  writeHeaders,
+  readSession,
   dayShift,
   duration,
   flush,
@@ -133,7 +136,7 @@ function App() {
     }
   }, [day, nightSource]);
   useEffect(() => {
-    api<{ zone: string }>("/session")
+    readSession()
       .then((s) => {
         setZone(s.zone);
         remember("zone", s.zone);
@@ -302,7 +305,7 @@ function App() {
   }
   async function logout() {
     if ((await pending()).length) throw new Error(labels.syncBeforeLogout);
-    await api("/logout", "POST");
+    await ownerApi.POST("/api/v1/logout", { params: { header: writeHeaders } });
     for (const k of ["types", "trusted", "zone", "favorites"])
       localStorage.removeItem("daglicht." + k);
     setEntries([]);
@@ -388,8 +391,11 @@ function App() {
               e.preventDefault();
               setBusy(true);
               try {
-                await api("/login", "POST", { password });
-                const s = await api<{ zone: string }>("/session");
+                await ownerApi.POST("/api/v1/login", {
+                  params: { header: writeHeaders },
+                  body: { password },
+                });
+                const s = await readSession();
                 setZone(s.zone);
                 remember("zone", s.zone);
                 remember("trusted", true);
@@ -750,7 +756,8 @@ function App() {
           )}
           {data?.sleepRespiration != null && (
             <p>
-              {labels.sleepRespiration} · {data.sleepRespiration.toLocaleString("nl-NL")}{" "}
+              {labels.sleepRespiration} ·{" "}
+              {data.sleepRespiration.toLocaleString("nl-NL")}{" "}
               {labels.breathsPerMinute}
             </p>
           )}
