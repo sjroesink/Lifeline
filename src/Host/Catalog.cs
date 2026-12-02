@@ -251,10 +251,36 @@ static class Catalog
             return false;
         foreach (var item in v.EnumerateArray())
         {
+            if (string.IsNullOrWhiteSpace(item.String("name")) || item.String("name")!.Length > 150)
+                return false;
+            var grams = item.Child("grams");
+            var hasPortion = grams.ValueKind is not (JsonValueKind.Undefined or JsonValueKind.Null);
             if (
-                string.IsNullOrWhiteSpace(item.String("name"))
-                || item.String("name")!.Length > 150
-                || item.Number("grams") is not (> 0 and <= 10000)
+                hasPortion
+                && (
+                    grams.ValueKind != JsonValueKind.Number
+                    || !grams.TryGetDouble(out var weight)
+                    || weight is not (> 0 and <= 10000)
+                )
+            )
+                return false;
+            var origin = item.Child("portionOrigin");
+            if (
+                origin.ValueKind != JsonValueKind.Undefined
+                && (
+                    !hasPortion
+                    || item.String("portionOrigin") is not ("measured" or "estimated" or "reported")
+                )
+            )
+                return false;
+            if (
+                item.Child("nutritionOrigin").ValueKind != JsonValueKind.Undefined
+                && item.String("nutritionOrigin") is not ("reference" or "estimated")
+            )
+                return false;
+            if (
+                item.String("nutritionOrigin") == "reference"
+                && string.IsNullOrWhiteSpace(item.String("reference"))
             )
                 return false;
             foreach (var key in new[] { "kcal", "protein", "fat", "carbs" })

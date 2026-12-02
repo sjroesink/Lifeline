@@ -126,6 +126,46 @@ test("an offline coffee entry survives reload and synchronizes exactly once", as
       .getByText(labels.noBedroomSensor, { exact: true })
       .or(page.getByLabel(labels.bedroomSensor)),
   ).toBeVisible();
+  await page.getByRole("button", { name: labels.today, exact: true }).click();
+  await page.getByRole("button", { name: labels.addEntry }).click();
+  const form = page.getByRole("dialog");
+  await form.getByLabel(labels.entryType).selectOption("meal");
+  await form.getByRole("button", { name: labels.addIngredient }).click();
+  await form
+    .getByLabel(labels.ingredient, { exact: true })
+    .fill("Synthetic oats");
+  await form.getByText(labels.nutritionPer100g, { exact: true }).click();
+  await form.getByLabel(labels.energyKcal, { exact: true }).fill("360");
+  const energyRow = form
+    .getByRole("row")
+    .filter({
+      has: page.getByRole("rowheader", {
+        name: labels.energyKcal,
+        exact: true,
+      }),
+    });
+  await expect(energyRow.getByRole("cell").first()).toHaveText(labels.unknown);
+  await form.getByLabel(labels.grams, { exact: true }).fill("50");
+  await form.getByLabel(labels.portionOrigin).selectOption("estimated");
+  await expect(energyRow.getByRole("cell").first()).toHaveText("180");
+  await expect(form.getByText(labels.nutritionEstimatedInput)).toBeVisible();
+  await form.getByLabel(labels.fatGrams, { exact: true }).fill("0");
+  await expect(
+    form
+      .getByRole("row")
+      .filter({
+        has: page.getByRole("rowheader", {
+          name: labels.fatGrams,
+          exact: true,
+        }),
+      })
+      .getByRole("cell")
+      .first(),
+  ).toHaveText("0");
+  await form.getByRole("button", { name: labels.addIngredient }).click();
+  await expect(energyRow.getByRole("cell").first()).toHaveText(labels.unknown);
+  await expect(energyRow.getByRole("cell").last()).toHaveText("1 / 2");
+  await form.getByLabel(labels.close).click();
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth,

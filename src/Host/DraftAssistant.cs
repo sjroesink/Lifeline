@@ -108,6 +108,11 @@ static class DraftAssistant
                                 t.Fields.Any(f => f.Key == p.Name && Catalog.Accepts(f, p.Value))
                             )
                             .ToDictionary(p => p.Name, p => p.Value);
+                        if (
+                            t.Key == "meal"
+                            && known.TryGetValue("ingredients", out var ingredients)
+                        )
+                            known["ingredients"] = ReviewPortions(ingredients);
                         drafts.Add(
                             new
                             {
@@ -171,6 +176,25 @@ static class DraftAssistant
             return null;
         return new DateTimeOffset(local, zone.GetUtcOffset(local));
     }
+
+    internal static JsonElement ReviewPortions(JsonElement ingredients) =>
+        JsonSerializer.SerializeToElement(
+            ingredients
+                .EnumerateArray()
+                .Select(item =>
+                {
+                    var reviewed = new Dictionary<string, object?>
+                    {
+                        ["name"] = item.String("name"),
+                    };
+                    if (item.Number("grams") is double grams)
+                    {
+                        reviewed["grams"] = grams;
+                        reviewed["portionOrigin"] = "estimated";
+                    }
+                    return reviewed;
+                })
+        );
 
     static string Digest(string body, string model, string provider) =>
         Convert.ToHexString(

@@ -31,6 +31,32 @@ try
     await using var sql = await db.OpenConnectionAsync();
     var zone = TimeZoneInfo.FindSystemTimeZoneById("Europe/Amsterdam");
     var coffeeLabel = JournalLabels.Get("Coffee");
+    var ingredientField = Catalog
+        .Builtins.Single(t => t.Key == "meal")
+        .Fields.Single(f => f.Kind == "ingredients");
+    bool ValidFood(string json) =>
+        Catalog.Accepts(ingredientField, JsonSerializer.Deserialize<JsonElement>(json));
+    Check(
+        ValidFood(
+            """[{"name":"oats"},{"name":"water","grams":50,"portionOrigin":"measured","kcal":0,"nutritionOrigin":"reference","reference":"test label v1"}]"""
+        )
+            && ValidFood("""[{"name":"oats","grams":40,"kcal":380}]""")
+            && !ValidFood("""[{"name":"oats","grams":0}]""")
+            && !ValidFood("""[{"name":"oats","portionOrigin":"estimated"}]""")
+            && !ValidFood("""[{"name":"oats","nutritionOrigin":"reference","reference":" "}]"""),
+        "ingredient amounts can be unknown, and measured portions and reference values retain their provenance"
+    );
+    var reviewedFood = DraftAssistant.ReviewPortions(
+        JsonSerializer.Deserialize<JsonElement>(
+            """[{"name":"oats"},{"name":"milk","grams":100,"portionOrigin":"measured","kcal":60}]"""
+        )
+    );
+    Check(
+        !reviewedFood[0].TryGetProperty("grams", out _)
+            && reviewedFood[1].GetProperty("portionOrigin").GetString() == "estimated"
+            && !reviewedFood[1].TryGetProperty("kcal", out _),
+        "AI portions remain estimated until review and unsupported nutrition claims are discarded"
+    );
     Check(
         DraftAssistant.ExplicitlyAbsent(coffeeLabel, "Ik heb geen koffie gedronken.")
             && !DraftAssistant.ExplicitlyAbsent(coffeeLabel, "Ik dronk koffie zonder suiker.")
@@ -210,6 +236,37 @@ try
         );
         http.DefaultRequestHeaders.Add("X-Life-Request", "1");
         (await http.PostAsJsonAsync("login", new { password })).EnsureSuccessStatusCode();
+        var mealId = Guid.NewGuid();
+        var portions = JsonSerializer.Deserialize<JsonElement>(
+            """[{"name":"oats"},{"name":"milk","grams":80,"portionOrigin":"estimated","kcal":65,"nutritionOrigin":"reference","reference":"fixture label v1"}]"""
+        );
+        var meal = new
+        {
+            id = mealId,
+            type = "meal",
+            typeVersion = 1,
+            observedAt = "2012-01-01T10:00:00Z",
+            recordedAt = "2012-01-01T11:00:00Z",
+            zone = zone.Id,
+            values = new
+            {
+                name = "Fixture meal",
+                moment = JournalLabels.Get("Lunch"),
+                ingredients = portions,
+            },
+        };
+        (await http.PostAsJsonAsync("entries", meal)).EnsureSuccessStatusCode();
+        (await http.PostAsJsonAsync("entries", meal)).EnsureSuccessStatusCode();
+        var storedMeal = (await http.GetFromJsonAsync<JsonElement>("entries?day=2012-01-01"))
+            .EnumerateArray()
+            .Single();
+        Check(
+            JsonElement.DeepEquals(
+                storedMeal.GetProperty("values").GetProperty("ingredients"),
+                portions
+            ),
+            "replayed meal retains an unknown portion and the exact reference snapshot once"
+        );
         var id = Guid.NewGuid();
         var entry = new
         {

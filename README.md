@@ -53,6 +53,8 @@ The bedroom temperature question uses the Home Assistant sensor you select. It c
 
 In the correlation matrix, choose a row metric, a column metric and a lag of zero to seven calendar days. Each cell shows Spearman's rank correlation and the number of paired days. Select a cell to inspect the scatter plot and its dated values. Gaps and ambiguous daily measurements are excluded. The detail report estimates a 95% percentile interval with 1,000 resamples of seven-day blocks when the entire window contains at least 28 consecutive pairs and at least 950 resamples have sufficient variation. Correlations are exploratory. The default shareable report contains aggregate statistics.
 
+Meals can contain named ingredients before a portion weight is known. Mark weights as weighed, estimated or reported. For each ingredient, enter per-100 g values and optionally identify the packaging label or table version, or mark the values as estimates. The editor calculates energy, protein, carbohydrate and fat separately and shows the ingredient coverage behind each total. Old entries retain their original values. Weights proposed by AI start as estimates for review.
+
 ## Optional AI and read-only reports
 
 For a local text model, set `OLLAMA_URL` to the reachable Ollama server and `OLLAMA_MODEL` to an installed model. For optional external processing, set `GEMINI_KEY` and `GEMINI_MODEL`. Recreate the application service after editing environment settings. The input flow previews the exact payload, requests model processing, and lets the owner edit and confirm individual drafts. Journal, imports and statistical reports work with both providers disabled.

@@ -1,7 +1,9 @@
 import labels from "./locales/nl.json";
 export type Ingredient = {
   name: string;
-  grams: number;
+  grams?: number;
+  portionOrigin?: "measured" | "estimated" | "reported";
+  nutritionOrigin?: "reference" | "estimated";
   reference?: string;
   kcal?: number;
   protein?: number;

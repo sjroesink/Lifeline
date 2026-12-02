@@ -20,7 +20,7 @@ static class DraftSchema
                         name = new { type = "string" },
                         grams = new { type = "number" },
                     },
-                    required = new[] { "name", "grams" },
+                    required = new[] { "name" },
                     additionalProperties = false,
                 },
             },
