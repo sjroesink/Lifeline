@@ -127,6 +127,31 @@ PostgreSQL stores versioned entry types, revisions, normalized observations, sou
 - **Restore drill.** With the same restic settings and access to the required Compose configuration, set a fresh `COMPOSE_PROJECT_NAME` and unused `LIFE_PORT`. Run `sh deploy/restore.sh SNAPSHOT_ID`. Restore merges the latest **backed-up** erasures into the selected snapshot before launching the app. Take a new backup after erasing records. If the original host contains newer deletion markers, preserve that register before relying on an older backup. Verify journal counts, a known night, deletion markers and paused sources before reopening access. Old encrypted backups can contain deleted records until their retention period expires and restic pruning reclaims the data.
 - **Recovery version.** On a compatible Docker host, the restore script loads the archived application and checks its image ID before creating database volumes. Keep the printed `LIFELINE_IMAGE=lifeline-recovery:…` setting in the recovery project's configuration for subsequent Compose commands. The PostgreSQL image comes from Compose. For older snapshots containing only the dump and keys, set `LIFELINE_IMAGE` to the corresponding release before restoring.
 
+### Nightly backups on Linux
+
+The supplied systemd user timer runs at 02:00 UTC. A missed run starts when the timer becomes active again. A failed service retries after 15 minutes, up to three starts in six hours. Run it as the account that manages the Compose project and has access to Docker, the initialized restic repository and its password file. [systemd timer behavior](https://www.freedesktop.org/software/systemd/man/latest/systemd.timer.html#Persistent=)
+
+From the repository, install the units and open the backup settings:
+
+```sh
+install -d -m 700 ~/.config/lifeline ~/.config/systemd/user
+install -m 644 deploy/systemd/lifeline-backup.service deploy/systemd/lifeline-backup.timer ~/.config/systemd/user/
+umask 077
+"${EDITOR:-vi}" ~/.config/lifeline/backup.env
+```
+
+Set `RESTIC_REPOSITORY` and `RESTIC_PASSWORD_FILE` in that file to the same values used for manual backups, one `NAME=value` per line. Include `COMPOSE_PROJECT_NAME` if you override the project name. The service defaults to `~/lifeline`. For another checkout, set `WorkingDirectory=/absolute/path/to/checkout` under `[Service]` with `systemctl --user edit lifeline-backup.service`.
+
+```sh
+systemctl --user daemon-reload
+systemctl --user start lifeline-backup.service
+systemctl --user enable --now lifeline-backup.timer
+systemctl --user list-timers lifeline-backup.timer
+journalctl --user -u lifeline-backup.service -n 25
+```
+
+For unattended operation across logout and reboot, enable lingering for the installation account with `loginctl enable-linger "$(id -un)"`. Check the latest successful snapshot in the configured repository after setup and after a missed night.
+
 ## Development and verification
 
 The application is an ASP.NET Core modular monolith with an in-process background worker, a React/TypeScript PWA and PostgreSQL. The stdio adapter runs only when invoked. SQL migrations are under `src/Host/Migrations`. UI copy is in `src/Web/src/locales/nl.json` and persisted built-in choice labels are in `src/Host/Locales/nl.json`. Preserve the meaning of existing journal choices when adding translations.

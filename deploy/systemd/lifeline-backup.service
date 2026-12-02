@@ -1,0 +1,13 @@
+[Unit]
+Description=Back up the Lifeline installation
+StartLimitIntervalSec=6h
+StartLimitBurst=3
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/lifeline
+EnvironmentFile=%h/.config/lifeline/backup.env
+ExecStart=/bin/sh deploy/backup.sh
+UMask=0077
+Restart=on-failure
+RestartSec=15min

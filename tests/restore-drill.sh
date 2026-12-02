@@ -74,7 +74,7 @@ fi
 "${request[@]}" -X DELETE -H 'If-Match: "1"' "$base/entries/$erase"
 jq -c --arg id "$photo_remove" '. + {id:$id,removePhoto:true}' <<< "$meal" |
   "${request[@]}" -X PATCH -H 'If-Match: "1"' -d @- "$base/entries/$photo_remove" > /dev/null
-sh deploy/backup.sh
+bash tests/scheduled-backup.sh
 restic check --read-data
 
 export COMPOSE_PROJECT_NAME=lifeline-ci-recovery LIFE_PORT=5081

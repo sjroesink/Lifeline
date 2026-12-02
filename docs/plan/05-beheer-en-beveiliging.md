@@ -17,7 +17,7 @@ De installatie heeft één eigenaar. Telefoon, Linux-host, Home Assistant, back-
 
 1. Gebruik een Linux-host of VM met Docker Compose en persistente volumes. Pin ondersteunde imageversies en afhankelijkheden. Draai systeemprocessen in UTC en stel de projecttijdzone expliciet in.
 2. Start database en webhost met worker, sluit lokale volumes en geheimen aan en configureer private HTTPS. Maak het eigenaarsaccount aan en controleer de mobiele route vóór het activeren van gegevensbronnen.
-3. Configureer dagelijks de back-uptaak naar een tweede apparaat of schijf. Verifieer een eerste herstelpunt en de bereikbaarheid van de afzonderlijk bewaarde herstelsleutel.
+3. Configureer dagelijks de back-uptaak naar een tweede apparaat of schijf. De meegeleverde systemd-gebruikerstimer plant elke nacht om 02.00 UTC een back-up. Controleer het eerste snapshot en de bereikbaarheid van het afzonderlijk bewaarde herstelgeheim. [Installatie en controle van de timer](../../README.md#nightly-backups-on-linux)
 4. Test een upgrade vooraf op een herstelde kopie. Maak vóór productie-upgrade een consistente back-up. Voer migraties één keer als deploymentstap uit en neem de nieuwe app na geslaagde migratie en readiness-check in gebruik.
 5. Bij incompatibele migraties herstelt de beheerder database, bestanden en toepassingsversie vanuit hetzelfde herstelpunt. Controleer een bekende dag en de stand van syncjobs voordat periodiek ophalen hervat.
 
