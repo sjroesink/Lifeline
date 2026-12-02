@@ -80,6 +80,7 @@ export type Day = {
   }[];
   beforeSleep: Pick<Entry, "id" | "type" | "values" | "observedAt">[];
   stages: Record<string, number>;
+  sleepRespiration: number | null;
   coverage: { source: string; label: string; dataset: string; count: number }[];
 };
 export function seriesPath(

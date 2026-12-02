@@ -159,6 +159,17 @@ try
         "Garmin sleep parsed"
     );
     Check(
+        await sql.ExecuteScalarAsync<bool>(
+            """
+            SELECT EXISTS(SELECT FROM points WHERE source_id=@garmin AND day=@today AND dataset='sleep'
+                AND metric='sleep.respiration' AND value=15.5 AND unit='/min')
+            AND EXISTS(SELECT FROM points WHERE source_id=@garmin AND day=@today AND dataset='sleep'
+                AND metric='unmeasurableSleepSeconds' AND value=0 AND unit='s')
+            """, new { garmin, today }
+        ),
+        "nightly respiration and an explicitly reported zero unclassified duration are preserved"
+    );
+    Check(
         await sql.ExecuteScalarAsync<int>(
             "SELECT count(*) FROM points WHERE metric='hrv.night' AND value=46"
         ) == 1,
@@ -639,7 +650,7 @@ try
         await JournalPeriodChecks.Run(http);
         await IllnessAnalysisChecks.Run(http, sql, garmin, ha);
         await CorrelationChecks.Run(http, sql, garmin, ha);
-        await DailyRecoveryChecks.Run(http, sql, garmin, ha);
+        await DailyRecoveryChecks.Run(http, sql, db, garmin, ha);
         await PeriodReportChecks.Run(http, sql, garmin, ha);
         await AnomalyChecks.Run(http, sql, garmin, ha);
         await CoverageReportChecks.Run(http, sql, ha, garmin);
@@ -708,6 +719,8 @@ sealed class Fixture(DateOnly day, TimeZoneInfo zone) : HttpMessageHandler, IHtt
                     sleepStartTimestampGMT = now.AddHours(-2),
                     sleepEndTimestampGMT = now.AddHours(5),
                     sleepTimeSeconds = 25200,
+                    unmeasurableSleepSeconds = 0,
+                    averageRespirationValue = 15.5,
                 },
             },
             var p when p.Contains("hrv-service") => new

@@ -1,11 +1,12 @@
 using System.Net.Http.Json;
 using System.Text.Json;
 using Dapper;
+using Life;
 using Npgsql;
 
 static class DailyRecoveryChecks
 {
-    internal static async Task Run(HttpClient api, NpgsqlConnection sql, Guid first, Guid second)
+    internal static async Task Run(HttpClient api, NpgsqlConnection sql, NpgsqlDataSource db, Guid first, Guid second)
     {
         await sql.ExecuteAsync(
             """
@@ -19,6 +20,10 @@ static class DailyRecoveryChecks
                 (@second,'heart','2009-10-25','heart.rest','2009-10-25T06:00Z',55,'bpm'),
                 (@first,'sleep','2009-10-25','deepSleepSeconds','2009-10-25T05:00Z',3500,'s'),
                 (@second,'sleep','2009-10-25','deepSleepSeconds','2009-10-25T06:00Z',4700,'s'),
+                (@first,'sleep','2009-10-25','sleep.respiration','2009-10-25T05:00Z',13.5,'/min'),
+                (@first,'sleep','2009-10-25','unmeasurableSleepSeconds','2009-10-25T05:00Z',60,'s'),
+                (@second,'sleep','2009-10-25','sleep.respiration','2009-10-25T06:00Z',14,'/min'),
+                (@second,'sleep','2009-10-25','sleep.respiration','2009-10-25T07:00Z',16,'/min'),
                 (@second,'heart','2009-10-26','heart.rest','2009-10-26T06:00Z',56,'bpm'),
                 (@second,'hrv','2009-10-26','hrv.night','2009-10-26T06:00Z',40,'ms'),
                 (@second,'hrv','2009-10-26','hrv.night','2009-10-26T07:00Z',48,'ms');
@@ -52,6 +57,7 @@ static class DailyRecoveryChecks
             ambiguous.GetProperty("sources").GetArrayLength() != 2
             || ambiguous.GetProperty("night").GetProperty("seconds").ValueKind != JsonValueKind.Null
             || ambiguous.GetProperty("stages").EnumerateObject().Any()
+            || ambiguous.GetProperty("sleepRespiration").ValueKind != JsonValueKind.Null
         )
             throw new Exception(
                 "Overlapping nights must expose a choice with no blended sleep data."
@@ -72,6 +78,10 @@ static class DailyRecoveryChecks
                 || selected.GetProperty("hrv").GetInt32() != hrv
                 || selected.GetProperty("restingHeart").Deserialize<int?>() != rest
                 || detail.GetProperty("stages").GetProperty("deepSleepSeconds").GetInt32() != stage
+                || detail.GetProperty("sleepRespiration").Deserialize<double?>()
+                    != (source == first ? 13.5 : (double?)null)
+                || (detail.GetProperty("stages").TryGetProperty("unmeasurableSleepSeconds", out var unclassified)
+                    ? unclassified.GetInt32() : (int?)null) != (source == first ? 60 : (int?)null)
             )
                 throw new Exception("Selected night details and units must agree with the source.");
         }
@@ -134,5 +144,23 @@ static class DailyRecoveryChecks
         Console.WriteLine(
             "OK study listings and phase reports exclude ambiguous nights from the sample"
         );
+        await sql.ExecuteAsync(
+            """
+            INSERT INTO raw_records(source_id,dataset,day,hash,payload) VALUES
+                (@first,'sleep','2008-02-01','fixture','{"dailySleepDTO":{"unmeasurableSleepSeconds":0}}'),
+                (@first,'sleep','2008-02-02','fixture','{"averageRespirationValue":14.5}'),
+                (@first,'sleep','2008-02-03','fixture','{"averageRespirationValue":null}'),
+                (@first,'sleep','2008-02-04','fixture','{"averageRespirationValue":13}');
+            INSERT INTO excluded_days VALUES(@first,'2008-02-04');
+            DELETE FROM migrations WHERE name LIKE '%.018.sql';
+            """, new { first }
+        );
+        await Database.Initialize(db);
+        if (!await sql.ExecuteScalarAsync<bool>(
+            """
+            SELECT array_agg(day ORDER BY day)=ARRAY[date '2008-02-01',date '2008-02-02']
+            FROM sync_jobs WHERE source_id=@first AND day BETWEEN '2008-02-01' AND '2008-02-04' AND due_at<=now()
+            """, new { first }))
+            throw new Exception("Only eligible dates with supported historical sleep measurements should be revisited.");
     }
 }

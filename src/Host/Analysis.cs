@@ -112,6 +112,9 @@ static class Analysis
                           SELECT metric,max(value) value FROM points WHERE source_id=daily."sourceId"
                               AND dataset='sleep' AND day=@day AND unit='s' AND value IS NOT NULL
                           GROUP BY metric HAVING count(*)=1) stages),'{}'::jsonb),
+                      'sleepRespiration',(SELECT max(value) FROM points WHERE source_id=daily."sourceId"
+                          AND dataset='sleep' AND day=@day AND metric='sleep.respiration' AND unit='/min'
+                          AND value>0 HAVING count(*)=1),
                       'coverage',coalesce((SELECT jsonb_agg(jsonb_build_object('source',s.id,'label',s.label,
                         'dataset',w.dataset,'count',w.record_count) ORDER BY s.label,s.id,w.dataset)
                         FROM source_windows w JOIN sources s ON s.id=w.source_id WHERE w.day=@day),'[]'::jsonb)

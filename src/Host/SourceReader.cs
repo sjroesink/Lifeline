@@ -197,10 +197,13 @@ sealed class SourceReader(
                 "lightSleepSeconds",
                 "remSleepSeconds",
                 "awakeSleepSeconds",
+                "unmeasurableSleepSeconds",
             }
         )
-            if (dto.Number(name) is double value)
+            if (dto.Number(name) is double value && value >= 0)
                 points.Add(new(name, midnight, value, null, "s"));
+        if (dto.Number("averageRespirationValue") is double breaths && double.IsFinite(breaths) && breaths > 0)
+            points.Add(new("sleep.respiration", midnight, breaths, null, "/min"));
         return new("sleep", data, points, night);
     }
 

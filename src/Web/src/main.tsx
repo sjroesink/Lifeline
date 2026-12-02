@@ -738,6 +738,7 @@ function App() {
                       lightSleepSeconds: labels.light,
                       remSleepSeconds: labels.rem,
                       awakeSleepSeconds: labels.awake,
+                      unmeasurableSleepSeconds: labels.unclassifiedSleep,
                     } as Record<string, string>
                   )[k]
                 }{" "}
@@ -746,6 +747,12 @@ function App() {
             ))
           ) : (
             <p>{labels.noSleepStages}</p>
+          )}
+          {data?.sleepRespiration != null && (
+            <p>
+              {labels.sleepRespiration} · {data.sleepRespiration.toLocaleString("nl-NL")}{" "}
+              {labels.breathsPerMinute}
+            </p>
           )}
           <h3>{labels.roomSensors}</h3>
           {data?.environment.length ? (

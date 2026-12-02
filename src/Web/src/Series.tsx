@@ -2,6 +2,8 @@ import labels from "./locales/nl.json";
 import { useEffect, useState } from "react";
 import { api, seriesPath, time } from "./data";
 const metricLabels: Record<string, string> = {
+  "sleep.respiration": labels.sleepRespiration,
+  unmeasurableSleepSeconds: labels.unclassifiedSleep,
   spo2: labels.oxygenSample,
   "spo2.hourly": labels.oxygenHourly,
   "spo2.sleep": labels.oxygenSleep,
