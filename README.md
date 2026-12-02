@@ -8,9 +8,12 @@ On a Linux host with Docker Compose and OpenSSL, run the following from the repo
 
 ```sh
 sh deploy/init.sh
-docker compose up --build -d
+docker compose pull
+docker compose up --no-build -d
 curl --fail http://127.0.0.1:5080/health/ready
 ```
+
+GitHub Actions builds a Linux amd64 image on each push to `main`. Publication to `ghcr.io/sjroesink/lifeline` follows successful database, API, offline-browser and MCP checks. Set `LIFELINE_IMAGE=ghcr.io/sjroesink/lifeline:sha-<full-commit-sha>` in `.env` to select a specific build. The current successful branch head also receives `latest`. Run `docker compose pull app` followed by `docker compose up --no-build -d app` to update. To build from a checkout locally, run `docker compose up --build -d`.
 
 The initialization script creates a private `.env` containing random database and owner passwords. Keep a separate encrypted copy of that file. For a **loopback-only trial**, set `LOCAL_HTTP=true` before starting and open `http://127.0.0.1:5080`. For phone access, use the default `LOCAL_HTTP=false` and forward a private HTTPS endpoint (for example Tailscale Serve on the host) to that loopback address. Limit access to the owner's devices. HTTPS enables the secure session cookie and service worker. PostgreSQL runs on the internal Compose network.
 

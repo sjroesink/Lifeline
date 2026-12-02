@@ -1,0 +1,75 @@
+name: Test and publish container
+
+on:
+  push:
+    branches: [main]
+
+concurrency:
+  group: lifeline-main-container
+  queue: max
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      IMAGE: ghcr.io/sjroesink/lifeline
+      LIFELINE_IMAGE: ghcr.io/sjroesink/lifeline:sha-${{ github.sha }}
+      COMPOSE_PROJECT_NAME: lifeline-ci
+      LOCAL_HTTP: 'true'
+      LIFE_TEST_URL: http://127.0.0.1:5080
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22'
+          package-manager-cache: false
+
+      - name: Build the release image
+        run: |
+          docker build --pull --tag "$LIFELINE_IMAGE" \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" .
+
+      - name: Start an isolated installation
+        run: |
+          sh deploy/init.sh
+          docker compose up -d --wait db
+          docker compose up -d --no-build --pull never app
+          curl --retry 20 --retry-all-errors --retry-delay 2 --fail --silent --show-error "$LIFE_TEST_URL/health/ready"
+
+      - name: Run PostgreSQL and API integration checks
+        run: |
+          source .env
+          export LIFE_TEST_DB="Host=db;Database=postgres;Username=life;Password=$POSTGRES_PASSWORD"
+          docker run --rm --network "${COMPOSE_PROJECT_NAME}_default" \
+            --volume "$PWD:/workspace" --workdir /workspace --env LIFE_TEST_DB \
+            mcr.microsoft.com/dotnet/sdk:10.0 dotnet run --project tests/Checks --configuration Release
+
+      - name: Check offline entry and MCP against the release image
+        run: |
+          source .env
+          export LIFE_TEST_PASSWORD="$OWNER_PASSWORD"
+          npm ci --prefix src/Web
+          npm ci --prefix src/Mcp
+          (cd src/Web && npx --no-install playwright install chromium && npx --no-install playwright test)
+          node src/Mcp/test.mjs
+
+      - name: Publish the tested image
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker push "$LIFELINE_IMAGE"
+          docker buildx imagetools inspect "$LIFELINE_IMAGE"
+          branch_head=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          if [[ "$branch_head" == "$GITHUB_SHA" ]]; then
+            docker tag "$LIFELINE_IMAGE" "$IMAGE:latest"
+            docker push "$IMAGE:latest"
+          fi
