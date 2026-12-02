@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "./data";
 import { BedroomTemperature } from "./BedroomTemperature";
+import { CorrelationExplorer } from "./CorrelationExplorer";
 import labels from "./locales/nl.json";
 
 const questions = {
@@ -46,7 +47,12 @@ export function JournalQuestions({ day, days }: { day: string; days: number }) {
     setError("");
     try {
       const range = new URLSearchParams({ end: day, days: String(days) });
-      if (topic === "energy" || topic === "temperature") return;
+      if (
+        topic === "energy" ||
+        topic === "temperature" ||
+        topic === "correlation"
+      )
+        return;
       if (topic === "alcohol") {
         const data = await api<{
           exposed: number;
@@ -100,17 +106,6 @@ export function JournalQuestions({ day, days }: { day: string; days: number }) {
               ? labels.needFiveNights
               : Math.round(data.differenceMinutes) + " min",
           ],
-        ]);
-      } else if (topic === "correlation") {
-        const data = await api<{
-          n: number;
-          missing: number;
-          rho: number | null;
-        }>("/analyses/correlation?x=sleep&y=hrv&lag=0&" + range);
-        setResult([
-          [labels.analyzedPairs, data.n],
-          [labels.missingPairs, data.missing],
-          ["Spearman ρ", data.rho?.toFixed(2) ?? labels.insufficientEvidence],
         ]);
       } else {
         const data = await api<{
@@ -166,6 +161,9 @@ export function JournalQuestions({ day, days }: { day: string; days: number }) {
       {busy && <p role="status">{labels.calculating}</p>}
       {error && <p role="alert">{error}</p>}
       {selection === "energy" && <EnergyWeekdays day={day} days={days} />}
+      {selection === "correlation" && (
+        <CorrelationExplorer day={day} days={days} />
+      )}
       {selection === "temperature" && (
         <BedroomTemperature day={day} days={days} />
       )}

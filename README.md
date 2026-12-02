@@ -51,6 +51,8 @@ User-defined entry types, favorites, ingredients and corrections work independen
 
 The bedroom temperature question uses the Home Assistant sensor you select. It clips state durations to the recorded sleep episode, combines Celsius and Fahrenheit readings, and requires at least 80% temperature coverage per night. Choose sleep score or duration to see the mean, quartiles, number of nights and coverage for each one-degree Celsius band. Sensor position and season can affect the comparison.
 
+In the correlation matrix, choose a row metric, a column metric and a lag of zero to seven calendar days. Each cell shows Spearman's rank correlation and the number of paired days. Select a cell to inspect the scatter plot and its dated values. Gaps and ambiguous daily measurements are excluded. The detail report estimates a 95% percentile interval with 1,000 resamples of seven-day blocks when the entire window contains at least 28 consecutive pairs and at least 950 resamples have sufficient variation. Correlations are exploratory. The default shareable report contains aggregate statistics.
+
 ## Optional AI and read-only reports
 
 For a local text model, set `OLLAMA_URL` to the reachable Ollama server and `OLLAMA_MODEL` to an installed model. For optional external processing, set `GEMINI_KEY` and `GEMINI_MODEL`. Recreate the application service after editing environment settings. The input flow previews the exact payload, requests model processing, and lets the owner edit and confirm individual drafts. Journal, imports and statistical reports work with both providers disabled.

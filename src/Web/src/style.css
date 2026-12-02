@@ -214,6 +214,41 @@ h3 {
   text-align: left;
   color: var(--muted);
 }
+.matrix-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+}
+.matrix {
+  font-size: 0.88rem;
+}
+.matrix button {
+  min-width: 3.2rem;
+  padding: 0.3rem;
+}
+.matrix button[aria-pressed="true"] {
+  background: var(--ink);
+  color: white;
+}
+.matrix small {
+  display: block;
+  color: inherit;
+}
+.correlation-plot {
+  margin: 1rem 0;
+}
+.correlation-plot svg {
+  width: 100%;
+  max-width: 36rem;
+  display: block;
+}
+.correlation-plot text {
+  fill: currentColor;
+  font-size: 13px;
+}
+.correlation-plot circle {
+  fill: var(--ink);
+  opacity: 0.6;
+}
 .analysis-table th,
 .analysis-table td {
   text-align: left;

@@ -15,68 +15,7 @@ static class Statistics
 
     public static void Map(RouteGroupBuilder api)
     {
-        api.MapGet(
-            "/analyses/correlation",
-            async (
-                string x,
-                string y,
-                int lag,
-                DateOnly end,
-                int days,
-                NpgsqlDataSource db,
-                TimeZoneInfo zone
-            ) =>
-            {
-                if (
-                    lag is < 0 or > 7
-                    || days is < 7 or > 366
-                    || !Columns.TryGetValue(x, out var left)
-                    || !Columns.TryGetValue(y, out var right)
-                )
-                    throw new ArgumentException(
-                        "Select two known metrics and a lag between 0 and 7 days."
-                    );
-                var query =
-                    "WITH days AS ("
-                    + Analysis.Daily
-                    + ") SELECT a."
-                    + left
-                    + "::float8 AS X,b."
-                    + right
-                    + "::float8 AS Y FROM days a JOIN days b ON b.day=a.day+@lag WHERE a."
-                    + left
-                    + " IS NOT NULL AND b."
-                    + right
-                    + " IS NOT NULL ORDER BY a.day";
-                await using var c = await db.OpenConnectionAsync();
-                var pairs = (
-                    await c.QueryAsync<(double X, double Y)>(
-                        query,
-                        Analysis.Parameters(
-                            new
-                            {
-                                from = end.AddDays(1 - days),
-                                to = end,
-                                zone = zone.Id,
-                                lag,
-                            }
-                        )
-                    )
-                ).ToArray();
-                return Results.Ok(
-                    new
-                    {
-                        x,
-                        y,
-                        lag,
-                        n = pairs.Length,
-                        missing = days - lag - pairs.Length,
-                        rho = pairs.Length >= 5 ? Spearman(pairs) : null,
-                        method = "spearman-paired-v1",
-                    }
-                );
-            }
-        );
+        Correlations.Map(api);
         api.MapGet(
             "/analyses/baseline",
             async (string metric, DateOnly day, NpgsqlDataSource db, TimeZoneInfo zone) =>

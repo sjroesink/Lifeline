@@ -1,0 +1,95 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Dapper;
+using Npgsql;
+
+static class CorrelationChecks
+{
+    internal static async Task Run(HttpClient api, NpgsqlConnection sql, Guid garmin, Guid ha)
+    {
+        await sql.ExecuteAsync(
+            """
+            INSERT INTO nights(source_id,day,seconds,score)
+            SELECT @garmin,date '2015-01-01'+i,60*(360+i/3%7),80 FROM generate_series(0,34) i;
+            INSERT INTO points(source_id,dataset,day,metric,observed_at,value,unit)
+            SELECT @garmin,'heart',d,'heart.rest',d::timestamp AT TIME ZONE 'UTC',50+(i-1)/3%7,'bpm'
+            FROM (SELECT i,date '2015-01-01'+i d FROM generate_series(1,34) i) dates;
+            """,
+            new { garmin }
+        );
+        const string range = "end=2015-02-04&days=35&lag=1";
+        const string pair = "analyses/correlation?x=sleep&y=rest&" + range;
+        var summary = await api.GetFromJsonAsync<JsonElement>(pair);
+        if (
+            summary.TryGetProperty("points", out _)
+            || summary.GetProperty("n").GetInt32() != 34
+            || summary.GetProperty("rho").GetDouble() != 1
+            || summary.GetProperty("interval").GetProperty("lower").GetDouble() != 1
+        )
+            throw new Exception(
+                "Aggregate reports must pair by calendar day and preserve dependence in the block interval."
+            );
+        var matrix = await api.GetFromJsonAsync<JsonElement>(
+            "analyses/correlation-matrix?" + range
+        );
+        var cells = matrix.GetProperty("cells").EnumerateArray().ToArray();
+        JsonElement Cell(string x, string y) =>
+            cells.Single(cell =>
+                cell.GetProperty("x").GetString() == x && cell.GetProperty("y").GetString() == y
+            );
+        if (
+            cells.Length != 16
+            || Cell("rest", "sleep").GetProperty("rho").GetDouble() >= 1
+            || Cell("sleep", "rest").GetProperty("rho").GetDouble() != 1
+            || Cell("score", "score").GetProperty("rho").ValueKind != JsonValueKind.Null
+            || Cell("hrv", "sleep").GetProperty("missing").GetInt32() != 34
+        )
+            throw new Exception(
+                "The matrix must distinguish lag direction, constant series and missing observations."
+            );
+        var sameDay = await api.GetFromJsonAsync<JsonElement>(pair.Replace("lag=1", "lag=0"));
+        if (sameDay.GetProperty("rho").GetDouble() >= 1)
+            throw new Exception("A same-day report must not shift measurements.");
+        await sql.ExecuteAsync(
+            """
+            DELETE FROM points WHERE source_id=@garmin AND day='2015-01-09' AND metric='heart.rest';
+            INSERT INTO nights(source_id,day,seconds) VALUES (@ha,'2015-01-17',22000);
+            """,
+            new { garmin, ha }
+        );
+        var detailed = await api.GetFromJsonAsync<JsonElement>(pair + "&detail=true");
+        var points = detailed.GetProperty("points").EnumerateArray().ToArray();
+        var result = detailed.GetProperty("summary");
+        if (
+            points.Length != 32
+            || result.GetProperty("missing").GetInt32() != 2
+            || result.GetProperty("interval").ValueKind != JsonValueKind.Null
+            || points.Any(p => p.GetProperty("xDay").GetString() is "2015-01-08" or "2015-01-17")
+            || points.Any(p =>
+                p.GetProperty("xDay").Deserialize<DateOnly>().AddDays(1)
+                != p.GetProperty("yDay").Deserialize<DateOnly>()
+            )
+            || points[0].GetProperty("x").GetInt32() != 360
+            || points[0].GetProperty("y").GetInt32() != 50
+        )
+            throw new Exception(
+                "Missing or ambiguous readings must leave calendar gaps and the scatter plot must retain the original dates and display units."
+            );
+        var shortSeries = await api.GetFromJsonAsync<JsonElement>(
+            "analyses/correlation?end=2015-02-04&days=7&lag=5&x=sleep&y=rest"
+        );
+        if (
+            shortSeries.GetProperty("rho").ValueKind != JsonValueKind.Null
+            || (
+                await api.GetAsync("analyses/correlation-matrix?end=2015-02-04&days=7&lag=8")
+            ).StatusCode != HttpStatusCode.BadRequest
+        )
+            throw new Exception(
+                "Correlation reports must enforce the minimum sample and lag limits."
+            );
+        Console.WriteLine(
+            "OK lagged matrix, dated scatter pairs, block uncertainty, ambiguous days and aggregate-only sharing"
+        );
+    }
+}

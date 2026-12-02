@@ -84,6 +84,24 @@ test("an offline coffee entry survives reload and synchronizes exactly once", as
   await expect(
     page.getByText(labels.analyzedPairs, { exact: true }),
   ).toBeVisible();
+  await page.getByLabel(labels.lagDays).selectOption("1");
+  await page
+    .getByRole("button", {
+      name: labels.nightHrv + " → " + labels.restingHeartRate,
+      exact: true,
+    })
+    .click();
+  await expect(
+    page.getByRole("heading", {
+      name: labels.nightHrv + " → " + labels.restingHeartRate,
+      exact: true,
+    }),
+  ).toBeVisible();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
   await page
     .getByRole("searchbox", { name: labels.findQuestion })
     .fill("alcohol");
