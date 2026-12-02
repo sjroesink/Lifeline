@@ -11,7 +11,7 @@ namespace Life;
 static class PortableArchive
 {
     // Fixed table and column lists form the versioned exchange format. No archive-supplied SQL.
-    static readonly (string Name, string Columns)[] Tables =
+    static readonly (string Name, string Columns)[] LegacyTables =
     [
         ("entry_types", "key,version,label,fields"),
         ("sources", "id,kind,label,entity,interval_minutes,start_day,backfill_day"),
@@ -27,6 +27,13 @@ static class PortableArchive
         ("analysis_experiments", "id,name,baseline_start,change_start,end_day"),
         ("erased_entries", "id"),
         ("excluded_days", "source_id,day"),
+    ];
+    static readonly (string Name, string Columns)[] Tables =
+    [
+        .. LegacyTables,
+        ("experiment_protocols", "experiment_id,version,created_at,definition,phases"),
+        ("experiment_days", "experiment_id,version,day,adherence,illness,travel,note,revision"),
+        ("erased_experiments", "id"),
     ];
 
     public static void Map(RouteGroupBuilder api)
@@ -59,7 +66,7 @@ static class PortableArchive
                         stream,
                         new
                         {
-                            format = "daglicht-csv-1",
+                            format = "lifeline-csv-2",
                             zone = zone.Id,
                             createdAt = DateTime.UtcNow,
                             encoding = "UTF-8",
@@ -133,20 +140,23 @@ static class PortableArchive
         try
         {
             using var zip = new ZipArchive(file, ZipArchiveMode.Read, true);
-            if (
-                zip.Entries.Count != Tables.Length + 1
-                || zip.Entries.Sum(e => e.Length) > 1024L * 1024 * 1024
-            )
+            if (zip.Entries.Sum(e => e.Length) > 1024L * 1024 * 1024)
                 return Results.BadRequest(new { error = "Invalid archive size." });
             var manifest = zip.GetEntry("manifest.json");
             if (manifest == null)
                 return Results.BadRequest(new { error = "Missing manifest." });
             Guid[] liveSources = [];
+            var tables = Tables;
             using (var stream = manifest.Open())
             {
                 using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: ct);
-                if (doc.RootElement.String("format") != "daglicht-csv-1")
+                var format = doc.RootElement.String("format");
+                if (format == "daglicht-csv-1")
+                    tables = LegacyTables;
+                else if (format != "lifeline-csv-2")
                     return Results.BadRequest(new { error = "Unknown archive format." });
+                if (zip.Entries.Count != tables.Length + 1)
+                    return Results.BadRequest(new { error = "Archive file count mismatch." });
                 if (doc.RootElement.TryGetProperty("liveSources", out var live))
                     liveSources = live.Deserialize<Guid[]>() ?? [];
             }
@@ -164,7 +174,7 @@ static class PortableArchive
                 )
             )
                 return Results.Conflict(new { error = "Import requires an empty installation." });
-            foreach (var (table, columns) in Tables)
+            foreach (var (table, columns) in tables)
             {
                 var entry = zip.GetEntry(table + ".csv");
                 if (entry == null)
@@ -221,9 +231,15 @@ static class PortableArchive
                 tx
             );
             // Existing local deletion markers take precedence over an older imported archive.
+            if (tables == LegacyTables)
+                await c.ExecuteAsync(
+                    "INSERT INTO experiment_protocols(experiment_id,version,definition,phases) SELECT * FROM legacy_experiment_protocols",
+                    transaction: tx
+                );
             await c.ExecuteAsync(
                 """
                 DELETE FROM entries e USING erased_entries x WHERE e.id=x.id;
+                DELETE FROM analysis_experiments e USING erased_experiments x WHERE e.id=x.id;
                 DELETE FROM points p USING excluded_days x WHERE p.source_id=x.source_id AND p.day=x.day;
                 DELETE FROM nights n USING excluded_days x WHERE n.source_id=x.source_id AND n.day=x.day;
                 DELETE FROM source_windows w USING excluded_days x WHERE w.source_id=x.source_id AND w.day=x.day;

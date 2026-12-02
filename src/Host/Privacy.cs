@@ -5,7 +5,7 @@ using Npgsql;
 
 namespace Life;
 
-record Erasure(Guid Id, DateOnly? Day);
+record Erasure(Guid Id, DateOnly? Day, string? Kind = null);
 
 sealed class Privacy
 {
@@ -29,7 +29,10 @@ sealed class Privacy
             folder,
             erasure.Id.ToString("N")
                 + "-"
-                + (erasure.Day?.ToString("yyyyMMdd") ?? "entry")
+                + (
+                    erasure.Day?.ToString("yyyyMMdd")
+                    ?? (erasure.Kind == "experiment" ? "experiment" : "entry")
+                )
                 + ".json"
         );
         if (File.Exists(target))
@@ -72,7 +75,18 @@ sealed class Privacy
 
     internal static async Task Apply(NpgsqlConnection c, NpgsqlTransaction tx, Erasure erasure)
     {
-        if (erasure.Day is null)
+        if (erasure.Kind == "experiment")
+        {
+            await c.ExecuteAsync(
+                """
+                INSERT INTO erased_experiments VALUES(@id) ON CONFLICT DO NOTHING;
+                DELETE FROM analysis_experiments WHERE id=@id
+                """,
+                erasure,
+                tx
+            );
+        }
+        else if (erasure.Day is null)
         {
             await c.ExecuteAsync(
                 """
@@ -104,7 +118,7 @@ sealed class Privacy
     {
         api.MapPost("/deletions", async (Erasure erasure, NpgsqlDataSource db, Privacy privacy) =>
         {
-            if (erasure.Day == null)
+            if (erasure.Day == null || erasure.Kind != null)
                 throw new ArgumentException("Select a source and day.");
             await using var c = await db.OpenConnectionAsync();
             await using var tx = await c.BeginTransactionAsync();

@@ -1,21 +1,11 @@
 import labels from "./locales/nl.json";
+import { ExperimentPanel } from "./ExperimentPanel";
 import { JournalQuestions } from "./JournalQuestions";
 import { useEffect, useState } from "react";
-import { Night, api, dayShift, duration, localDate } from "./data";
+import { Night, api, duration } from "./data";
 type Comparison = {
   groups: { exposure: string; count: number; median: number }[];
   differenceMinutes: number | null;
-};
-type Experiment = {
-  id: string;
-  name: string;
-  baseline_start: string;
-  change_start: string;
-  end_day: string;
-  baseline_n: number;
-  change_n: number;
-  baseline_minutes: number | null;
-  change_minutes: number | null;
 };
 export function Insights({
   onDay,
@@ -27,12 +17,7 @@ export function Insights({
   const [days, setDays] = useState(7),
     [rows, setRows] = useState<Night[]>([]),
     [comparison, setCompare] = useState<Comparison | null>(null),
-    [error, setError] = useState(""),
-    [experiments, setExperiments] = useState<Experiment[]>([]);
-  const [name, setName] = useState(""),
-    [first, setFirst] = useState(localDate()),
-    [change, setChange] = useState(dayShift(localDate(), 7)),
-    [end, setEnd] = useState(dayShift(localDate(), 13));
+    [error, setError] = useState("");
   useEffect(() => {
     let active = true;
     setError("");
@@ -42,13 +27,11 @@ export function Insights({
     Promise.all([
       api<Night[]>("/trends" + q),
       api<Comparison>("/analyses/compare" + q),
-      api<Experiment[]>("/experiments"),
     ])
-      .then(([r, c, x]) => {
+      .then(([r, c]) => {
         if (active) {
           setRows(r);
           setCompare(c);
-          setExperiments(x);
         }
       })
       .catch((e) => {
@@ -146,86 +129,7 @@ export function Insights({
             : labels.needFiveNights}
         </p>
       </section>
-      <section className="panel">
-        <h2>{labels.personalExperiments}</h2>
-        {experiments.map((x) => (
-          <article key={x.id}>
-            <b>{x.name}</b>
-            <p>
-              {x.baseline_start} – {x.end_day} {labels.phaseAverages}{" "}
-              {duration(
-                x.baseline_minutes == null ? null : x.baseline_minutes * 60,
-              )}{" "}
-              /{" "}
-              {duration(
-                x.change_minutes == null ? null : x.change_minutes * 60,
-              )}{" "}
-              ({x.baseline_n} / {x.change_n} {labels.nightsSuffix}
-            </p>
-          </article>
-        ))}
-        <details>
-          <summary>{labels.planSleepExperiment}</summary>
-          <form
-            onSubmit={async (e) => {
-              e.preventDefault();
-              try {
-                await api("/experiments", "POST", {
-                  name,
-                  baselineStart: first,
-                  changeStart: change,
-                  endDay: end,
-                });
-                setExperiments(await api("/experiments"));
-                setName("");
-              } catch (err) {
-                setError((err as Error).message);
-              }
-            }}
-          >
-            <label>
-              {labels.hypothesis}
-              <input
-                required
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-              />
-            </label>
-            <label>
-              {labels.baselineStart}
-              <input
-                required
-                type="date"
-                value={first}
-                onChange={(e) => setFirst(e.target.value)}
-              />
-            </label>
-            <div className="pair">
-              <label>
-                {labels.interventionStart}
-                <input
-                  required
-                  type="date"
-                  min={dayShift(first || day, 1)}
-                  value={change}
-                  onChange={(e) => setChange(e.target.value)}
-                />
-              </label>
-              <label>
-                {labels.through}
-                <input
-                  required
-                  type="date"
-                  min={change}
-                  value={end}
-                  onChange={(e) => setEnd(e.target.value)}
-                />
-              </label>
-            </div>
-            <button className="primary">{labels.saveExperiment}</button>
-          </form>
-        </details>
-      </section>
+      <ExperimentPanel />
       <JournalQuestions key={day + days} day={day} days={days} />
     </>
   );

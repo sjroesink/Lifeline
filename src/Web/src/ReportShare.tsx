@@ -30,6 +30,10 @@ export function ReportShare() {
     setGrant("");
     setError("");
   };
+  const [studies, setStudies] = useState<
+    { id: string; name: string; version: number }[]
+  >([]);
+  const [studyId, setStudyId] = useState("");
   async function preview() {
     try {
       setError("");
@@ -58,11 +62,40 @@ export function ReportShare() {
           "&lag=" +
           lag,
         detect_anomalies: "/analyses/baseline?day=" + day + "&metric=" + x,
-        analyze_experiment: "/experiments",
+        analyze_experiment: studyId
+          ? "/experiments/" +
+            studyId +
+            "/report?version=" +
+            studies.find((s) => s.id === studyId)?.version
+          : "",
         summarize_period: "/trends?end=" + day + "&days=" + days,
       };
       if (!query[kind]) throw new Error(labels.selectAvailableSeries);
-      const data = await api(query[kind]);
+      let data = await api(query[kind]);
+      if (kind === "analyze_experiment") {
+        const {
+          id,
+          version,
+          unit,
+          baseline,
+          intervention,
+          difference,
+          sensitivity,
+          uncertainty,
+          method,
+        } = data as Record<string, unknown>;
+        data = {
+          id,
+          version,
+          unit,
+          baseline,
+          intervention,
+          difference,
+          sensitivity,
+          uncertainty,
+          method,
+        };
+      }
       setResult({ tool: kind, selection: query[kind], result: data });
     } catch (e) {
       setError((e as Error).message);
@@ -100,6 +133,14 @@ export function ReportShare() {
             onChange={async (e) => {
               reset();
               setKind(e.target.value);
+              if (e.target.value === "analyze_experiment") {
+                setStudyId("");
+                try {
+                  setStudies(await api("/experiments"));
+                } catch (err) {
+                  setError((err as Error).message);
+                }
+              }
               if (e.target.value === "get_series")
                 try {
                   setSeries(await api("/metrics"));
@@ -115,6 +156,25 @@ export function ReportShare() {
             ))}
           </select>
         </label>
+        {kind === "analyze_experiment" && (
+          <label>
+            {labels.selectExperiment}
+            <select
+              value={studyId}
+              onChange={(e) => {
+                reset();
+                setStudyId(e.target.value);
+              }}
+            >
+              <option value="">{labels.choose}</option>
+              {studies.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name} · v{s.version}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <div className="pair">
           <label>
             {labels.date}

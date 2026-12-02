@@ -3,8 +3,6 @@ using Npgsql;
 
 namespace Life;
 
-record ExperimentInput(string Name, DateOnly BaselineStart, DateOnly ChangeStart, DateOnly EndDay);
-
 static class Analysis
 {
     internal static DynamicParameters Parameters(object range)
@@ -167,7 +165,7 @@ static class Analysis
             Database.List(
                 db,
                 """
-                SELECT e.*, (SELECT count(seconds) FROM nights WHERE day>=e.baseline_start AND day<e.change_start) baseline_n,
+                SELECT e.*, (SELECT max(version) FROM experiment_protocols p WHERE p.experiment_id=e.id) version, (SELECT count(seconds) FROM nights WHERE day>=e.baseline_start AND day<e.change_start) baseline_n,
                  (SELECT avg(seconds)/60 FROM nights WHERE day>=e.baseline_start AND day<e.change_start) baseline_minutes,
                  (SELECT count(seconds) FROM nights WHERE day>=e.change_start AND day<=e.end_day) change_n,
                  (SELECT avg(seconds)/60 FROM nights WHERE day>=e.change_start AND day<=e.end_day) change_minutes
@@ -175,29 +173,7 @@ static class Analysis
                 """
             )
         );
-        api.MapPost("/experiments", async (ExperimentInput input, NpgsqlDataSource db) =>
-        {
-            if (
-                string.IsNullOrWhiteSpace(input.Name)
-                || input.Name.Length > 160
-                || input.BaselineStart >= input.ChangeStart
-                || input.ChangeStart > input.EndDay
-            )
-                throw new ArgumentException("Check the experiment name and phase boundaries.");
-            await using var c = await db.OpenConnectionAsync();
-            await c.ExecuteAsync(
-                "INSERT INTO analysis_experiments VALUES(@id,@name,@baselineStart,@changeStart,@endDay)",
-                new
-                {
-                    id = Guid.NewGuid(),
-                    input.Name,
-                    input.BaselineStart,
-                    input.ChangeStart,
-                    input.EndDay,
-                }
-            );
-            return Results.NoContent();
-        });
+        Experiments.Map(api);
     }
 
     record Group(string Exposure, int Count, double Median);

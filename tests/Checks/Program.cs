@@ -333,6 +333,7 @@ try
                 && !export.Contains("synthetic-fixture"),
             "export excludes source credentials"
         );
+        var experimentId = await ExperimentChecks.Run(http, sql, garmin);
         var archive = await http.GetByteArrayAsync("archive");
         using var deletion = new HttpRequestMessage(HttpMethod.Delete, "entries/" + id);
         deletion.Headers.TryAddWithoutValidation("If-Match", "\"2\"");
@@ -382,6 +383,27 @@ try
             "restored sources are paused"
         );
         await GarminFileChecks.Run(http, sql, garmin);
+        var restoredReport = await http.GetFromJsonAsync<JsonElement>(
+            "experiments/" + experimentId + "/report?version=1"
+        );
+        Check(
+            restoredReport.GetProperty("difference").GetDouble() == 10
+                && restoredReport.GetProperty("intervention").GetProperty("reported").GetInt32()
+                    == 1,
+            "archive round-trip retains protocol versions and check-ins"
+        );
+        (await http.DeleteAsync("experiments/" + experimentId)).EnsureSuccessStatusCode();
+        Check(
+            await sql.ExecuteScalarAsync<int>(
+                "SELECT count(*) FROM experiment_days WHERE experiment_id=@id",
+                new { id = experimentId }
+            ) == 0
+                && await sql.ExecuteScalarAsync<int>(
+                    "SELECT count(*) FROM erased_experiments WHERE id=@id",
+                    new { id = experimentId }
+                ) == 1,
+            "experiment erasure removes check-ins and persists intent"
+        );
         await HomeLiveChecks.Run(http, sql, secret);
         var catchup = Guid.NewGuid();
         await sql.ExecuteAsync(
