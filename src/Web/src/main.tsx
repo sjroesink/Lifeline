@@ -10,6 +10,7 @@ import {
   Favorite,
   Waiting,
   RequestError,
+  QueueStorageError,
   api,
   dayShift,
   duration,
@@ -17,6 +18,7 @@ import {
   initialFavorites,
   localDate,
   pending,
+  pendingCount,
   put,
   revisePending,
   repeatValues,
@@ -75,6 +77,7 @@ function App() {
     [busy, setBusy] = useState(false);
   const [last, setLast] = useState<Entry | null>(null),
     [queueOpen, setQueueOpen] = useState(false);
+  const [loginQueueCount, setLoginQueueCount] = useState(0);
   const counter = useRef(0),
     quickBusy = useRef(false);
   const refreshTypes = useCallback(async () => {
@@ -127,6 +130,20 @@ function App() {
       });
   }, []);
   useEffect(() => {
+    if (auth !== "login") return;
+    let active = true;
+    pendingCount()
+      .then((count) => {
+        if (active) setLoginQueueCount(count);
+      })
+      .catch(() => {
+        if (active) setLoginQueueCount(0);
+      });
+    return () => {
+      active = false;
+    };
+  }, [auth]);
+  useEffect(() => {
     if (auth !== "owner") return;
     if (navigator.onLine) refreshTypes().catch((e) => setMessage(e.message));
     function updated() {
@@ -152,40 +169,54 @@ function App() {
     setData(null);
     setEntries([]);
   }
+  async function receipt(original: Entry) {
+    if (!navigator.onLine) throw new Error(labels.verifyReceipt);
+    const result = await api<{ version: number }>(
+      "/entries/" + original.id + "/receipt",
+      "POST",
+      original,
+    );
+    return result.version;
+  }
+  function refreshJournal() {
+    void load().catch((e) => setSourceError(e.message));
+  }
   async function save(entry: Entry) {
+    const original = editing?.entry;
     if (entry.version) {
       await api("/entries/" + entry.id, "PATCH", entry, entry.version);
-    } else if (editing?.entry?.id === entry.id) {
-      await revisePending(entry.id, entry);
+    } else if (original?.id === entry.id) {
+      if (
+        !(await revisePending(entry.id, editing?.queueRevision ?? 1, entry))
+      ) {
+        const version = await receipt(original);
+        const update = {
+          ...entry,
+          photo: original.photo === entry.photo ? undefined : entry.photo,
+          removePhoto: original.photo && !entry.photo ? true : undefined,
+        };
+        await api("/entries/" + entry.id, "PATCH", update, version);
+      }
     } else {
       await put({ entry, attempted: false });
-      setLast(entry);
     }
-    setOutbox(await pending());
-    setMessage(entry.version ? labels.entryUpdated : labels.entrySaved);
-    void load().catch((e) => setMessage(e.message));
+    setLast(original?.id === entry.id ? null : entry);
+    setMessage(
+      original?.id === entry.id ? labels.entryUpdated : labels.entrySaved,
+    );
+    refreshJournal();
   }
-  async function drop(entry: Entry) {
-    const q = (await pending()).find((x) => x.entry.id === entry.id);
-    if (q) {
-      await revisePending(entry.id, null);
-    } else {
-      const current = (
-        await api<Entry[]>(
-          "/entries?day=" + localDate(new Date(entry.observedAt), zone),
-        )
-      ).find((x) => x.id === entry.id);
-      if (!current) throw new Error(labels.entryMissing);
+  async function drop(entry: Entry, revision = 1) {
+    if (entry.version || !(await revisePending(entry.id, revision, null)))
       await api(
         "/entries/" + entry.id,
         "DELETE",
         undefined,
-        entry.version ?? 1,
+        entry.version ?? (await receipt(entry)),
       );
-    }
     setLast(null);
     setMessage(labels.entryDeleted);
-    await load();
+    refreshJournal();
   }
   async function quick(fav: Favorite) {
     if (quickBusy.current) return;
@@ -201,19 +232,30 @@ function App() {
       return;
     }
     quickBusy.current = true;
+    const now = new Date();
+    const entry: Entry = {
+      id: crypto.randomUUID(),
+      recordedAt: now.toISOString(),
+      observedAt: now.toISOString(),
+      zone,
+      type: fav.type,
+      typeVersion: type.version,
+      values: repeatValues(fav.type, fav.values),
+    };
     try {
-      const now = new Date().toISOString();
-      await save({
-        id: crypto.randomUUID(),
-        recordedAt: now,
-        observedAt: now,
-        zone,
-        type: fav.type,
-        typeVersion: type.version,
-        values: repeatValues(fav.type, fav.values),
-      });
+      await save(entry);
     } catch (e) {
-      setMessage((e as Error).message);
+      setLast(null);
+      if (e instanceof QueueStorageError) {
+        setMessage("");
+        setEditing({
+          type: type.key,
+          values: entry.values,
+          unsaved: entry,
+          at: formTime(now),
+          saveError: e.message,
+        });
+      } else setMessage((e as Error).message);
     } finally {
       quickBusy.current = false;
     }
@@ -229,6 +271,7 @@ function App() {
       values: { ...e.values },
       at: formTime(new Date(e.observedAt)),
       entry: e,
+      queueRevision: waiting?.revision ?? 1,
     });
   }
   async function logout() {
@@ -297,6 +340,11 @@ function App() {
         <section>
           <Brand />
           <h1>{labels.openJournal}</h1>
+          {loginQueueCount > 0 && (
+            <p role="status">
+              {labels.pendingAtLogin} {loginQueueCount}
+            </p>
+          )}
           <form
             onSubmit={async (e) => {
               e.preventDefault();
@@ -589,7 +637,7 @@ function App() {
           types={types}
           onClose={() => setEditing(null)}
           onSave={save}
-          onDelete={drop}
+          onDelete={(entry) => drop(entry, editing.queueRevision)}
           onFavorite={(f) => {
             const next = [...favorites.filter((x) => x.name !== f.name), f];
             remember("favorites", next);
@@ -682,11 +730,12 @@ function App() {
                 </p>
                 {(!x.attempted || x.error) && (
                   <button
-                    onClick={() =>
-                      drop(x.entry).catch((e) => setMessage(e.message))
-                    }
+                    onClick={() => {
+                      setQueueOpen(false);
+                      openEntry(x.entry);
+                    }}
                   >
-                    {labels.remove}
+                    {labels.reviewQueuedEntry}
                   </button>
                 )}
               </div>

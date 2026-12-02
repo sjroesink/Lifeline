@@ -42,8 +42,22 @@ sealed class MealPhotoChecks
 
     internal async Task Seed(HttpClient http)
     {
+        async Task<HttpStatusCode> Receipt(EntryInput entry)
+        {
+            using var response = await http.PostAsJsonAsync($"entries/{entry.Id}/receipt", entry);
+            return response.StatusCode;
+        }
+        if (await Receipt(Meal(keep, original)) != HttpStatusCode.PreconditionFailed)
+            throw new Exception("An unreceived entry must not have a receipt.");
         foreach (var id in new[] { keep, erase })
             (await http.PostAsJsonAsync("entries", Meal(id, original))).EnsureSuccessStatusCode();
+        if (
+            await Receipt(Meal(keep, original)) != HttpStatusCode.OK
+            || await Receipt(Meal(keep, replacement)) != HttpStatusCode.PreconditionFailed
+        )
+            throw new Exception(
+                "Only the exact first version, including pixels, may acknowledge an open local edit."
+            );
         (await http.PostAsJsonAsync("entries", Meal(keep, original))).EnsureSuccessStatusCode();
         if (
             (await http.PostAsJsonAsync("entries", Meal(keep, replacement))).StatusCode
@@ -54,6 +68,10 @@ sealed class MealPhotoChecks
         if ((await anonymous.GetAsync(PathFor(keep))).StatusCode != HttpStatusCode.Unauthorized)
             throw new Exception("A photo requires an owner session.");
         (await Patch(http, Meal(keep), 1)).EnsureSuccessStatusCode();
+        if (await Receipt(Meal(keep, original)) != HttpStatusCode.PreconditionFailed)
+            throw new Exception(
+                "A stale local copy must not authorize changes to a newer server revision."
+            );
         if (
             !(await http.GetByteArrayAsync(PathFor(keep))).SequenceEqual(
                 MealPhotos.Encode(original)

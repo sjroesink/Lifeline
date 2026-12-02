@@ -86,6 +86,27 @@ static class Journal
             Save(input, db, null, privacy)
         );
         api.MapPost(
+            "/entries/{id:guid}/receipt",
+            async (Guid id, EntryInput original, NpgsqlDataSource db) =>
+            {
+                if (
+                    id != original.Id
+                    || original.RemovePhoto
+                    || original.Values.ValueKind != JsonValueKind.Object
+                )
+                    throw new ArgumentException("Provide the original queued entry.");
+                original = NormalizePeriodZone(original);
+                var image = original.Photo == null ? null : MealPhotos.Encode(original.Photo);
+                var hash = CreationHash(original, SortedValues(original), image);
+                await using var connection = await db.OpenConnectionAsync();
+                var version = await connection.QuerySingleOrDefaultAsync<int?>(
+                    "SELECT version FROM entries WHERE id=@id AND original_hash=@hash AND version=1 AND NOT deleted",
+                    new { id, hash }
+                );
+                return version.HasValue ? Results.Ok(new { version }) : Results.StatusCode(412);
+            }
+        );
+        api.MapPost(
             "/ai/drafts/confirm",
             async (EntryInput[] items, string? source, NpgsqlDataSource db, Privacy privacy) =>
             {
@@ -203,11 +224,7 @@ static class Journal
             || !TimeZoneInfo.TryFindSystemTimeZoneById(input.Zone, out var entryZone)
         )
             throw new ArgumentException("Check the date and time zone.");
-        if (
-            input.Type is "journal.illness" or "journal.vacation"
-            && TimeZoneInfo.TryConvertWindowsIdToIanaId(input.Zone, out var ianaZone)
-        )
-            input = input with { Zone = ianaZone };
+        input = NormalizePeriodZone(input);
         await c.ExecuteAsync(
             "SELECT pg_advisory_xact_lock(hashtextextended(CAST(@id AS text),2))",
             new { input.Id },
@@ -245,26 +262,7 @@ static class Journal
                     "The last day must be on or after the local start day."
                 );
         }
-        var values = JsonSerializer.Serialize(
-            input
-                .Values.EnumerateObject()
-                .OrderBy(p => p.Name, StringComparer.Ordinal)
-                .ToDictionary(p => p.Name, p => p.Value)
-        );
-        var payload = JsonSerializer.Serialize(
-            new
-            {
-                input.Type,
-                input.TypeVersion,
-                when = input.ObservedAt.UtcDateTime,
-                recorded = input.RecordedAt.UtcDateTime,
-                input.Zone,
-                values,
-            }
-        );
-        if (image != null)
-            payload += "\n" + Convert.ToHexString(SHA256.HashData(image));
-        var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(payload)));
+        var values = SortedValues(input);
         var args = new
         {
             input.Id,
@@ -274,7 +272,7 @@ static class Journal
             recorded = input.RecordedAt.UtcDateTime,
             input.Zone,
             values,
-            hash,
+            hash = CreationHash(input, values, image),
             expected,
             method,
         };
@@ -297,7 +295,7 @@ static class Journal
                 );
                 if (old.Deleted)
                     return Results.StatusCode(410);
-                if (old.Hash != hash)
+                if (old.Hash != args.hash)
                     return Results.Conflict(
                         new { error = "Another entry already uses this ID with different content." }
                     );
@@ -326,6 +324,42 @@ static class Journal
         if (image != null || input.RemovePhoto)
             await MealPhotos.Change(c, tx, input.Id, image, privacy);
         return Results.Ok(new { input.Id });
+    }
+
+    static EntryInput NormalizePeriodZone(EntryInput input) =>
+        input.Type is "journal.illness" or "journal.vacation"
+        && input.Zone != null
+        && TimeZoneInfo.TryConvertWindowsIdToIanaId(input.Zone, out var ianaZone)
+            ? input with
+            {
+                Zone = ianaZone,
+            }
+            : input;
+
+    static string SortedValues(EntryInput input) =>
+        JsonSerializer.Serialize(
+            input
+                .Values.EnumerateObject()
+                .OrderBy(p => p.Name, StringComparer.Ordinal)
+                .ToDictionary(p => p.Name, p => p.Value)
+        );
+
+    static string CreationHash(EntryInput input, string values, byte[]? image)
+    {
+        var payload = JsonSerializer.Serialize(
+            new
+            {
+                input.Type,
+                input.TypeVersion,
+                when = input.ObservedAt.UtcDateTime,
+                recorded = input.RecordedAt.UtcDateTime,
+                input.Zone,
+                values,
+            }
+        );
+        if (image != null)
+            payload += "\n" + Convert.ToHexString(SHA256.HashData(image));
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(payload)));
     }
 
     static async Task<IResult> Export(NpgsqlDataSource db)

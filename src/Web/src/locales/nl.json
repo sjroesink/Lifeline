@@ -44,6 +44,8 @@
   "storageFull": "Lokale opslag mislukt. Controleer de vrije ruimte.",
   "storageFailed": "Lokale opslag mislukt.",
   "verifyReceipt": "Controleer eerst de ontvangst door te synchroniseren.",
+  "reviewQueuedEntry": "Bekijk invoer",
+  "pendingAtLogin": "Registraties op dit toestel die wachten op synchronisatie:",
   "hourAbbreviation": "u",
   "cup": "kop",
   "cups": "koppen",

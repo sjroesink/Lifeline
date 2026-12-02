@@ -15,7 +15,15 @@ import {
 import { Ingredients } from "./Ingredients";
 import { readMealPhoto, previewPixels, type MealPhoto } from "./MealPhoto";
 import { VoiceInput } from "./VoiceInput";
-export type Edit = { type: string; values: Values; at: string; entry?: Entry };
+export type Edit = {
+  type: string;
+  values: Values;
+  at: string;
+  entry?: Entry;
+  unsaved?: Entry;
+  queueRevision?: number;
+  saveError?: string;
+};
 export function Modal({
   title,
   onClose,
@@ -60,7 +68,8 @@ export function JournalForm({
 }) {
   const [key, setKey] = useState(initial.type),
     [values, setValues] = useState<Values>(initial.values);
-  const [id] = useState(() => initial.entry?.id ?? crypto.randomUUID());
+  const original = initial.entry ?? initial.unsaved;
+  const [id] = useState(() => original?.id ?? crypto.randomUUID());
   const [photo, setPhoto] = useState<MealPhoto | null>(() =>
     initial.entry?.photo
       ? {
@@ -76,10 +85,10 @@ export function JournalForm({
       ? "/api/v1/entries/" + id + "/photo?v=" + initial.entry.version
       : "");
   const [recordedAt] = useState(
-    () => initial.entry?.recordedAt ?? new Date().toISOString(),
+    () => original?.recordedAt ?? new Date().toISOString(),
   );
   const [when, setWhen] = useState(initial.at),
-    [error, setError] = useState(""),
+    [error, setError] = useState(initial.saveError ?? ""),
     [busy, setBusy] = useState(false);
   const [fav, setFav] = useState(""),
     [confirm, setConfirm] = useState(false);
@@ -110,12 +119,11 @@ export function JournalForm({
       type: key,
       typeVersion: type.version,
       observedAt:
-        initial.entry && when === initial.at
-          ? initial.entry.observedAt
+        original && when === initial.at
+          ? original.observedAt
           : at.toISOString(),
       recordedAt,
-      zone:
-        initial.entry?.zone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
+      zone: original?.zone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
       values,
       version: initial.entry?.version,
       photo: key === "meal" ? photo?.pixels : undefined,
@@ -274,11 +282,15 @@ export function JournalForm({
                   setConfirm(true);
                   return;
                 }
+                setBusy(true);
+                setError("");
                 try {
                   await onDelete(initial.entry!);
                   onClose();
                 } catch (err) {
                   setError((err as Error).message);
+                } finally {
+                  setBusy(false);
                 }
               }}
             >

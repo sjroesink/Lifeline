@@ -50,13 +50,11 @@ test("a meal photo survives offline reload, syncs once and can be removed separa
   await form
     .getByRole("combobox", { name: moment.label, exact: true })
     .selectOption(moment.options[0]);
-  await form
-    .getByLabel(labels.chooseMealPhoto)
-    .setInputFiles({
-      name: "fixture.png",
-      mimeType: "image/png",
-      buffer: Buffer.from(photo, "base64"),
-    });
+  await form.getByLabel(labels.chooseMealPhoto).setInputFiles({
+    name: "fixture.png",
+    mimeType: "image/png",
+    buffer: Buffer.from(photo, "base64"),
+  });
   await expect(form.getByAltText(labels.savedMealImage)).toBeVisible();
   await form.getByRole("button", { name: labels.save, exact: true }).click();
   await expect(
@@ -71,23 +69,25 @@ test("a meal photo survives offline reload, syncs once and can be removed separa
       preview.evaluate((img) => (img as HTMLImageElement).naturalWidth),
     )
     .toBe(2);
-  await form.getByLabel(labels.close).click();
   await context.setOffline(false);
-  await expect(
-    page.getByRole("button", { name: labels.queue, exact: true }),
-  ).toBeVisible();
-  await row.click();
+  await expect(page.locator("header.mast button")).toHaveText(labels.queue);
+  // Keep the original local editor open while a separate tab reads the confirmed attachment.
+  const viewer = await context.newPage();
+  await viewer.goto("/");
+  await viewer.getByRole("button", { name: new RegExp(name) }).click();
+  const storedPreview = viewer.getByAltText(labels.savedMealImage);
   await expect
     .poll(() =>
-      preview.evaluate((img) => (img as HTMLImageElement).naturalWidth),
+      storedPreview.evaluate((img) => (img as HTMLImageElement).naturalWidth),
     )
     .toBe(2);
-  const url = await preview.getAttribute("src");
+  const url = await storedPreview.getAttribute("src");
   expect(url).toMatch(/^\/api\/v1\/entries\/[\da-f-]+\/photo/);
   const saved = await page.request.get(url!);
   expect((await saved.body()).subarray(54, 60)).toEqual(
     Buffer.from([85, 51, 17, 85, 51, 17]),
   );
+  await viewer.close();
   await form.getByRole("button", { name: labels.removeMealImage }).click();
   await form.getByRole("button", { name: labels.save, exact: true }).click();
   await expect(form).toHaveCount(0);

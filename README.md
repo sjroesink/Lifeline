@@ -19,6 +19,8 @@ The initialization script creates a private `.env` containing random database an
 
 Sign in on a trusted device using `OWNER_PASSWORD`. Open the app online once to load its form definitions and offline shell. Tap **Mijn koffie** to record a cup, then check **Tijdlijn**. **Op dit toestel** shows pending records. The app retries when reopened, focused or reconnected. Changing or clearing browser storage can discard unsynchronized entries. A device can record entries offline after its first sign-in. Historical reports require the server.
 
+Open **Bekijk invoer** in the queue to review a pending or rejected entry. If a local edit finishes syncing while its form is open, Lifeline checks that the server received the original entry, including any photo, before applying the correction. A newer revision keeps the form open for review. If the device runs out of storage during a quick entry, its form stays available for retry with the original time. After a session expires, the sign-in screen shows the number of entries awaiting synchronization.
+
 ## Connect data sources
 
 ### Test Garmin locally on Windows

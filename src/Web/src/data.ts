@@ -42,7 +42,12 @@ export type Entry = {
   removePhoto?: boolean;
   hasPhoto?: boolean;
 };
-export type Waiting = { entry: Entry; attempted: boolean; error?: string };
+export type Waiting = {
+  entry: Entry;
+  attempted: boolean;
+  error?: string;
+  revision?: number;
+};
 export type Favorite = { name: string; type: string; values: Values };
 export const isPeriod = (type: string) =>
   type === "journal.illness" || type === "journal.vacation";
@@ -120,6 +125,14 @@ export async function api<T>(
   return result as T;
 }
 let connection: Promise<IDBDatabase> | undefined;
+export class QueueStorageError extends Error {}
+function storageError(cause: unknown) {
+  return new QueueStorageError(
+    cause instanceof DOMException && cause.name === "QuotaExceededError"
+      ? labels.storageFull
+      : labels.storageFailed,
+  );
+}
 function database() {
   connection ??= new Promise<IDBDatabase>((resolve, reject) => {
     const req = indexedDB.open("daglicht-journal", 1);
@@ -128,7 +141,7 @@ function database() {
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => {
       connection = undefined;
-      reject(new Error(labels.storageUnavailable));
+      reject(new QueueStorageError(labels.storageUnavailable));
     };
   });
   return connection;
@@ -140,27 +153,31 @@ async function transaction<T>(
   const db = await database();
   return new Promise((resolve, reject) => {
     const tx = db.transaction("outbox", mode);
-    const req = run(tx.objectStore("outbox"));
+    let req: IDBRequest<T>;
+    try {
+      req = run(tx.objectStore("outbox"));
+    } catch (error) {
+      reject(storageError(error));
+      return;
+    }
     tx.oncomplete = () => resolve(req.result);
-    tx.onabort = () => reject(new Error(labels.storageFull));
+    tx.onabort = () => reject(storageError(tx.error));
   });
 }
 export const pending = () =>
   transaction<Waiting[]>("readonly", (s) => s.getAll());
+export const pendingCount = () => transaction("readonly", (s) => s.count());
 export const put = (item: Waiting) =>
-  transaction("readwrite", (s) => s.put(item));
-export const remove = (id: string) =>
-  transaction("readwrite", (s) => s.delete(id));
+  transaction("readwrite", (s) => s.add(item));
 async function changePending(
   id: string,
   change: (current: Waiting) => Waiting | null,
-): Promise<Waiting | null> {
+): Promise<Waiting | null | undefined> {
   const db = await database();
   return new Promise((resolve, reject) => {
     const tx = db.transaction("outbox", "readwrite"),
       store = tx.objectStore("outbox");
-    let result: Waiting | null = null,
-      problem: unknown;
+    let result: Waiting | null | undefined, problem: unknown;
     const read = store.get(id);
     read.onsuccess = () => {
       if (!read.result) return;
@@ -174,15 +191,27 @@ async function changePending(
       }
     };
     tx.oncomplete = () => resolve(result);
-    tx.onabort = () => reject(problem ?? new Error(labels.storageFailed));
+    tx.onabort = () =>
+      reject(
+        problem instanceof DOMException
+          ? storageError(problem)
+          : (problem ?? storageError(tx.error)),
+      );
   });
 }
-export async function revisePending(id: string, entry: Entry | null) {
-  await changePending(id, (current) => {
+export async function revisePending(
+  id: string,
+  revision: number,
+  entry: Entry | null,
+) {
+  const result = await changePending(id, (current) => {
+    if ((current.revision ?? 1) !== revision)
+      throw new Error(labels.changedElsewhere);
     if (current.attempted && !current.error)
       throw new Error(labels.verifyReceipt);
-    return entry ? { entry, attempted: false } : null;
+    return entry ? { entry, attempted: false, revision: revision + 1 } : null;
   });
+  return result !== undefined;
 }
 let sending: Promise<void> | undefined;
 export function flush() {
@@ -195,13 +224,19 @@ export function flush() {
       if (!claimed || claimed.error) continue;
       try {
         await api("/entries", "POST", claimed.entry);
-        await remove(item.entry.id);
+        await changePending(item.entry.id, (current) =>
+          current.revision === claimed.revision ? null : current,
+        );
       } catch (e) {
         if (
           e instanceof RequestError &&
           [400, 409, 410, 422].includes(e.status)
         ) {
-          await put({ ...claimed, error: e.message });
+          await changePending(item.entry.id, (current) =>
+            current.revision === claimed.revision
+              ? { ...current, error: e.message }
+              : current,
+          );
           continue;
         }
         throw e;
