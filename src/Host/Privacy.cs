@@ -74,6 +74,11 @@ sealed class Privacy
         {
             var erasure = JsonSerializer.Deserialize<Erasure>(await File.ReadAllTextAsync(file))
                 ?? throw new InvalidDataException("Invalid erasure marker.");
+            if (
+                erasure.Kind is not (null or "photo" or "experiment")
+                || (erasure.Kind != null && erasure.Day != null)
+            )
+                throw new InvalidDataException("This application cannot replay the stored erasure kind.");
             await using var tx = await c.BeginTransactionAsync();
             await Apply(c, tx, erasure);
             await tx.CommitAsync();

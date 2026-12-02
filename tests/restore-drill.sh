@@ -11,16 +11,36 @@ openssl rand -hex 32 > "$RESTIC_PASSWORD_FILE"
 restic init
 
 sql() { docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -At -U life -d life "$@"; }
+app_image() { docker container inspect --format '{{.Image}}' "$(docker compose ps -q app)"; }
+ready() {
+  curl --retry 20 --retry-all-errors --retry-delay 2 -fsS "http://127.0.0.1:$1/health/ready"
+}
+# The first backup predates a simulated upgrade. Its image exists only on this runner.
+fixture_image=lifeline-drill:before-upgrade
+fixture_container=$(docker create "$LIFELINE_IMAGE")
+docker commit --change 'LABEL life.restore.fixture="before-upgrade"' "$fixture_container" "$fixture_image"
+docker rm "$fixture_container"
+LIFELINE_IMAGE="$fixture_image" docker compose up -d --no-deps --no-build --pull never app
+ready 5080
+original_image=$(app_image)
 sql <<'SQL'
 INSERT INTO sources(id,kind,label,base_url,secret,entity,interval_minutes,start_day,backfill_day,next_run)
 VALUES ('30000000-0000-4000-8000-000000000001','garmin','Restore drill','https://fixture.invalid','','',60,'2025-01-01','2025-01-01','infinity');
 INSERT INTO nights(source_id,day,seconds,score)
 VALUES ('30000000-0000-4000-8000-000000000001','2025-01-02',25200,82);
+INSERT INTO nights(source_id,day,seconds)
+SELECT '30000000-0000-4000-8000-000000000001',date '2007-02-01'+i,60*(400+i)
+FROM generate_series(0,4) i;
 SQL
 base='http://127.0.0.1:5080/api/v1'
 request=(curl --fail --silent --show-error -b "$scratch/session" -H 'X-Life-Request: 1' -H 'Content-Type: application/json')
 jq -n --arg password "$LIFE_TEST_PASSWORD" '{password:$password}' |
   "${request[@]}" -c "$scratch/session" -d @- "$base/login"
+sleep_summary() {
+  "${request[@]}" "$base/analyses/periods?from=2007-02-01&to=2007-02-05" |
+    jq -ceS '.selected.metrics[] | select(.key == "sleep" and .unit == "min" and .n == 5 and .median == 402)'
+}
+original_summary=$(sleep_summary)
 keep=$(cat /proc/sys/kernel/random/uuid)
 erase=$(cat /proc/sys/kernel/random/uuid)
 for id in "$keep" "$erase"; do
@@ -42,6 +62,15 @@ sh deploy/backup.sh
 first=$(restic snapshots --json | jq -er '.[0].id')
 restic tag --add drill-baseline "$first"
 snapshot=$(restic snapshots --json --tag drill-baseline | jq -er '.[0].id')
+[[ $(restic dump "$snapshot" /app-image.id) == "$original_image" ]]
+docker compose up -d --no-build --no-deps --pull never app
+ready 5080
+[[ $(app_image) != "$original_image" ]]
+docker image rm "$fixture_image"
+if docker image inspect "$original_image" >/dev/null 2>&1; then
+  echo 'The restore fixture image must be absent before recovery.' >&2
+  exit 1
+fi
 "${request[@]}" -X DELETE -H 'If-Match: "1"' "$base/entries/$erase"
 jq -c --arg id "$photo_remove" '. + {id:$id,removePhoto:true}' <<< "$meal" |
   "${request[@]}" -X PATCH -H 'If-Match: "1"' -d @- "$base/entries/$photo_remove" > /dev/null
@@ -52,7 +81,9 @@ export COMPOSE_PROJECT_NAME=lifeline-ci-recovery LIFE_PORT=5081
 start=$SECONDS
 sh deploy/restore.sh "$snapshot"
 base='http://127.0.0.1:5081/api/v1'
-curl --retry 20 --retry-all-errors --retry-delay 2 -fsS http://127.0.0.1:5081/health/ready
+ready 5081
+[[ $(app_image) == "$original_image" ]]
+[[ $(sleep_summary) == "$original_summary" ]]
 # The original session also verifies that the application restored its encryption keys.
 "${request[@]}" "$base/days/2025-01-02" | jq -e '.night.seconds == 25200 and .night.score == 82'
 [[ $(sql -c "SELECT original_hash FROM entries WHERE id='$keep'") == "$before" ]]
@@ -63,3 +94,18 @@ curl --retry 20 --retry-all-errors --retry-delay 2 -fsS http://127.0.0.1:5081/he
 [[ $(sql -c "SELECT count(*) FROM meal_photos WHERE entry_id='$photo_remove'") == 0 ]]
 [[ $(sql -c "SELECT count(*) FROM entries WHERE id='$photo_remove'") == 1 ]]
 echo "Encrypted restore verified on empty volumes in $((SECONDS-start)) seconds."
+echo 'Recovered the exact pre-upgrade image from the snapshot with the deployment tag pointing at its successor.'
+
+# Backups created before image archival contain only the dump and key volume.
+mkdir "$scratch/legacy"
+restic dump "$snapshot" /database.dump > "$scratch/legacy/database.dump"
+restic dump "$snapshot" /keys.tar > "$scratch/legacy/keys.tar"
+(cd "$scratch/legacy" && restic backup --tag drill-legacy database.dump keys.tar)
+legacy=$(restic snapshots --json --tag drill-legacy | jq -er '.[0].id')
+export COMPOSE_PROJECT_NAME=lifeline-ci-legacy LIFE_PORT=5082
+sh deploy/restore.sh "$legacy"
+ready 5082
+[[ $(app_image) == "$(docker image inspect --format '{{.Id}}' "$LIFELINE_IMAGE")" ]]
+[[ $(sql -c "SELECT original_hash FROM entries WHERE id='$keep'") == "$before" ]]
+[[ $(sql -c "SELECT count(*) FROM entries WHERE id='$erase'") == 0 ]]
+echo 'Legacy snapshot recovered with the configured application and subsequent erasures.'

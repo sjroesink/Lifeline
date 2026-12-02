@@ -29,6 +29,29 @@ try
     await using var db = NpgsqlDataSource.Create(connection);
     await Database.Initialize(db);
     await using var sql = await db.OpenConnectionAsync();
+    var ledger = Directory.CreateDirectory(Path.Combine(keyPath.FullName, "future-ledger"));
+    var futureMarker = new Erasure(Guid.NewGuid(), null, "future-kind");
+    await File.WriteAllTextAsync(
+        Path.Combine(ledger.FullName, "marker.json"),
+        JsonSerializer.Serialize(futureMarker)
+    );
+    var privacyConfiguration = new Microsoft.Extensions.Configuration.ConfigurationManager();
+    privacyConfiguration["PRIVACY_DIRECTORY"] = ledger.FullName;
+    try
+    {
+        await new Privacy(privacyConfiguration).Reapply(db);
+        throw new Exception("Recovery must stop for an unsupported erasure marker.");
+    }
+    catch (InvalidDataException)
+    {
+        Check(
+            !await sql.ExecuteScalarAsync<bool>(
+                "SELECT EXISTS(SELECT FROM erased_entries WHERE id=@Id)",
+                futureMarker
+            ),
+            "recovery rejects future deletion types without treating them as journal entries"
+        );
+    }
     var zone = TimeZoneInfo.FindSystemTimeZoneById("Europe/Amsterdam");
     var coffeeLabel = JournalLabels.Get("Coffee");
     var ingredientField = Catalog
