@@ -16,7 +16,7 @@ const tools = {
   get_coverage:
     "Import coverage counts for one approved source and date range, including empty, unsupported and missing days.",
   get_series: "Measured values for one series on a selected day.",
-  search_events: "Journal entries for the approved day.",
+  search_events: "One reviewed page of journal events from the selected period and filters, with field values when approved.",
   compare_periods:
     "Compare sleep and recovery across two calendar periods, or compare the owner's selected caffeine exposure groups.",
   compute_correlation: "Lagged Spearman rank correlation with coverage.",

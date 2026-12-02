@@ -10,6 +10,7 @@ De REST-API, MCP-tools en natuurlijke-taalinterface gebruiken dezelfde lokale qu
 
 | Route | Gedrag |
 |---|---|
+| `POST /entries/search` | Zoek op beginmoment van een opgeslagen gebeurtenis tussen `from` en `to` (beide inclusief, maximaal 366 lokale dagen). Optionele filters zijn de typesleutel en een letterlijke, hoofdletterongevoelige tekst in het toenmalige typelabel of in een veldwaarde, ook bij ingrediënten. De standaardpagina bevat maximaal 20 gebeurtenissen. Een cursor hoort bij de gekozen periode, filters en veldweergave. Met `includeValues` kan de eigenaar de waarden opnemen. Boven 32 KiB aan waarden per gebeurtenis toont de zoekfunctie de kenmerken en een markering. De tijdlijn geeft toegang tot de volledige registratie. |
 | `GET /metrics`, `GET /series`, `GET /series/{id}/points` | De reekscatalogus onderscheidt bron, dataset, metriek en eenheid. Kies voor punten een bron, `metric` en `day`, eventueel met `dataset` en `unit`. Met `pageSize=1..1000` geeft de server `points` en `nextCursor`. Geef de cursor ongewijzigd mee als `cursor` bij dezelfde selectie. Een lege vervolgcursor (`null`) markeert het einde. De sortering gebruikt het exacte meetmoment en de dataset. Begin opnieuw bij de eerste pagina om tussentijdse imports vóór de cursor te zien. Een aanvraag zonder paginaparameters levert de bestaande lijst van maximaal 10.000 punten. |
 | `GET /series/{id}/daily` | Geïmplementeerd voor één bron, dataset, metriek en eenheid. Geef per opgeslagen kalenderdag het aantal registraties, aantal getalwaarden, minimum, mediaan en maximum. De periode `from` tot en met `to` is maximaal 366 dagen. De catalogus met `byDataset=true` biedt de resoluties afzonderlijk aan. |
 | `GET/POST /entry-types`, `GET/POST /entries`, `PATCH/DELETE /entries/{id}` | Versieer definities en valideer getypeerde velden. De client genereert een UUID. Replay met dezelfde inhoud geeft hetzelfde resultaat, afwijkende inhoud voor dezelfde UUID geeft 409. Correctie gebruikt ETag en If-Match om gelijktijdige wijzigingen te signaleren. |
@@ -70,7 +71,7 @@ Gebruik de officiële C#-SDK. Bied na de MVP één private Streamable HTTP-endpo
 | Tool | Resultaat |
 |---|---|
 | `list_metrics`, `get_coverage` | Toegestane catalogus, eenheden, bronnen, resoluties en beschikbare perioden. |
-| `get_series`, `search_events` | Begrensde punten of gestructureerde gebeurtenissen met cursor. Vrije tekst vereist een eigen scope. |
+| `get_series`, `search_events` | Begrensde punten of gebeurtenissen. De eigenaar kan met de cursor bladeren en één resultaatpagina vrijgeven. De HTTP-tool voor dagboekgebeurtenissen vereist zowel de dagboek- als de notitiescope. |
 | `compare_periods`, `compute_correlation` | Server-side groepsstatistieken, effectgrootte, methode, lag, dekking en beperkingen. |
 | `detect_anomalies`, `analyze_experiment` | Afwijkingen tegen versieerbare baseline of resultaat per vooraf vastgelegde fase. |
 | `summarize_period` | Deterministische samenvatting met feiten en verwijzingen naar onderliggende resultaten. Een model kan die desgewenst verwoorden. |

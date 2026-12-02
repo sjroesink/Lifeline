@@ -1749,6 +1749,69 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/entries/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Search event starts within inclusive local dates. Text matches type labels and string values, including ingredient names. Values are optional. A cursor resumes the same selection. */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-Life-Request": "1";
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["EventSearch"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["EventPage"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Owner sign-in required. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Request header missing or invalid. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/entry-types": {
         parameters: {
             query?: never;
@@ -2998,6 +3061,27 @@ export interface components {
             id: string;
             kind?: null | string;
         };
+        EventPage: {
+            events: components["schemas"]["JournalEvent"][];
+            nextCursor: null | string;
+            zone: string;
+        };
+        EventSearch: {
+            cursor?: null | string;
+            /** Format: date */
+            from: string;
+            /** @default false */
+            includeValues?: boolean;
+            /**
+             * Format: int32
+             * @default 20
+             */
+            pageSize?: number | string;
+            text?: null | string;
+            /** Format: date */
+            to: string;
+            type?: null | string;
+        };
         ExperimentDay: {
             adherence: string;
             illness: boolean;
@@ -3055,6 +3139,19 @@ export interface components {
         };
         GarminAccountStatus: {
             configured: boolean;
+        };
+        JournalEvent: {
+            /** Format: uuid */
+            id: string;
+            label: string;
+            /** Format: date-time */
+            observedAt: string;
+            type: string;
+            /** Format: int32 */
+            typeVersion: number | string;
+            values: null | components["schemas"]["JsonElement"];
+            valuesTooLarge: boolean;
+            zone: string;
         };
         JsonElement: unknown;
         Login: {

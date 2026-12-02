@@ -1,7 +1,95 @@
 import { test, expect } from "./owner";
+import { randomUUID } from "node:crypto";
 import labels from "../src/locales/nl.json" with { type: "json" };
 
 test.use({ actionTimeout: 8000, navigationTimeout: 12000 });
+
+test("journal search opens the event day and shares just the selected result page", async ({
+  page,
+}) => {
+  const term = randomUUID();
+  const headers = { "X-Life-Request": "1" };
+  const ids = await Promise.all(
+    Array.from({ length: 21 }, async (_, index) => {
+      const id = randomUUID();
+      const observedAt =
+        index === 0 ? "2016-04-04T22:15:00Z" : "2016-04-06T09:00:00Z";
+      const saved = await page.request.post("/api/v1/entries", {
+        headers,
+        data: {
+          id,
+          type: "note",
+          typeVersion: 1,
+          zone: "Europe/Amsterdam",
+          observedAt,
+          recordedAt: observedAt,
+          values: { text: term + " fixture " + index },
+        },
+      });
+      expect(saved.ok()).toBe(true);
+      return id;
+    }),
+  );
+  async function setFilters(container: ReturnType<typeof page.locator>) {
+    await container.getByLabel(labels.periodStart).fill("2016-04-05");
+    await container.getByLabel(labels.periodEnd).fill("2016-04-06");
+    await container
+      .getByRole("combobox", { name: labels.entryType, exact: true })
+      .selectOption("note");
+    await container.getByLabel(labels.journalSearchText).fill(term);
+  }
+  await page.goto("/");
+  await page
+    .getByRole("button", { name: labels.timeline, exact: true })
+    .click();
+  await page.getByText(labels.searchJournal, { exact: true }).click();
+  const finder = page
+    .locator("details")
+    .filter({ has: page.getByText(labels.searchJournal, { exact: true }) });
+  await setFilters(finder);
+  await finder.getByRole("button", { name: labels.findEvents }).click();
+  await finder.getByRole("button", { name: labels.nextEvents }).click();
+  await finder
+    .getByRole("button")
+    .filter({ has: page.locator('time[datetime^="2016-04-04T22:15"]') })
+    .click();
+  await expect(page.getByLabel(labels.timelineDate)).toHaveValue("2016-04-05");
+  await page
+    .getByRole("button", { name: labels.settings, exact: true })
+    .click();
+  const panel = page.getByRole("region", { name: labels.shareAnalysis });
+  await panel.getByText(labels.selectReport, { exact: true }).click();
+  await panel
+    .getByLabel(labels.analysis, { exact: true })
+    .selectOption("search_events");
+  await setFilters(panel);
+  await panel.getByRole("button", { name: labels.calculatePreview }).click();
+  await panel.getByRole("button", { name: labels.nextEvents }).click();
+  const preview = panel.getByLabel(labels.reportPreview);
+  await expect(preview).toContainText(ids[0]);
+  const metadata = JSON.parse(await preview.innerText());
+  expect(metadata.result.events).toHaveLength(1);
+  expect(metadata.result.events[0].values).toBeNull();
+  expect(await preview.innerText()).not.toContain(term);
+  await panel.getByLabel(labels.includeEventValues).check();
+  await expect(preview).toHaveCount(0);
+  await panel.getByRole("button", { name: labels.calculatePreview }).click();
+  await panel.getByRole("button", { name: labels.nextEvents }).click();
+  await expect(preview).toContainText(term + " fixture 0");
+  const selected = JSON.parse(await preview.innerText());
+  expect(selected.page).toBe(2);
+  expect(selected.result.events).toHaveLength(1);
+  expect(selected.result).not.toHaveProperty("nextCursor");
+  await panel.getByRole("button", { name: labels.grantOnce }).click();
+  const grant = await panel.getByLabel(labels.mcpCode).inputValue();
+  const redeem = () =>
+    page.request.post("/api/v1/shares/redeem", {
+      headers,
+      data: { tool: "search_events", grant },
+    });
+  expect(await (await redeem()).json()).toEqual(selected);
+  expect((await redeem()).status()).toBe(404);
+});
 
 test("the owner releases only the reviewed measurement page", async ({
   page,

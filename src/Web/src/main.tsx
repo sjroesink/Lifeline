@@ -41,6 +41,7 @@ import {
 import { Manage } from "./Manage";
 import { Insights } from "./Insights";
 import { Series } from "./Series";
+import { JournalFinder } from "./JournalFinder";
 import { DayActivities } from "./GarminFiles";
 import { AssistantInput } from "./AssistantInput";
 import "./style.css";
@@ -684,6 +685,16 @@ function App() {
         {page === "timeline" && (
           <>
             <DayActivities day={day} zone={zone} />
+            <JournalFinder
+              day={day}
+              types={types}
+              onDay={(date) => {
+                pickDay(date);
+                document
+                  .querySelector<HTMLElement>(".page-heading")
+                  ?.scrollIntoView();
+              }}
+            />
             <Series day={day} zone={zone} />
           </>
         )}

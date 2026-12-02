@@ -687,7 +687,7 @@ export function Manage({
         </details>
       </section>
       <GarminFileImport onImport={load} />
-      <ReportShare sources={sources} />
+      <ReportShare sources={sources} types={types} today={today} />
     </>
   );
 }

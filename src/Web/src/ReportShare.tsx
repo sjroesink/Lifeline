@@ -5,10 +5,12 @@ import {
   localDate,
   listSeries,
   type SeriesDescriptor,
+  type EntryType,
   seriesPath,
   readMeasurementPage,
 } from "./data";
 import { coveragePath } from "./SourceCoverage";
+import { JournalFinder } from "./JournalFinder";
 import {
   PeriodFields,
   periodPath,
@@ -19,7 +21,7 @@ const reports: Record<string, string> = {
   list_metrics: labels.metricCatalog,
   get_coverage: labels.datasetCoverage,
   get_series: labels.singleDayPoints,
-  search_events: labels.dailyJournal,
+  search_events: labels.searchJournal,
   compare_periods: labels.comparePeriods,
   compute_correlation: labels.laggedCorrelation,
   detect_anomalies: labels.anomalyReport,
@@ -28,8 +30,12 @@ const reports: Record<string, string> = {
 };
 export function ReportShare({
   sources,
+  types,
+  today,
 }: {
   sources: { id: string; label: string }[];
+  types: EntryType[];
+  today: string;
 }) {
   const [coverageSource, setCoverageSource] = useState("");
   const [clients, setClients] = useState<string[]>([]),
@@ -86,7 +92,6 @@ export function ReportShare({
           ? coveragePath(coverageSource, dates.from, dates.to)
           : "",
         get_series: selected ? seriesPath(selected, day) : "",
-        search_events: "/entries?day=" + day,
         compare_periods: compareCaffeine
           ? "/analyses/compare?end=" + day + "&days=" + days
           : periodPath(dates, true),
@@ -298,7 +303,16 @@ export function ReportShare({
             </select>
           </label>
         )}
-        {isPeriodReport ? (
+        {kind === "search_events" ? (
+          <JournalFinder
+            day={today}
+            types={types}
+            onPreview={(preview) => {
+              reset();
+              setResult(preview);
+            }}
+          />
+        ) : isPeriodReport ? (
           <PeriodFields
             day={localDate()}
             dates={dates}
@@ -383,17 +397,19 @@ export function ReportShare({
             </label>
           </>
         )}
-        <button
-          disabled={
-            (isPeriodReport &&
-              !validPeriods(dates, kind === "compare_periods")) ||
-            (kind === "get_coverage" &&
-              !sources.some((s) => s.id === coverageSource))
-          }
-          onClick={() => void preview()}
-        >
-          {labels.calculatePreview}
-        </button>
+        {kind !== "search_events" && (
+          <button
+            disabled={
+              (isPeriodReport &&
+                !validPeriods(dates, kind === "compare_periods")) ||
+              (kind === "get_coverage" &&
+                !sources.some((s) => s.id === coverageSource))
+            }
+            onClick={() => void preview()}
+          >
+            {labels.calculatePreview}
+          </button>
+        )}
         {pointPage && (
           <div className="actions">
             {pointPage.cursors.length > 1 && (
