@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./owner";
 import labels from "../src/locales/nl.json" with { type: "json" };
 
 test.use({ actionTimeout: 8000, navigationTimeout: 12000 });
@@ -6,14 +6,6 @@ test.use({ actionTimeout: 8000, navigationTimeout: 12000 });
 test("the owner previews a period summary and releases that exact report", async ({
   page,
 }) => {
-  const password = process.env.LIFE_TEST_PASSWORD;
-  if (!password) throw new Error("Provide the isolated installation password.");
-  const login = await page.request.post("/api/v1/login", {
-    headers: { "X-Life-Request": "1" },
-    data: { password },
-    timeout: 8000,
-  });
-  expect(login.ok()).toBe(true);
   await page.goto("/", { waitUntil: "domcontentloaded" });
   await page
     .getByRole("button", { name: labels.settings, exact: true })

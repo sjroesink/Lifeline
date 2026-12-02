@@ -84,15 +84,16 @@ export type Day = {
   coverage: { source: string; label: string; dataset: string; count: number }[];
 };
 export function seriesPath(
-  series: { source: string; metric: string; unit: string },
+  series: { source: string; metric: string; unit: string; dataset?: string },
   day: string,
 ) {
-  return (
-    "/series/" +
-    series.source +
-    "/points?" +
-    new URLSearchParams({ metric: series.metric, unit: series.unit, day })
-  );
+  const query = new URLSearchParams({
+    metric: series.metric,
+    unit: series.unit,
+    day,
+  });
+  if (series.dataset) query.set("dataset", series.dataset);
+  return "/series/" + series.source + "/points?" + query;
 }
 export class RequestError extends Error {
   constructor(

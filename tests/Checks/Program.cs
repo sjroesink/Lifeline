@@ -657,6 +657,7 @@ try
         await GarminRecoveryCoverageChecks.Run(http, sql, garmin, ha);
         await GarminOxygenChecks.Run(sql, db);
         await HomeCoverageChecks.Run(http, sql, ha, garmin);
+        await SeriesHistoryChecks.Run(http, sql, ha);
         if ((await http.GetAsync("/mcp")).StatusCode != HttpStatusCode.NotFound)
             throw new Exception("HTTP MCP must be off by default.");
         await McpHttpChecks.Run();

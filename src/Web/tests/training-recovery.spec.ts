@@ -1,19 +1,9 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./owner";
 import labels from "../src/locales/nl.json" with { type: "json" };
 
 test("the owner sees sleep coverage and can switch the recovery outcome to energy", async ({
   page,
 }) => {
-  const password = process.env.LIFE_TEST_PASSWORD;
-  if (!password) throw new Error("Provide the isolated installation password.");
-  expect(
-    (
-      await page.request.post("/api/v1/login", {
-        headers: { "X-Life-Request": "1" },
-        data: { password },
-      })
-    ).ok(),
-  ).toBe(true);
   await page.goto("/");
   await page
     .getByRole("button", { name: labels.insights, exact: true })
