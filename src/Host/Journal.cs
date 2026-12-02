@@ -79,24 +79,38 @@ static class Journal
                 )
         );
         api.MapPost("/entries", (EntryInput input, NpgsqlDataSource db) => Save(input, db, null));
-        api.MapPost("/ai/drafts/confirm", async (EntryInput[] items, NpgsqlDataSource db) =>
-        {
-            if (
-                items.Length is < 1 or > 24
-                || items.Select(e => e.Id).Distinct().Count() != items.Length
-            )
-                throw new ArgumentException("Select 1 to 24 separate drafts.");
-            await using var c = await db.OpenConnectionAsync();
-            await using var tx = await c.BeginTransactionAsync();
-            foreach (var item in items.OrderBy(i => i.Id))
+        api.MapPost(
+            "/ai/drafts/confirm",
+            async (EntryInput[] items, string? source, NpgsqlDataSource db) =>
             {
-                var result = await SaveInTransaction(item, c, tx, null, "ai-confirmed");
-                if (result is IStatusCodeHttpResult { StatusCode: >= 400 })
-                    return result;
+                if (
+                    items.Length is < 1 or > 24
+                    || items.Select(e => e.Id).Distinct().Count() != items.Length
+                )
+                    throw new ArgumentException("Select 1 to 24 separate drafts.");
+                if (
+                    source != null
+                    && (source != "photo" || items.Length != 1 || items[0].Type != "meal")
+                )
+                    throw new ArgumentException("Confirm one meal for a photo draft.");
+                await using var c = await db.OpenConnectionAsync();
+                await using var tx = await c.BeginTransactionAsync();
+                foreach (var item in items.OrderBy(i => i.Id))
+                {
+                    var result = await SaveInTransaction(
+                        item,
+                        c,
+                        tx,
+                        null,
+                        source == "photo" ? "photo-ai-confirmed" : "ai-confirmed"
+                    );
+                    if (result is IStatusCodeHttpResult { StatusCode: >= 400 })
+                        return result;
+                }
+                await tx.CommitAsync();
+                return Results.Ok(new { count = items.Length });
             }
-            await tx.CommitAsync();
-            return Results.Ok(new { count = items.Length });
-        });
+        );
         api.MapPatch(
             "/entries/{id:guid}",
             (Guid id, EntryInput input, HttpRequest request, NpgsqlDataSource db) =>

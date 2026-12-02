@@ -236,6 +236,13 @@ h3 {
   border: 1px solid var(--line);
   border-radius: 8px;
 }
+.meal-preview {
+  display: block;
+  max-width: 100%;
+  max-height: 36dvh;
+  margin: 0 auto 1rem;
+  object-fit: contain;
+}
 .matrix {
   font-size: 0.88rem;
 }

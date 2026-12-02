@@ -545,6 +545,7 @@ try
         if ((await http.GetAsync("/mcp")).StatusCode != HttpStatusCode.NotFound)
             throw new Exception("HTTP MCP must be off by default.");
         await McpHttpChecks.Run();
+        await PhotoDraftChecks.Run();
         if (Environment.GetEnvironmentVariable("LIFE_BENCHMARK") == "1")
             await Benchmark.Run(sql, http, garmin, secret, today);
         await GarminAccountChecks.Run(http, sql, keys, today);

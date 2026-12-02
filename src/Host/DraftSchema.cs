@@ -52,25 +52,29 @@ static class DraftSchema
             additionalProperties = false,
         };
 
-    internal static readonly object Format = new
-    {
-        type = "object",
-        properties = new
+    internal static readonly object Format = For(
+        Catalog.Builtins.Where(t => t.Key != "complete"),
+        24
+    );
+    internal static readonly object MealFormat = For(
+        Catalog.Builtins.Where(t => t.Key == "meal"),
+        1
+    );
+
+    static object For(IEnumerable<EntryType> types, int maximum) =>
+        new
         {
-            entries = new
+            type = "object",
+            properties = new
             {
-                type = "array",
-                maxItems = 24,
-                items = new
+                entries = new
                 {
-                    anyOf = Catalog
-                        .Builtins.Where(t => t.Key != "complete")
-                        .Select(EntrySchema)
-                        .ToArray(),
+                    type = "array",
+                    maxItems = maximum,
+                    items = new { anyOf = types.Select(EntrySchema).ToArray() },
                 },
             },
-        },
-        required = new[] { "entries" },
-        additionalProperties = false,
-    };
+            required = new[] { "entries" },
+            additionalProperties = false,
+        };
 }
