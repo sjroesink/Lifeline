@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "./data";
+import { BedroomTemperature } from "./BedroomTemperature";
 import labels from "./locales/nl.json";
 
 const questions = {
@@ -8,6 +9,7 @@ const questions = {
   heart: labels.heartQuestion,
   alcohol: labels.alcoholHrvQuestion,
   energy: labels.weekdayEnergyQuestion,
+  temperature: labels.temperatureQuestion,
 };
 type Topic = keyof typeof questions;
 type Answer = [string, string | number][];
@@ -44,7 +46,7 @@ export function JournalQuestions({ day, days }: { day: string; days: number }) {
     setError("");
     try {
       const range = new URLSearchParams({ end: day, days: String(days) });
-      if (topic === "energy") return;
+      if (topic === "energy" || topic === "temperature") return;
       if (topic === "alcohol") {
         const data = await api<{
           exposed: number;
@@ -164,6 +166,9 @@ export function JournalQuestions({ day, days }: { day: string; days: number }) {
       {busy && <p role="status">{labels.calculating}</p>}
       {error && <p role="alert">{error}</p>}
       {selection === "energy" && <EnergyWeekdays day={day} days={days} />}
+      {selection === "temperature" && (
+        <BedroomTemperature day={day} days={days} />
+      )}
       {!!result.length && selection && (
         <div aria-live="polite">
           <h3>{questions[selection]}</h3>
@@ -242,7 +247,7 @@ function EnergyWeekdays({ day, days }: { day: string; days: number }) {
       ) : !rows.length ? (
         <p role="status">{labels.calculating}</p>
       ) : (
-        <table className="energy-table">
+        <table className="analysis-table">
           <caption>
             {labels.throughDay} {day} · {days} {labels.days}
           </caption>

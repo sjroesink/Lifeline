@@ -72,21 +72,9 @@ static class Analysis
                 """
                 SELECT jsonb_build_object('night',to_jsonb(daily),
                   'environment',coalesce((SELECT jsonb_agg(to_jsonb(env)) FROM (
-                    SELECT s.id,s.label,p.unit,round(CAST(sum(p.value*duration)/nullif(sum(duration),0) AS numeric),2) mean,
-                        round(CAST(sum(duration)/nullif(extract(epoch FROM daily."endAt"-daily."startAt"),0) AS numeric),3) coverage
-                    FROM sources s JOIN source_windows w ON w.source_id=s.id AND w.dataset='history'
-                    CROSS JOIN LATERAL (
-                      SELECT greatest(w.day::timestamp AT TIME ZONE @zone,daily."startAt") lo,
-                        least((w.day+1)::timestamp AT TIME ZONE @zone,w.received_at,daily."endAt") hi
-                    ) bounds CROSS JOIN LATERAL (
-                      SELECT value,unit,extract(epoch FROM least(next_at,hi)-greatest(observed_at,lo)) duration
-                      FROM (SELECT value,unit,observed_at,lead(observed_at,1,hi) OVER(ORDER BY observed_at) next_at
-                        FROM points WHERE source_id=s.id AND dataset=w.dataset AND day=w.day AND metric='environment'
-                          AND observed_at<hi) series
-                    ) p WHERE s.kind='ha' AND daily."startAt" IS NOT NULL AND daily."endAt" IS NOT NULL
-                    AND w.day BETWEEN (daily."startAt" AT TIME ZONE @zone)::date AND (daily."endAt" AT TIME ZONE @zone)::date
-                    AND p.value IS NOT NULL AND duration>0
-                    GROUP BY s.id,s.label,p.unit
+                    SELECT id,label,unit,round((weighted_sum/covered_seconds)::numeric,2) mean,
+                        round((covered_seconds/extract(epoch FROM daily."endAt"-daily."startAt"))::numeric,3) coverage
+                    FROM night_environment(daily."startAt",daily."endAt",@zone)
                   ) env),'[]'::jsonb),
                   'beforeSleep',coalesce((SELECT jsonb_agg(to_jsonb(e) ORDER BY e."observedAt") FROM (
                     SELECT id,type,observed_at AS "observedAt",values_json AS values FROM entries

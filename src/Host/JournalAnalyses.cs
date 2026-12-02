@@ -17,6 +17,67 @@ static class JournalAnalyses
     internal static void Map(RouteGroupBuilder api)
     {
         api.MapGet(
+            "/analyses/bedroom-temperature",
+            async (
+                Guid source,
+                string outcome,
+                DateOnly end,
+                int days,
+                NpgsqlDataSource db,
+                TimeZoneInfo zone
+            ) =>
+            {
+                var from = RangeStart(end, days);
+                if (outcome is not ("score" or "minutes"))
+                    throw new ArgumentException("Choose sleep score or sleep duration.");
+                await using var c = await db.OpenConnectionAsync();
+                if (
+                    !await c.ExecuteScalarAsync<bool>(
+                        "SELECT EXISTS(SELECT FROM sources WHERE id=@source AND kind='ha')",
+                        new { source }
+                    )
+                )
+                    return Results.NotFound();
+                var json = await c.QuerySingleAsync<string>(
+                    """
+                    WITH candidates AS (
+                        SELECT n.*,count(*) OVER(PARTITION BY day) candidates FROM nights n WHERE day BETWEEN @from AND @end
+                    ), per_night AS (
+                        SELECT n.day,CASE WHEN @outcome='score' THEN n.score ELSE n.seconds/60.0 END value,
+                            temperature,covered/extract(epoch FROM n.end_at-n.start_at) AS coverage
+                        FROM candidates n CROSS JOIN LATERAL (
+                            SELECT sum(CASE unit WHEN '°F' THEN (weighted_sum-32*covered_seconds)*5/9
+                                ELSE weighted_sum END)/nullif(sum(covered_seconds),0) temperature, sum(covered_seconds) covered
+                            FROM night_environment(n.start_at,n.end_at,@zone,@source) WHERE unit IN ('°C','°F')
+                        ) sensor WHERE candidates=1 AND n.end_at>n.start_at
+                    ), bins AS (
+                        SELECT floor(temperature) AS "lowerC",count(*) AS nights,avg(value) mean,
+                            percentile_cont(.25) WITHIN GROUP (ORDER BY value) q1,
+                            percentile_cont(.5) WITHIN GROUP (ORDER BY value) median,
+                            percentile_cont(.75) WITHIN GROUP (ORDER BY value) q3,avg(coverage) AS "meanCoverage"
+                        FROM per_night WHERE value IS NOT NULL AND coverage>=0.8 GROUP BY floor(temperature)
+                    ) SELECT jsonb_build_object('method','bedroom-temperature-sleep-v1','outcome',@outcome::text,
+                        'unit',CASE WHEN @outcome='minutes' THEN 'min' ELSE 'score' END,'zone',@zone::text,
+                        'from',@from::date,'end',@end::date,'source',@source::uuid,'minimumCoverage',0.8,
+                        'missingNight',@days-count(*),'missingOutcome',count(*) FILTER(WHERE value IS NULL),
+                        'insufficientCoverage',count(*) FILTER(WHERE value IS NOT NULL AND coalesce(coverage,0)<0.8),
+                        'bins',coalesce((SELECT jsonb_agg(to_jsonb(bins) ORDER BY "lowerC") FROM bins),'[]'::jsonb))::text
+                    FROM per_night
+                    """,
+                    new
+                    {
+                        source,
+                        outcome,
+                        end,
+                        days,
+                        from,
+                        zone = zone.Id,
+                    }
+                );
+                return Results.Text(json, "application/json");
+            }
+        );
+        api.MapGet(
             "/analyses/alcohol-hrv",
             async (DateOnly end, int days, NpgsqlDataSource db, TimeZoneInfo zone) =>
             {

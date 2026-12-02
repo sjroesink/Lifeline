@@ -172,5 +172,20 @@ static class Benchmark
             if (p95 >= (isTrend ? 3000 : 2000))
                 throw new Exception("The response time exceeded the roadmap target.");
         }
+        var temperatureTimer = Stopwatch.StartNew();
+        var temperature = await client.GetFromJsonAsync<JsonElement>(
+            $"analyses/bedroom-temperature?end={today.AddDays(-1):yyyy-MM-dd}&days=365&source={sensors[0]}&outcome=minutes"
+        );
+        var matched = temperature
+            .GetProperty("bins")
+            .EnumerateArray()
+            .Sum(bin => bin.GetProperty("nights").GetInt32());
+        if (matched < 300)
+            throw new Exception(
+                "The selected sensor did not produce the expected year of matched nights."
+            );
+        Console.WriteLine(
+            $"Bedroom temperature (365 days, {matched} paired nights): {temperatureTimer.Elapsed.TotalMilliseconds:F1} ms."
+        );
     }
 }

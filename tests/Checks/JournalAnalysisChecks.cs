@@ -95,5 +95,48 @@ static class JournalAnalysisChecks
         Console.WriteLine(
             "OK weekday energy compares local day medians, coverage and time of day across the spring clock change"
         );
+        await sql.ExecuteAsync(
+            """
+            UPDATE nights SET score=83,seconds=18000 WHERE source_id=@garmin AND day BETWEEN '2024-03-30' AND '2024-03-31';
+            INSERT INTO source_windows(source_id,dataset,day,record_count)
+            VALUES(@ha,'history','2024-03-30',2),(@ha,'history','2024-03-31',2);
+            INSERT INTO points(source_id,dataset,day,metric,observed_at,value,state,unit) VALUES
+                (@ha,'history','2024-03-30','environment','2024-03-30T00:45+01',18,'18','°C'),
+                (@ha,'history','2024-03-30','environment','2024-03-30T02:00+01',NULL,'unavailable','°C'),
+                (@ha,'history','2024-03-31','environment','2024-03-31T00:45+01',16,'16','°C'),
+                (@ha,'history','2024-03-31','environment','2024-03-31T03:00+02',68,'68','°F');
+            """,
+            new { garmin, ha }
+        );
+        var path = "analyses/bedroom-temperature?end=2024-04-01&days=3&source=" + ha;
+        var temperature = await api.GetFromJsonAsync<JsonElement>(path + "&outcome=score");
+        var bins = temperature.GetProperty("bins");
+        if (
+            bins.GetArrayLength() != 1
+            || bins[0].GetProperty("lowerC").GetInt32() != 19
+            || bins[0].GetProperty("meanCoverage").GetDouble() != 1
+            || bins[0].GetProperty("nights").GetInt32() != 1
+            || bins[0].GetProperty("mean").GetDouble() != 83
+            || temperature.GetProperty("insufficientCoverage").GetInt32() != 1
+            || temperature.GetProperty("missingOutcome").GetInt32() != 1
+        )
+            throw new Exception(
+                "Temperature bands must combine time-weighted units and exclude incomplete sensor or outcome coverage."
+            );
+        var duration = await api.GetFromJsonAsync<JsonElement>(path + "&outcome=minutes");
+        if (
+            duration.GetProperty("bins")[0].GetProperty("mean").GetDouble() != 300
+            || (
+                await api.GetAsync(
+                    $"analyses/bedroom-temperature?end=2024-04-01&days=3&source={garmin}&outcome=score"
+                )
+            ).StatusCode != HttpStatusCode.NotFound
+        )
+            throw new Exception(
+                "Bedroom reports require an explicit Home Assistant sensor and the requested outcome."
+            );
+        Console.WriteLine(
+            "OK bedroom reports use real sleep duration, Fahrenheit conversion, sensor gaps and same-night sleep outcomes across DST"
+        );
     }
 }

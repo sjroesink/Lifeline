@@ -99,6 +99,15 @@ test("an offline coffee entry survives reload and synchronizes exactly once", as
     .click();
   await page.getByLabel(labels.timeOfDay).selectOption("morning");
   await expect(page.getByRole("table").getByRole("row")).toHaveCount(8);
+  await page
+    .getByRole("searchbox", { name: labels.findQuestion })
+    .fill("slaapkamertemperatuur");
+  await page.getByRole("button", { name: labels.temperatureQuestion }).click();
+  await expect(
+    page
+      .getByText(labels.noBedroomSensor, { exact: true })
+      .or(page.getByLabel(labels.bedroomSensor)),
+  ).toBeVisible();
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth,
