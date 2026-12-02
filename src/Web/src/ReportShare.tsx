@@ -164,6 +164,7 @@ export function ReportShare({
         <label>
           {labels.analysis}
           <select
+            aria-label={labels.analysis}
             value={kind}
             onChange={async (e) => {
               reset();
