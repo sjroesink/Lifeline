@@ -86,7 +86,7 @@ static class PeriodReports
         );
     }
 
-    static void ValidateRange(DateOnly from, DateOnly to)
+    internal static void ValidateRange(DateOnly from, DateOnly to)
     {
         if (to.DayNumber - from.DayNumber is < 0 or >= 366)
             throw new ArgumentException("Select between one and 366 calendar days per period.");

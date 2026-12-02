@@ -38,7 +38,8 @@ const client = new Client({ name: "integration-check", version: "1" });
 try {
   await client.connect(transport);
   const { tools } = await client.listTools();
-  assert.equal(tools.length, 8);
+  assert.equal(tools.length, 9);
+  assert.ok(tools.some((t) => t.name === "get_coverage"));
   assert.ok(tools.every((tool) => tool.annotations?.readOnlyHint));
   const read = await client.callTool({
     name: "list_metrics",
@@ -92,7 +93,7 @@ try {
     true,
   );
   console.log(
-    "Eight read-only tools discovered. One-time grant redeemed and replay rejected.",
+    "Nine read-only tools discovered. Aggregate report grants are scoped, single-use and match the approved preview.",
   );
 } finally {
   await client.close();

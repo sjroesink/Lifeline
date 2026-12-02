@@ -1,6 +1,7 @@
 import labels from "./locales/nl.json";
 import { useRef, useState } from "react";
 import { api, localDate } from "./data";
+import { coveragePath } from "./SourceCoverage";
 import {
   PeriodFields,
   periodPath,
@@ -9,6 +10,7 @@ import {
 } from "./PeriodComparison";
 const reports: Record<string, string> = {
   list_metrics: labels.metricCatalog,
+  get_coverage: labels.datasetCoverage,
   get_series: labels.singleDayPoints,
   search_events: labels.dailyJournal,
   compare_periods: labels.comparePeriods,
@@ -17,7 +19,12 @@ const reports: Record<string, string> = {
   analyze_experiment: labels.experimentResults,
   summarize_period: labels.periodSummary,
 };
-export function ReportShare() {
+export function ReportShare({
+  sources,
+}: {
+  sources: { id: string; label: string }[];
+}) {
+  const [coverageSource, setCoverageSource] = useState("");
   const [kind, setKind] = useState("compare_periods"),
     [day, setDay] = useState(localDate()),
     [days, setDays] = useState(30),
@@ -33,6 +40,7 @@ export function ReportShare() {
   );
   const [compareCaffeine, setCompareCaffeine] = useState(false);
   const isPeriodReport =
+    kind === "get_coverage" ||
     kind === "summarize_period" ||
     (kind === "compare_periods" && !compareCaffeine);
   const revision = useRef(0);
@@ -61,6 +69,9 @@ export function ReportShare() {
       const selected = series[index];
       const query: Record<string, string> = {
         list_metrics: "/metrics",
+        get_coverage: coverageSource
+          ? coveragePath(coverageSource, dates.from, dates.to)
+          : "",
         get_series: selected
           ? "/series/" +
             selected.source +
@@ -180,6 +191,25 @@ export function ReportShare() {
             ))}
           </select>
         </label>
+        {kind === "get_coverage" && (
+          <label>
+            {labels.coverageSource}
+            <select
+              value={coverageSource}
+              onChange={(e) => {
+                reset();
+                setCoverageSource(e.target.value);
+              }}
+            >
+              <option value="">{labels.choose}</option>
+              {sources.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         {kind === "analyze_experiment" && (
           <label>
             {labels.selectExperiment}
@@ -300,7 +330,10 @@ export function ReportShare() {
         )}
         <button
           disabled={
-            isPeriodReport && !validPeriods(dates, kind === "compare_periods")
+            (isPeriodReport &&
+              !validPeriods(dates, kind === "compare_periods")) ||
+            (kind === "get_coverage" &&
+              !sources.some((s) => s.id === coverageSource))
           }
           onClick={preview}
         >

@@ -13,6 +13,8 @@ if (
   throw new Error("Use a private HTTPS endpoint or loopback HTTP.");
 const tools = {
   list_metrics: "Available metrics, units and date ranges.",
+  get_coverage:
+    "Import coverage counts for one approved source and date range, including empty, unsupported and missing days.",
   get_series: "Measured values for one series on a selected day.",
   search_events: "Journal entries for the approved day.",
   compare_periods:

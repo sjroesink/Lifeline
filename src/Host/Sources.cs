@@ -384,6 +384,7 @@ static class Sources
                 return Results.Accepted();
             }
         );
+        CoverageReport.Map(api);
         api.MapGet("/connections/{id:guid}/coverage", (Guid id, NpgsqlDataSource db) =>
             Database.List(
                 db,

@@ -9,6 +9,7 @@ sealed class ReportShares
     static readonly HashSet<string> Tools =
     [
         "list_metrics",
+        "get_coverage",
         "get_series",
         "search_events",
         "compare_periods",

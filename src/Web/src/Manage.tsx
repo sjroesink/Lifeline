@@ -2,6 +2,7 @@ import labels from "./locales/nl.json";
 import { useEffect, useState } from "react";
 import { EntryType, Field, api, localDate } from "./data";
 import { ReportShare } from "./ReportShare";
+import { SourceCoverage } from "./SourceCoverage";
 import { GarminAccount } from "./GarminAccount";
 import { GarminFileImport } from "./GarminFiles";
 type Source = {
@@ -54,9 +55,7 @@ export function Manage({
   const [range, setRange] = useState(localDate()),
     [rotation, setRotation] = useState(""),
     [mapping, setMapping] = useState(""),
-    [coverage, setCoverage] = useState<
-      { dataset: string; day: string; count: number }[]
-    >([]);
+    [coverageSource, setCoverageSource] = useState("");
   const weather = kind === "weather" || kind === "air";
   async function load() {
     setSources(await api<Source[]>("/connections"));
@@ -144,19 +143,17 @@ export function Manage({
                   </button>
                 ))}
               <button
+                aria-expanded={coverageSource === s.id}
                 onClick={() =>
-                  act(
-                    async () =>
-                      setCoverage(
-                        await api("/connections/" + s.id + "/coverage"),
-                      ),
-                    labels.coverageReceived,
-                  )
+                  setCoverageSource(coverageSource === s.id ? "" : s.id)
                 }
               >
                 {labels.showCoverage}
               </button>
             </div>
+            {coverageSource === s.id && (
+              <SourceCoverage key={s.id} source={s.id} />
+            )}
             <button
               onClick={() => {
                 if (
@@ -264,19 +261,6 @@ export function Manage({
             )}
           </details>
         ))}
-        {coverage.length > 0 && (
-          <details open>
-            <summary>{labels.datasetCoverage}</summary>
-            <ul>
-              {coverage.slice(0, 30).map((row) => (
-                <li key={row.day + row.dataset}>
-                  {row.day} · {row.dataset} · {row.count}{" "}
-                  {labels.measurementsLower}
-                </li>
-              ))}
-            </ul>
-          </details>
-        )}
         <details>
           <summary>{labels.connectOtherSource}</summary>
           <form
@@ -624,7 +608,7 @@ export function Manage({
         </details>
       </section>
       <GarminFileImport onImport={load} />
-      <ReportShare />
+      <ReportShare sources={sources} />
     </>
   );
 }
