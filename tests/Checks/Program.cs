@@ -537,6 +537,7 @@ try
         );
         await JournalAnalysisChecks.Run(http, sql, garmin, ha);
         await JournalPeriodChecks.Run(http);
+        await IllnessAnalysisChecks.Run(http, sql, garmin, ha);
         await CorrelationChecks.Run(http, sql, garmin, ha);
         if (Environment.GetEnvironmentVariable("LIFE_BENCHMARK") == "1")
             await Benchmark.Run(sql, http, garmin, secret, today);

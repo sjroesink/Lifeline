@@ -57,6 +57,8 @@ Meals can contain named ingredients before a portion weight is known. Mark weigh
 
 The entry picker includes ratings for concentration, perceived stress, motivation, fatigue, pain and workload, as well as supplements and special events. Start an illness or vacation with the date it began. The timeline carries it forward until its optional last local day, inclusive. Open it from any covered day to correct or close it.
 
+The resting-heart-rate question aligns daily measurements to each logged illness onset and reports seven preceding days plus the onset day. It compares each episode with its own prior median, requires at least 14 reference readings in days −35 through −8 and counts excluded episodes. Each relative day shows the median within-episode difference in bpm and the number of comparable observations.
+
 ## Optional AI and read-only reports
 
 For a local text model, set `OLLAMA_URL` to the reachable Ollama server and `OLLAMA_MODEL` to an installed model. For optional external processing, set `GEMINI_KEY` and `GEMINI_MODEL`. Recreate the application service after editing environment settings. The input flow previews the exact payload, requests model processing, and lets the owner edit and confirm individual drafts. Journal, imports and statistical reports work with both providers disabled.

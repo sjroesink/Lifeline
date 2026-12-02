@@ -17,6 +17,63 @@ static class JournalAnalyses
     internal static void Map(RouteGroupBuilder api)
     {
         api.MapGet(
+            "/analyses/rest-before-illness",
+            async (DateOnly end, int days, NpgsqlDataSource db, TimeZoneInfo zone) =>
+            {
+                var from = RangeStart(end, days);
+                await using var connection = await db.OpenConnectionAsync();
+                var report = await connection.QuerySingleAsync<string>(
+                    """
+                    WITH periods AS (
+                        SELECT (observed_at AT TIME ZONE @zone)::date onset,
+                            CASE WHEN values_json->>'last_day' IS NULL THEN 'infinity'::date ELSE
+                                (((((values_json->>'last_day')::date + 1)::timestamp AT TIME ZONE zone)
+                                    - interval '1 microsecond') AT TIME ZONE @zone)::date END last_day
+                        FROM entries WHERE NOT deleted AND type='journal.illness' AND observed_at<@until
+                    ), episodes AS (
+                        SELECT onset,max(last_day) last_day FROM periods GROUP BY onset
+                    ), candidates AS (
+                        SELECT e.onset, EXISTS(SELECT FROM episodes p WHERE p.onset<e.onset AND p.last_day>=e.onset-35) has_prior_illness
+                        FROM episodes e WHERE onset BETWEEN @from AND @end
+                    ), readings AS (
+                        SELECT day,(array_agg(source_id))[1] source,max(value) bpm FROM points
+                        WHERE day BETWEEN @from::date-35 AND @end AND metric='heart.rest' AND unit='bpm'
+                        GROUP BY day HAVING count(*)=1 AND count(value)=1
+                    ), baselines AS (
+                        SELECT c.onset,c.has_prior_illness, b.reference,b.source FROM candidates c
+                        LEFT JOIN LATERAL (
+                            SELECT percentile_cont(.5) WITHIN GROUP (ORDER BY bpm) reference,(array_agg(source))[1] source
+                            FROM readings WHERE day BETWEEN c.onset-35 AND c.onset-8
+                            HAVING count(*)>=14 AND count(DISTINCT source)=1
+                        ) b ON true
+                    ), eligible AS (
+                        SELECT * FROM baselines WHERE NOT has_prior_illness AND reference IS NOT NULL
+                    ), profile AS (
+                        SELECT offset_day AS "offsetDay",count(r.bpm) n,
+                            percentile_cont(.5) WITHIN GROUP (ORDER BY r.bpm) AS "medianBpm",
+                            percentile_cont(.5) WITHIN GROUP (ORDER BY r.bpm-e.reference) AS "medianChange"
+                        FROM generate_series(-7,0) offset_day LEFT JOIN eligible e ON true
+                            LEFT JOIN readings r ON r.day=e.onset+offset_day AND r.source=e.source
+                        GROUP BY offset_day
+                    )
+                    SELECT jsonb_build_object('from',@from::date,'end',@end::date,'zone',@zone::text,'unit','bpm',
+                        'method','illness-onset-rest-v1','episodes',count(*),'overlap',count(*) FILTER(WHERE has_prior_illness),
+                        'missingBaseline',count(*) FILTER(WHERE NOT has_prior_illness AND reference IS NULL),
+                        'eligible',(SELECT count(*) FROM eligible),'days',(SELECT jsonb_agg(to_jsonb(profile) ORDER BY "offsetDay") FROM profile))::text
+                    FROM baselines
+                    """,
+                    new
+                    {
+                        from,
+                        end,
+                        zone = zone.Id,
+                        until = Database.Midnight(end.AddDays(1), zone),
+                    }
+                );
+                return Results.Text(report, "application/json");
+            }
+        );
+        api.MapGet(
             "/analyses/bedroom-temperature",
             async (
                 Guid source,

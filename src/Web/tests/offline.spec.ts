@@ -117,6 +117,9 @@ test("an offline coffee entry survives reload and synchronizes exactly once", as
     .click();
   await page.getByLabel(labels.timeOfDay).selectOption("morning");
   await expect(page.getByRole("table").getByRole("row")).toHaveCount(8);
+  await page.getByRole("searchbox", { name: labels.findQuestion }).fill("ziek");
+  await page.getByRole("button", { name: labels.illnessQuestion }).click();
+  await expect(page.getByText(labels.onsetDay, { exact: true })).toBeVisible();
   await page
     .getByRole("searchbox", { name: labels.findQuestion })
     .fill("slaapkamertemperatuur");
@@ -136,14 +139,12 @@ test("an offline coffee entry survives reload and synchronizes exactly once", as
     .fill("Synthetic oats");
   await form.getByText(labels.nutritionPer100g, { exact: true }).click();
   await form.getByLabel(labels.energyKcal, { exact: true }).fill("360");
-  const energyRow = form
-    .getByRole("row")
-    .filter({
-      has: page.getByRole("rowheader", {
-        name: labels.energyKcal,
-        exact: true,
-      }),
-    });
+  const energyRow = form.getByRole("row").filter({
+    has: page.getByRole("rowheader", {
+      name: labels.energyKcal,
+      exact: true,
+    }),
+  });
   await expect(energyRow.getByRole("cell").first()).toHaveText(labels.unknown);
   await form.getByLabel(labels.grams, { exact: true }).fill("50");
   await form.getByLabel(labels.portionOrigin).selectOption("estimated");

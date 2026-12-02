@@ -11,6 +11,7 @@ const questions = {
   alcohol: labels.alcoholHrvQuestion,
   energy: labels.weekdayEnergyQuestion,
   temperature: labels.temperatureQuestion,
+  illness: labels.illnessQuestion,
 };
 type Topic = keyof typeof questions;
 type Answer = [string, string | number][];
@@ -47,6 +48,43 @@ export function JournalQuestions({ day, days }: { day: string; days: number }) {
     setError("");
     try {
       const range = new URLSearchParams({ end: day, days: String(days) });
+      if (topic === "illness") {
+        const data = await api<{
+          episodes: number;
+          eligible: number;
+          overlap: number;
+          missingBaseline: number;
+          days: {
+            offsetDay: number;
+            n: number;
+            medianChange: number | null;
+            medianBpm: number | null;
+          }[];
+        }>("/analyses/rest-before-illness?" + range);
+        const rows: Answer = [
+          [labels.illnessStarts, data.episodes],
+          [labels.eligibleEpisodes, data.eligible],
+          [labels.priorIllness, data.overlap],
+          [labels.insufficientBaseline, data.missingBaseline],
+        ];
+        for (const row of data.days) {
+          rows.push([
+            row.offsetDay === 0
+              ? labels.onsetDay
+              : labels.relativeDay + " " + row.offsetDay,
+            row.medianChange == null || row.medianBpm == null
+              ? labels.noMatchedReadings
+              : formatNumber(row.medianBpm) +
+                " bpm · Δ " +
+                (row.medianChange > 0 ? "+" : "") +
+                formatNumber(row.medianChange) +
+                " bpm · n=" +
+                row.n,
+          ]);
+        }
+        setResult(rows);
+        return;
+      }
       if (
         topic === "energy" ||
         topic === "temperature" ||
@@ -183,6 +221,7 @@ export function JournalQuestions({ day, days }: { day: string; days: number }) {
             ))}
           </dl>
           {selection === "alcohol" && <p>{labels.alcoholHrvMethod}</p>}
+          {selection === "illness" && <p>{labels.illnessMethod}</p>}
         </div>
       )}
     </section>
