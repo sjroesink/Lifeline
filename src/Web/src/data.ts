@@ -1,4 +1,5 @@
 import labels from "./locales/nl.json";
+import type { Pixels } from "./MealPhoto";
 export type Ingredient = {
   name: string;
   grams?: number;
@@ -37,6 +38,9 @@ export type Entry = {
   zone: string;
   values: Values;
   version?: number;
+  photo?: Pixels;
+  removePhoto?: boolean;
+  hasPhoto?: boolean;
 };
 export type Waiting = { entry: Entry; attempted: boolean; error?: string };
 export type Favorite = { name: string; type: string; values: Values };

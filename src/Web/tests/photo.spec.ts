@@ -152,6 +152,9 @@ test("the owner reviews photo pixels and edits a meal before committing it", asy
   await dialog
     .getByRole("combobox", { name: moment.label, exact: true })
     .selectOption(moment.options[0]);
+  const keepPhoto = dialog.getByLabel(labels.keepMealImage);
+  await expect(keepPhoto).not.toBeChecked();
+  await keepPhoto.check();
   await dialog
     .getByRole("button", { name: labels.confirm + " 1 " + labels.entriesLower })
     .click();
@@ -163,4 +166,9 @@ test("the owner reviews photo pixels and edits a meal before committing it", asy
   expect(added).toHaveLength(1);
   expect(added[0].values.name).toBe("Reviewed photo meal");
   expect(added[0].inputMethod).toBe("photo-ai-confirmed");
+  expect(added[0].hasPhoto).toBe(true);
+  const attachment = await page.request.get(
+    "/api/v1/entries/" + added[0].id + "/photo",
+  );
+  expect(attachment.headers()["content-type"]).toBe("image/bmp");
 });

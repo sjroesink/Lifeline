@@ -444,7 +444,10 @@ try
             "export excludes source credentials"
         );
         var experimentId = await ExperimentChecks.Run(http, sql, garmin);
+        var photos = new MealPhotoChecks();
+        await photos.Seed(http);
         var archive = await http.GetByteArrayAsync("archive");
+        await photos.Remove(http);
         using var deletion = new HttpRequestMessage(HttpMethod.Delete, "entries/" + id);
         deletion.Headers.TryAddWithoutValidation("If-Match", "\"2\"");
         (await http.SendAsync(deletion)).EnsureSuccessStatusCode();
@@ -469,10 +472,13 @@ try
             "TRUNCATE garmin_account,sources,entries,analysis_experiments CASCADE"
         );
         using var zip = new ByteArrayContent(archive);
+        await MealPhotoChecks.RejectCorruptArchive(archive, http, sql);
+        await MealPhotoChecks.CheckEarlierFormats(archive, http, sql);
         zip.Headers.ContentType = new("application/zip");
         var imported = await http.PostAsync("archive/import", zip);
         if (!imported.IsSuccessStatusCode)
             throw new Exception("Archive import: " + await imported.Content.ReadAsStringAsync());
+        await photos.AfterRestore(http);
         Check(
             await sql.ExecuteScalarAsync<int>(
                 "SELECT count(*) FROM entries WHERE id=@id",

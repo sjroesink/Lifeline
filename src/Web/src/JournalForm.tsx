@@ -13,6 +13,7 @@ import {
   time,
 } from "./data";
 import { Ingredients } from "./Ingredients";
+import { readMealPhoto, previewPixels, type MealPhoto } from "./MealPhoto";
 import { VoiceInput } from "./VoiceInput";
 export type Edit = { type: string; values: Values; at: string; entry?: Entry };
 export function Modal({
@@ -60,6 +61,20 @@ export function JournalForm({
   const [key, setKey] = useState(initial.type),
     [values, setValues] = useState<Values>(initial.values);
   const [id] = useState(() => initial.entry?.id ?? crypto.randomUUID());
+  const [photo, setPhoto] = useState<MealPhoto | null>(() =>
+    initial.entry?.photo
+      ? {
+          pixels: initial.entry.photo,
+          preview: previewPixels(initial.entry.photo),
+        }
+      : null,
+  );
+  const [removePhoto, setRemovePhoto] = useState(false);
+  const photoUrl =
+    photo?.preview ||
+    (!removePhoto && initial.entry?.hasPhoto
+      ? "/api/v1/entries/" + id + "/photo?v=" + initial.entry.version
+      : "");
   const [recordedAt] = useState(
     () => initial.entry?.recordedAt ?? new Date().toISOString(),
   );
@@ -103,6 +118,9 @@ export function JournalForm({
         initial.entry?.zone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
       values,
       version: initial.entry?.version,
+      photo: key === "meal" ? photo?.pixels : undefined,
+      removePhoto:
+        (key === "meal" && removePhoto && initial.entry?.hasPhoto) || undefined,
     };
     if (
       isPeriod(key) &&
@@ -137,6 +155,8 @@ export function JournalForm({
             onChange={(e) => {
               setKey(e.target.value);
               setValues({});
+              setPhoto(null);
+              setRemovePhoto(false);
             }}
           >
             {(initial.entry && type ? [type] : latest).map((t) => (
@@ -157,6 +177,53 @@ export function JournalForm({
         </label>
         {type && (
           <InputFields type={type} values={values} fieldValue={fieldValue} />
+        )}
+        {key === "meal" && (
+          <fieldset>
+            <legend>{labels.mealAttachment}</legend>
+            {photoUrl && (
+              <img
+                className="meal-preview"
+                src={photoUrl}
+                alt={labels.savedMealImage}
+              />
+            )}
+            <label>
+              {labels.chooseMealPhoto}
+              <input
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                disabled={busy}
+                onChange={async (event) => {
+                  const file = event.target.files?.[0];
+                  event.target.value = "";
+                  if (!file) return;
+                  setBusy(true);
+                  setError("");
+                  try {
+                    setPhoto(await readMealPhoto(file));
+                    setRemovePhoto(false);
+                  } catch (e) {
+                    setError((e as Error).message);
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+              />
+            </label>
+            {photoUrl && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  setPhoto(null);
+                  setRemovePhoto(true);
+                }}
+              >
+                {labels.removeMealImage}
+              </button>
+            )}
+          </fieldset>
         )}
         {key === "note" && (
           <VoiceInput
@@ -267,6 +334,7 @@ export function EntryList({
             </span>
           </button>
           {pendingIds.has(e.id) && <small>{labels.onDevice}</small>}
+          {(e.hasPhoto || e.photo) && <small>{labels.mealAttachment}</small>}
           <button className="subtle" onClick={() => onRepeat(e)}>
             {labels.repeat}
           </button>

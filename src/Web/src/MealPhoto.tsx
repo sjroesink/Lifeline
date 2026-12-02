@@ -1,7 +1,24 @@
 import labels from "./locales/nl.json";
 
-type Pixels = { width: number; height: number; rgb: string };
+export type Pixels = { width: number; height: number; rgb: string };
 export type MealPhoto = { pixels: Pixels; preview: string };
+
+export function previewPixels({ width, height, rgb }: Pixels) {
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d")!;
+  const image = ctx.createImageData(width, height);
+  const bytes = atob(rgb);
+  for (let i = 0, j = 0; i < bytes.length; i += 3) {
+    image.data[j++] = bytes.charCodeAt(i);
+    image.data[j++] = bytes.charCodeAt(i + 1);
+    image.data[j++] = bytes.charCodeAt(i + 2);
+    image.data[j++] = 255;
+  }
+  ctx.putImageData(image, 0, 0);
+  return canvas.toDataURL("image/png");
+}
 
 export async function readMealPhoto(file: File): Promise<MealPhoto> {
   if (

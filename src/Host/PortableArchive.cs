@@ -28,21 +28,25 @@ static class PortableArchive
         ("erased_entries", "id"),
         ("excluded_days", "source_id,day"),
     ];
-    static readonly (string Name, string Columns)[] Tables =
+    static readonly (string Name, string Columns)[] VersionTwo =
     [
         .. LegacyTables,
         ("experiment_protocols", "experiment_id,version,created_at,definition,phases"),
         ("experiment_days", "experiment_id,version,day,adherence,illness,travel,note,revision"),
         ("erased_experiments", "id"),
     ];
+    static readonly (string Name, string Columns)[] Tables =
+    [
+        .. VersionTwo,
+        ("erased_photos", "id"),
+    ];
+    const long ArchiveLimit = 32L * 1024 * 1024 * 1024;
 
     public static void Map(RouteGroupBuilder api)
     {
         api.MapGet("/archive", Export);
         api.MapPost("/archive/import", Import)
-            .WithMetadata(
-                new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(1024L * 1024 * 1024)
-            );
+            .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(ArchiveLimit));
     }
 
     static async Task<IResult> Export(NpgsqlDataSource db, TimeZoneInfo zone, CancellationToken ct)
@@ -61,12 +65,19 @@ static class PortableArchive
             await using var tx = await c.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
             using (var zip = new ZipArchive(file, ZipArchiveMode.Create, true))
             {
+                var photos = (
+                    await c.QueryAsync<MealPhotos.Attachment>(
+                        "SELECT id,entry_id AS EntryId,checksum FROM meal_photos ORDER BY id",
+                        transaction: tx
+                    )
+                ).ToArray();
                 await using (var stream = zip.CreateEntry("manifest.json").Open())
                     await JsonSerializer.SerializeAsync(
                         stream,
                         new
                         {
-                            format = "lifeline-csv-2",
+                            format = "lifeline-csv-3",
+                            photos,
                             zone = zone.Id,
                             createdAt = DateTime.UtcNow,
                             encoding = "UTF-8",
@@ -80,6 +91,7 @@ static class PortableArchive
                             definitions = "entry_types.csv",
                             units = "points.unit",
                         },
+                        Database.Json,
                         cancellationToken: ct
                     );
                 foreach (var (table, columns) in Tables)
@@ -93,6 +105,20 @@ static class PortableArchive
                         ct
                     );
                     await CopyText(source, writer, ct);
+                }
+                foreach (var photo in photos)
+                {
+                    var image = await c.QuerySingleAsync<byte[]>(
+                        "SELECT image FROM meal_photos WHERE id=@Id",
+                        photo,
+                        tx
+                    );
+                    await using var target = zip.CreateEntry(
+                            MealPhotos.PathFor(photo.Id),
+                            CompressionLevel.Fastest
+                        )
+                        .Open();
+                    await target.WriteAsync(image, ct);
                 }
             }
             await tx.CommitAsync(ct);
@@ -140,12 +166,17 @@ static class PortableArchive
         try
         {
             using var zip = new ZipArchive(file, ZipArchiveMode.Read, true);
-            if (zip.Entries.Sum(e => e.Length) > 1024L * 1024 * 1024)
+            if (
+                zip.Entries.Sum(e => e.Length) > ArchiveLimit
+                || zip.Entries.Select(e => e.FullName).Distinct(StringComparer.Ordinal).Count()
+                    != zip.Entries.Count
+            )
                 return Results.BadRequest(new { error = "Invalid archive size." });
             var manifest = zip.GetEntry("manifest.json");
-            if (manifest == null)
+            if (manifest == null || manifest.Length > 16 * 1024 * 1024)
                 return Results.BadRequest(new { error = "Missing manifest." });
             Guid[] liveSources = [];
+            MealPhotos.Attachment[] photos = [];
             var tables = Tables;
             using (var stream = manifest.Open())
             {
@@ -153,9 +184,22 @@ static class PortableArchive
                 var format = doc.RootElement.String("format");
                 if (format == "daglicht-csv-1")
                     tables = LegacyTables;
-                else if (format != "lifeline-csv-2")
+                else if (format == "lifeline-csv-2")
+                    tables = VersionTwo;
+                else if (
+                    format == "lifeline-csv-3"
+                    && doc.RootElement.TryGetProperty("photos", out var list)
+                )
+                    photos = list.Deserialize<MealPhotos.Attachment[]>(Database.Json)
+                        ?? throw new InvalidDataException("Missing photo manifest.");
+                else
                     return Results.BadRequest(new { error = "Unknown archive format." });
-                if (zip.Entries.Count != tables.Length + 1)
+                if (
+                    zip.Entries.Count != tables.Length + photos.Length + 1
+                    || photos.Any(p => p == null || p.Id == Guid.Empty || p.EntryId == Guid.Empty)
+                    || photos.Select(p => p.Id).Distinct().Count() != photos.Length
+                    || photos.Select(p => p.EntryId).Distinct().Count() != photos.Length
+                )
                     return Results.BadRequest(new { error = "Archive file count mismatch." });
                 if (doc.RootElement.TryGetProperty("liveSources", out var live))
                     liveSources = live.Deserialize<Guid[]>() ?? [];
@@ -230,6 +274,8 @@ static class PortableArchive
                 new { liveSources },
                 tx
             );
+            foreach (var photo in photos)
+                await MealPhotos.Restore(zip, photo, c, tx, ct);
             // Existing local deletion markers take precedence over an older imported archive.
             if (tables == LegacyTables)
                 await c.ExecuteAsync(
@@ -253,6 +299,7 @@ static class PortableArchive
         catch (Exception e)
             when (e
                     is InvalidDataException
+                        or EndOfStreamException
                         or JsonException
                         or PostgresException
                         or OverflowException

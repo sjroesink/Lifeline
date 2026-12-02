@@ -31,7 +31,14 @@ sealed class Privacy
                 + "-"
                 + (
                     erasure.Day?.ToString("yyyyMMdd")
-                    ?? (erasure.Kind == "experiment" ? "experiment" : "entry")
+                    ?? (
+                        erasure.Kind switch
+                        {
+                            "experiment" => "experiment",
+                            "photo" => "photo",
+                            _ => "entry",
+                        }
+                    )
                 )
                 + ".json"
         );
@@ -75,7 +82,15 @@ sealed class Privacy
 
     internal static async Task Apply(NpgsqlConnection c, NpgsqlTransaction tx, Erasure erasure)
     {
-        if (erasure.Kind == "experiment")
+        if (erasure.Kind == "photo")
+        {
+            await c.ExecuteAsync(
+                "INSERT INTO erased_photos VALUES(@id) ON CONFLICT DO NOTHING; DELETE FROM meal_photos WHERE id=@id",
+                erasure,
+                tx
+            );
+        }
+        else if (erasure.Kind == "experiment")
         {
             await c.ExecuteAsync(
                 """

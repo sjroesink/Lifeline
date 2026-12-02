@@ -13,18 +13,22 @@ record EntryInput(
     DateTimeOffset ObservedAt,
     DateTimeOffset RecordedAt,
     string Zone,
-    JsonElement Values
+    JsonElement Values,
+    MealPixels? Photo = null,
+    bool RemovePhoto = false
 );
 
 static class Journal
 {
     internal const string Projection = """
         id,type,type_version AS "typeVersion", observed_at AS "observedAt", recorded_at AS "recordedAt",
-        ingested_at AS "ingestedAt", zone, values_json AS values,version,input_method AS "inputMethod"
+        ingested_at AS "ingestedAt", zone, values_json AS values,version,input_method AS "inputMethod",
+        EXISTS(SELECT FROM meal_photos p WHERE p.entry_id=entries.id) AS "hasPhoto"
         """;
 
     public static void Map(RouteGroupBuilder api)
     {
+        MealPhotos.Map(api);
         api.MapGet("/entry-types", (NpgsqlDataSource db) =>
             Database.List(
                 db,
@@ -78,10 +82,12 @@ static class Journal
                     }
                 )
         );
-        api.MapPost("/entries", (EntryInput input, NpgsqlDataSource db) => Save(input, db, null));
+        api.MapPost("/entries", (EntryInput input, NpgsqlDataSource db, Privacy privacy) =>
+            Save(input, db, null, privacy)
+        );
         api.MapPost(
             "/ai/drafts/confirm",
-            async (EntryInput[] items, string? source, NpgsqlDataSource db) =>
+            async (EntryInput[] items, string? source, NpgsqlDataSource db, Privacy privacy) =>
             {
                 if (
                     items.Length is < 1 or > 24
@@ -102,6 +108,7 @@ static class Journal
                         c,
                         tx,
                         null,
+                        privacy,
                         source == "photo" ? "photo-ai-confirmed" : "ai-confirmed"
                     );
                     if (result is IStatusCodeHttpResult { StatusCode: >= 400 })
@@ -113,13 +120,19 @@ static class Journal
         );
         api.MapPatch(
             "/entries/{id:guid}",
-            (Guid id, EntryInput input, HttpRequest request, NpgsqlDataSource db) =>
+            (
+                Guid id,
+                EntryInput input,
+                HttpRequest request,
+                NpgsqlDataSource db,
+                Privacy privacy
+            ) =>
             {
                 if (id != input.Id)
                     throw new ArgumentException("Invalid entry ID.");
                 if (!int.TryParse(request.Headers.IfMatch.ToString().Trim('"'), out var expected))
                     return Task.FromResult(Results.StatusCode(428));
-                return Save(input, db, expected);
+                return Save(input, db, expected, privacy);
             }
         );
         api.MapDelete(
@@ -152,11 +165,16 @@ static class Journal
         api.MapGet("/export", Export);
     }
 
-    static async Task<IResult> Save(EntryInput input, NpgsqlDataSource db, int? expected)
+    static async Task<IResult> Save(
+        EntryInput input,
+        NpgsqlDataSource db,
+        int? expected,
+        Privacy privacy
+    )
     {
         await using var c = await db.OpenConnectionAsync();
         await using var tx = await c.BeginTransactionAsync();
-        var result = await SaveInTransaction(input, c, tx, expected);
+        var result = await SaveInTransaction(input, c, tx, expected, privacy);
         if (result is not IStatusCodeHttpResult { StatusCode: >= 400 })
             await tx.CommitAsync();
         return result;
@@ -167,9 +185,16 @@ static class Journal
         NpgsqlConnection c,
         NpgsqlTransaction tx,
         int? expected,
+        Privacy privacy,
         string method = "manual"
     )
     {
+        if (
+            (input.Photo != null || input.RemovePhoto) && input.Type != "meal"
+            || input.RemovePhoto && (input.Photo != null || expected == null)
+        )
+            throw new ArgumentException("Choose a single photo operation for a meal.");
+        var image = input.Photo == null ? null : MealPhotos.Encode(input.Photo);
         if (
             input.Id == Guid.Empty
             || input.RecordedAt.Year < 1900
@@ -237,6 +262,8 @@ static class Journal
                 values,
             }
         );
+        if (image != null)
+            payload += "\n" + Convert.ToHexString(SHA256.HashData(image));
         var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(payload)));
         var args = new
         {
@@ -274,6 +301,7 @@ static class Journal
                     return Results.Conflict(
                         new { error = "Another entry already uses this ID with different content." }
                     );
+                return Results.Ok(new { input.Id });
             }
         }
         else
@@ -295,6 +323,8 @@ static class Journal
                 tx
             );
         }
+        if (image != null || input.RemovePhoto)
+            await MealPhotos.Change(c, tx, input.Id, image, privacy);
         return Results.Ok(new { input.Id });
     }
 

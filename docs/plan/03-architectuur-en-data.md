@@ -14,10 +14,10 @@ flowchart LR
         Reads --> Domain
         Worker["Achtergrondtaken"] --> Domain
         Domain --> DB[("PostgreSQL")]
-        Worker --> Files["Lokaal volume voor bronbestanden en foto's"]
+        Worker --> Files["Lokaal volume voor bronbestanden"]
         App --> Files
     end
-    DB --> Backup["Versleutelde back-up op tweede locatie"]
+    DB -->|Inclusief maaltijdfoto's| Backup["Versleutelde back-up op tweede locatie"]
     Files --> Backup
     Garmin["Garmin en eigen export"] --> Worker
     HA["Geselecteerde HA-entities"] --> Worker
@@ -70,6 +70,8 @@ erDiagram
 | Voeding en bijlagen | Gebruik in de voedingsfase relationele maaltijdregels, voedingsmiddel, hoeveelheid, portie-eenheid en versie van de voedingsreferentie. Foto's staan op een privévolume met hash en verwijzing. Bewaar bij een berekend voedingstotaal de gebruikte hoeveelheden en referentieversie. |
 | SourceRecord, revisies en correcties | Bewaar oorspronkelijke bytes of afgebakende bronpayload, inhoudshash, bron-ID en parser-versie. JSONB past bij broninvoer en adapterconfiguratie. Veelgebruikte analysevelden blijven getypeerd. Een correctie verwijst naar de oorspronkelijke observatie en heeft voorrang in de effectieve leesweergave. Een volgende sync behoudt de correctie. |
 | CalcVersion, Aggregate, Experiment en Phase | Bewaar formuleversie, parameters, invoerperiode, invoerversie en kwaliteitsdekking. Bij een bronwijziging of correctie worden afhankelijke dagen, nachten en voortschrijdende vensters gemarkeerd voor herberekening. Publiceer nieuwe berekeningen atomair. Experimentfasen blijven gekoppeld aan hun vooraf vastgelegde protocolversie. |
+
+**Implementatiebesluit voor foto's (2 december 2026).** Elke maaltijd kan één foto van maximaal 768 × 768 pixels krijgen. De tabel `meal_photos` staat op het privévolume van PostgreSQL en bevat een eigen foto-ID, de verwijzing naar de maaltijd, de beeldbytes en een SHA-256-controlesom. Daardoor legt één transactie maaltijd en foto vast en dekt één databasesnapshot beide bij herstel. Het ZIP-archief bevat de beelden als afzonderlijke BMP-bestanden. Bij vervanging of verwijdering bewaart het privéregister het oude foto-ID, zodat terugzetten van een oudere back-up die foto kan overslaan.
 
 ## Tijd, herkomst en onzekerheid
 

@@ -83,6 +83,7 @@ function DraftDialog({
     providers.local ? "local" : "external",
   );
   const [photo, setPhoto] = useState<MealPhoto | null>(null);
+  const [keepPhoto, setKeepPhoto] = useState(false);
   const [text, setText] = useState(""),
     [reference, setReference] = useState(""),
     [preview, setPreview] = useState<Preview | null>(null),
@@ -235,6 +236,7 @@ function DraftDialog({
             run(async () => {
               const items = drafts.map((d) => ({
                 ...d,
+                photo: photoMode && keepPhoto ? photo?.pixels : undefined,
                 zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
                 recordedAt: reference,
                 observedAt: new Date(d.observedAt!).toISOString(),
@@ -297,6 +299,16 @@ function DraftDialog({
               </fieldset>
             );
           })}
+          {photoMode && (
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={keepPhoto}
+                onChange={(e) => setKeepPhoto(e.target.checked)}
+              />
+              {labels.keepMealImage}
+            </label>
+          )}
           <button className="primary" disabled={busy}>
             {labels.confirm} {drafts.length} {labels.entriesLower}
           </button>

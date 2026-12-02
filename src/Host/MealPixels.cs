@@ -7,10 +7,15 @@ namespace Life;
 // Only bounded RGB pixels cross the photo-input boundary. Originals and their metadata stay on the device.
 sealed record MealPixels(int Width, int Height, byte[] Rgb)
 {
-    internal byte[] ToPng()
+    internal void Validate()
     {
         if (Width is < 1 or > 768 || Height is < 1 or > 768 || Rgb?.Length != Width * Height * 3)
             throw new ArgumentException("Choose a meal image of up to 768 by 768 RGB pixels.");
+    }
+
+    internal byte[] ToPng()
+    {
+        Validate();
         using var png = new MemoryStream();
         png.Write(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 });
         void WriteChunk(ReadOnlySpan<byte> type, ReadOnlySpan<byte> data)
