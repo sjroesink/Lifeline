@@ -34,7 +34,63 @@ type Report = {
   }[];
 };
 type Recent = { dataset: string; day: string; count: number };
-export function SourceCoverage({ source }: { source: string }) {
+function ImportPeriod({
+  source,
+  from,
+  to,
+}: {
+  source: string;
+  from: string;
+  to: string;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [error, setError] = useState("");
+  async function schedule() {
+    setBusy(true);
+    setNotice("");
+    setError("");
+    try {
+      const result = await api<{
+        queued: number;
+        deferred: number;
+        excluded: number;
+      }>("/connections/" + source + "/sync", "POST", {
+        action: "sync-range",
+        from,
+        to,
+      });
+      setNotice(
+        labels.periodImportResult
+          .replace("{queued}", String(result.queued))
+          .replace("{deferred}", String(result.deferred))
+          .replace("{excluded}", String(result.excluded)),
+      );
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div>
+      <button type="button" disabled={busy} onClick={schedule}>
+        {labels.schedulePeriodImport}
+      </button>
+      {notice && <p role="status">{notice}</p>}
+      {error && <p role="alert">{error}</p>}
+    </div>
+  );
+}
+export function SourceCoverage({
+  source,
+  canImport,
+  lastSuccess,
+}: {
+  source: string;
+  canImport: boolean;
+  lastSuccess: string | null;
+}) {
   const [dates, setDates] = useState(() =>
     previousPeriods(localDate(), "month"),
   );
@@ -60,9 +116,10 @@ export function SourceCoverage({ source }: { source: string }) {
     return () => {
       active = false;
     };
-  }, [path]);
+  }, [path, lastSuccess]);
   useEffect(() => {
     let active = true;
+    setRecentError("");
     api<Recent[]>("/connections/" + source + "/coverage")
       .then((rows) => {
         if (active) setRecent(rows);
@@ -73,7 +130,7 @@ export function SourceCoverage({ source }: { source: string }) {
     return () => {
       active = false;
     };
-  }, [source]);
+  }, [source, lastSuccess]);
   return (
     <section>
       <h3>{labels.datasetCoverage}</h3>
@@ -129,6 +186,17 @@ export function SourceCoverage({ source }: { source: string }) {
           <p>{labels.coverageMethod}</p>
         </>
       )}
+      {canImport &&
+        path &&
+        dates.from >= "1990-01-01" &&
+        dates.to <= localDate() && (
+          <ImportPeriod
+            key={path}
+            source={source}
+            from={dates.from}
+            to={dates.to}
+          />
+        )}
       <details>
         <summary>{labels.recentImportWindows}</summary>
         {recentError && <p role="alert">{recentError}</p>}

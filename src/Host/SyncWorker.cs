@@ -40,19 +40,8 @@ sealed class SyncWorker(
     {
         var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, zone));
         await using var c = await db.OpenConnectionAsync(ct);
+        await ScheduleMissedDays(c, today, ct);
         await using var tx = await c.BeginTransactionAsync(ct);
-        await c.ExecuteAsync(
-            """
-            INSERT INTO sync_jobs(source_id,day)
-            SELECT s.id,first_day+n FROM sources s
-            CROSS JOIN LATERAL (SELECT coalesce(max(day)+1,s.start_day) AS first_day FROM sync_jobs j WHERE j.source_id=s.id) pending
-            CROSS JOIN LATERAL generate_series(0,CAST(@today AS date)-first_day) n
-            WHERE NOT s.paused AND NOT EXISTS(SELECT FROM excluded_days x WHERE x.source_id=s.id AND x.day=first_day+n)
-            ON CONFLICT DO NOTHING
-            """,
-            new { today },
-            tx
-        );
         var s = await c.QuerySingleOrDefaultAsync<SourceRow>(
             """
             SELECT id,kind,base_url AS BaseUrl,
@@ -139,6 +128,36 @@ sealed class SyncWorker(
         );
         await tx.CommitAsync(ct);
         return true;
+    }
+
+    static async Task ScheduleMissedDays(NpgsqlConnection c, DateOnly today, CancellationToken ct)
+    {
+        await using var tx = await c.BeginTransactionAsync(ct);
+        var ids = (
+            await c.QueryAsync<Guid>(
+                """
+                SELECT id FROM sources WHERE NOT paused AND kind<>'garmin-file' AND backfill_day<=@today
+                ORDER BY id FOR UPDATE SKIP LOCKED
+                """,
+                new { today },
+                tx
+            )
+        ).ToArray();
+        if (ids.Length > 0)
+            await c.ExecuteAsync(
+                """
+                INSERT INTO sync_jobs(source_id,day)
+                SELECT s.id,s.backfill_day+n FROM sources s
+                CROSS JOIN LATERAL generate_series(0,@today::date-s.backfill_day) n
+                WHERE s.id=ANY(@ids) AND NOT EXISTS(
+                    SELECT FROM excluded_days x WHERE x.source_id=s.id AND x.day=s.backfill_day+n
+                ) ON CONFLICT DO NOTHING;
+                UPDATE sources SET backfill_day=@today::date+1 WHERE id=ANY(@ids)
+                """,
+                new { ids, today },
+                tx
+            );
+        await tx.CommitAsync(ct);
     }
 
     internal static async Task Store(

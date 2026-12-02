@@ -244,6 +244,7 @@ static class PortableArchive
                 {
                     await c.ExecuteAsync(
                         $"""
+                        UPDATE stage SET backfill_day=start_day;
                         INSERT INTO sources({columns},base_url,secret,paused) SELECT {columns},
                         CASE kind WHEN 'garmin-file' THEN '' WHEN 'ha' THEN @ha WHEN 'weather' THEN 'https://archive-api.open-meteo.com'
                         WHEN 'air' THEN 'https://air-quality-api.open-meteo.com'

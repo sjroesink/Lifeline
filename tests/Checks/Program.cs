@@ -497,8 +497,10 @@ try
             "night restored from CSV"
         );
         Check(
-            await sql.ExecuteScalarAsync<bool>("SELECT bool_and(paused) FROM sources"),
-            "restored sources are paused"
+            await sql.ExecuteScalarAsync<bool>(
+                "SELECT bool_and(paused AND backfill_day=start_day) FROM sources"
+            ),
+            "restored sources are paused with their missing queue ready to rebuild from the start"
         );
         await GarminFileChecks.Run(http, sql, garmin);
         var restoredReport = await http.GetFromJsonAsync<JsonElement>(
@@ -528,7 +530,7 @@ try
             """
             INSERT INTO sources(id,kind,label,base_url,secret,entity,interval_minutes,start_day,backfill_day,next_run)
             VALUES(@id,'ha','Offline fixture','http://fixture.invalid','','sensor.fixture',10,CAST(@today AS date)-3,CAST(@today AS date)-3,'infinity');
-            INSERT INTO sync_jobs(source_id,day) VALUES(@id,CAST(@today AS date)-3);
+            INSERT INTO sync_jobs(source_id,day) VALUES(@id,CAST(@today AS date)-3),(@id,@today);
             INSERT INTO excluded_days VALUES(@id,CAST(@today AS date)-1)
             """,
             new { id = catchup, today }
@@ -539,8 +541,74 @@ try
                 "SELECT count(*) FROM sync_jobs WHERE source_id=@id",
                 new { id = catchup }
             ) == 3,
-            "downtime schedules all missed days except erased days"
+            "downtime fills an intervening gap even with a newer queued day and skips erased days"
         );
+        await sql.ExecuteAsync(
+            """
+            UPDATE sources SET paused=true WHERE id=@id;
+            UPDATE sync_jobs SET due_at='infinity',last_error='Temporary fixture failure'
+            WHERE source_id=@id AND day=@today;
+            UPDATE sync_jobs SET due_at='infinity' WHERE source_id=@id AND day=@today::date-2
+            """,
+            new { id = catchup, today }
+        );
+        var syncPath = $"connections/{catchup}/sync";
+        for (int attempt = 0; attempt < 2; attempt++)
+        {
+            using var scheduled = await http.PostAsJsonAsync(
+                syncPath,
+                new
+                {
+                    action = "sync-range",
+                    from = today.AddDays(-4),
+                    to = today,
+                }
+            );
+            var counts = await scheduled.Content.ReadFromJsonAsync<JsonElement>();
+            Check(
+                scheduled.StatusCode == HttpStatusCode.Accepted
+                    && counts.GetProperty("queued").GetInt32() == 3
+                    && counts.GetProperty("deferred").GetInt32() == 1
+                    && counts.GetProperty("excluded").GetInt32() == 1,
+                "range replay counts eligible, deferred and erased days on every request"
+            );
+        }
+        Check(
+            await sql.ExecuteScalarAsync<bool>(
+                """
+                SELECT s.paused AND s.next_run='infinity' AND s.backfill_day=@today::date+1
+                    AND count(j.day)=4 AND count(*) FILTER(WHERE j.due_at<=now())=3
+                    AND count(*) FILTER(WHERE j.day=@today AND j.due_at='infinity' AND j.last_error IS NOT NULL)=1
+                    AND count(*) FILTER(WHERE j.day=@today::date-1)=0
+                FROM sources s JOIN sync_jobs j ON j.source_id=s.id WHERE s.id=@id GROUP BY s.id
+                """,
+                new { id = catchup, today }
+            ),
+            "range replay preserves backoff, pause, cursor and erasures while requeuing finished days"
+        );
+        foreach (
+            var (from, to) in new[]
+            {
+                (today.AddDays(-366), today),
+                (today, today.AddDays(1)),
+                (today, today.AddDays(-1)),
+            }
+        )
+        {
+            using var invalidRange = await http.PostAsJsonAsync(
+                syncPath,
+                new
+                {
+                    action = "sync-range",
+                    from,
+                    to,
+                }
+            );
+            Check(
+                invalidRange.StatusCode == HttpStatusCode.BadRequest,
+                "invalid sync range is rejected"
+            );
+        }
         await JournalAnalysisChecks.Run(http, sql, garmin, ha);
         await FoodHeadacheChecks.Run(http, sql);
         await TrainingRecoveryChecks.Run(http, sql, db, garmin);

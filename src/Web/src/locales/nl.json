@@ -237,6 +237,8 @@
   "renamedEntityId": "Gewijzigde entity-ID",
   "reconnect": "Opnieuw koppelen",
   "datasetCoverage": "Dekking per dataset",
+  "schedulePeriodImport": "Plan import voor deze periode",
+  "periodImportResult": "{queued} dagen in de wachtrij, {deferred} uitgesteld na een fout en {excluded} uitgesloten. Bij een gepauzeerde bron begint de import zodra je deze hervat.",
   "measurementsLower": "metingen",
   "connectSource": "Bron koppelen",
   "createGarminKey": "Persoonlijke API-sleutel aanmaken in Garmin Connect ↗",

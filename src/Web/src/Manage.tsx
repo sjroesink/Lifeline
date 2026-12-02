@@ -152,7 +152,12 @@ export function Manage({
               </button>
             </div>
             {coverageSource === s.id && (
-              <SourceCoverage key={s.id} source={s.id} />
+              <SourceCoverage
+                key={s.id}
+                source={s.id}
+                canImport={s.kind !== "garmin-file"}
+                lastSuccess={s.lastSuccess}
+              />
             )}
             <button
               onClick={() => {

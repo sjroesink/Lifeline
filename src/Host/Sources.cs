@@ -21,7 +21,9 @@ record SourceAction(
     string Action,
     DateOnly? Day = null,
     string? Token = null,
-    string? Entity = null
+    string? Entity = null,
+    DateOnly? From = null,
+    DateOnly? To = null
 );
 
 record DiscoverInput(string Token);
@@ -223,7 +225,7 @@ static class Sources
                 var ok = await c.ExecuteAsync(
                     """
                     INSERT INTO sources(id,kind,label,base_url,secret,entity,interval_minutes,start_day,backfill_day)
-                    VALUES(@id,@kind,@label,@url,@secret,@entity,@intervalMinutes,@startDay,@startDay) ON CONFLICT DO NOTHING
+                    VALUES(@id,@kind,@label,@url,@secret,@entity,@intervalMinutes,@startDay,@today::date+1) ON CONFLICT DO NOTHING
                     """,
                     new
                     {
@@ -237,6 +239,7 @@ static class Sources
                             : input.Entity ?? "",
                         input.IntervalMinutes,
                         input.StartDay,
+                        today,
                     },
                     tx
                 );
@@ -334,6 +337,53 @@ static class Sources
                             tx
                         );
                         break;
+                    case "sync-range":
+                        if (input.From is not DateOnly from || input.To is not DateOnly to)
+                            throw new ArgumentException("Select the first and last sync dates.");
+                        PeriodReports.ValidateRange(from, to);
+                        if (
+                            from.Year < 1990
+                            || to
+                                > DateOnly.FromDateTime(
+                                    TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, zone)
+                                )
+                        )
+                            throw new ArgumentException("Invalid sync dates.");
+                        var excluded = await c.ExecuteScalarAsync<int>(
+                            "SELECT count(*) FROM excluded_days WHERE source_id=@id AND day BETWEEN @from AND @to",
+                            new
+                            {
+                                id,
+                                from,
+                                to,
+                            },
+                            tx
+                        );
+                        var queued = await c.ExecuteAsync(
+                            """
+                            INSERT INTO sync_jobs(source_id,day)
+                            SELECT @id,@from::date+n FROM generate_series(0,@to::date-@from::date) n
+                            WHERE NOT EXISTS(SELECT FROM excluded_days WHERE source_id=@id AND day=@from::date+n)
+                            ON CONFLICT(source_id,day) DO UPDATE SET due_at=least(sync_jobs.due_at,now())
+                            WHERE sync_jobs.last_error IS NULL OR sync_jobs.due_at<=now()
+                            """,
+                            new
+                            {
+                                id,
+                                from,
+                                to,
+                            },
+                            tx
+                        );
+                        await tx.CommitAsync();
+                        return Results.Accepted(
+                            value: new
+                            {
+                                queued,
+                                excluded,
+                                deferred = to.DayNumber - from.DayNumber + 1 - excluded - queued,
+                            }
+                        );
                     case "sync":
                         var today = DateOnly.FromDateTime(
                             TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, zone)

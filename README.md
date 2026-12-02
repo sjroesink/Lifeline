@@ -42,6 +42,8 @@ Open [the local Garmin form](http://127.0.0.1:5080/#connect-garmin) on this comp
 
 Open **Beheer → Gegevensbronnen** and choose a source, start date and refresh interval. Source status, coverage, retries, credential rotation and a single-day resync are available on the same screen. A background worker processes days in PostgreSQL. Replaying a day uses stable source identities. Historical availability depends on the device, account and retention at the upstream service.
 
+In the source coverage view, select up to 366 past or current calendar days and choose **Plan import voor deze periode** to fetch that period again. This also works for dates before the initial import. The queue skips erased days and honors existing retry delays and pauses. After downtime, the worker fills intervening days even if a more recent day has already been queued.
+
 | Source | Setup | Data |
 | --- | --- | --- |
 | Garmin Connect | Store one Personal API key per installation. Select datasets under **Beheer → Garmin Connect**. Replace an expired key here and reselect any paused datasets you want to resume. On upgrade, the owner's most recently successful Garmin source supplies the shared key. | Nightly sleep and stages, HRV and heart rate form one selection. Daily summaries, weight, activities, VO₂ max, Body Battery and SpO₂ can each be selected separately when available. |
