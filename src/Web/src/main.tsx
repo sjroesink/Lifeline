@@ -249,7 +249,7 @@ function App() {
     ) {
       setEditing({
         type: type.key,
-        values: { ...fav.values },
+        values: repeatValues(fav.type, fav.values),
         ...currentMoment(),
       });
       return;

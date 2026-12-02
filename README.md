@@ -79,6 +79,8 @@ The entry picker includes ratings for concentration, perceived stress, motivatio
 
 The journal shows the time zone beside the event time. New entries from **Vandaag** use the device zone. Entries added to a selected timeline date and AI draft reviews use the installation zone. Corrections open in the saved entry zone and show the original registration time. During a clock change, choose the first or second occurrence of a repeated minute. A skipped minute requires another time. These controls also work offline.
 
+Headache and symptom end times and custom timestamp fields use the same clock picker. Earlier timestamp fields that contain plain local text keep their original value until you choose **Opgeslagen tijdstip vervangen**. Repeating a symptom or headache starts a new episode with an open end.
+
 The resting-heart-rate question aligns daily measurements to each logged illness onset and reports seven preceding days plus the onset day. It compares each episode with its own prior median, requires at least 14 reference readings in days −35 through −8 and counts excluded episodes. Each relative day shows the median within-episode difference in bpm and the number of comparable observations.
 
 In **Inzichten → Periodes vergelijken**, compare two non-overlapping date ranges of 1–366 days each. Shortcuts select the previous calendar week, month or year and its predecessor. Counts show usable and missing daily measurements. The server reports means and medians from five measured days and compares the medians in the original display units. The same period selection is available in the MCP preview. Period summaries contain four aggregate metric rows regardless of the number of dates selected.

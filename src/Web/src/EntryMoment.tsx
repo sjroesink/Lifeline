@@ -1,5 +1,5 @@
 import { Temporal } from "@js-temporal/polyfill";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import labels from "./locales/nl.json";
 
 export type EntryMoment = { wall: string; instant: string | null };
@@ -47,11 +47,13 @@ export function MomentField({
   label,
   zone,
   value,
+  required = true,
   onChange,
 }: {
   label: string;
   zone: string;
   value: EntryMoment;
+  required?: boolean;
   onChange: (moment: EntryMoment) => void;
 }) {
   const possible = useMemo(
@@ -67,7 +69,12 @@ export function MomentField({
         {label} · {zone}
         <input
           type="datetime-local"
-          required
+          required={required}
+          ref={(input) => {
+            input?.setCustomValidity(
+              value.wall && !possible.length ? labels.skippedClockTime : "",
+            );
+          }}
           min="0001-01-01T00:00"
           max="9999-12-31T23:59"
           value={value.wall}
@@ -106,5 +113,65 @@ export function MomentField({
         </label>
       )}
     </>
+  );
+}
+
+export function TimeValueField({
+  label,
+  zone,
+  value,
+  required,
+  onChange,
+}: {
+  label: string;
+  zone: string;
+  value: string;
+  required: boolean;
+  onChange: (instant: string) => void;
+}) {
+  const [moment, setMoment] = useState<EntryMoment | null>(() => {
+    try {
+      return momentAt(value || null, zone);
+    } catch {
+      return null;
+    }
+  });
+  function change(next: EntryMoment) {
+    setMoment(next);
+    onChange(next.instant ?? "");
+  }
+  function replaceLegacy() {
+    // Keep an old unqualified value verbatim until the owner chooses to replace it.
+    let wall = "";
+    try {
+      wall = Temporal.PlainDateTime.from(value).toString({
+        smallestUnit: "minute",
+      });
+    } catch {
+      /* Older free-form timestamps can be replaced using the empty picker. */
+    }
+    change(momentFromWall(wall, zone));
+  }
+  return (
+    <div role="group" aria-label={label}>
+      {moment ? (
+        <MomentField
+          label={label}
+          zone={zone}
+          value={moment}
+          required={required}
+          onChange={change}
+        />
+      ) : (
+        <>
+          <p>
+            {label} · {value}
+          </p>
+          <button type="button" onClick={replaceLegacy}>
+            {labels.replaceStoredTime}
+          </button>
+        </>
+      )}
+    </div>
   );
 }

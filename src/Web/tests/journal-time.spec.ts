@@ -17,6 +17,85 @@ test.beforeEach(async ({ context }) => {
   await context.addCookies(cookies);
 });
 
+test("a symptom end keeps its original wording until replaced and a repeated symptom starts open", async ({
+  page,
+}) => {
+  const day = "2024-10-27";
+  const id = crypto.randomUUID();
+  const name = "Interval fixture " + id;
+  const legacyEnd = day + "T02:40";
+  const types = await (await page.request.get("/api/v1/entry-types")).json();
+  const fields = types.find(
+    (type: { key: string }) => type.key === "symptom",
+  ).fields;
+  const endLabel =
+    fields.find((field: { key: string }) => field.key === "end").label +
+    " " +
+    labels.optional;
+  expect(
+    (
+      await page.request.post("/api/v1/entries", {
+        headers,
+        data: {
+          id,
+          type: "symptom",
+          typeVersion: 1,
+          observedAt: day + "T00:00:00Z",
+          recordedAt: day + "T02:00:00Z",
+          zone: "Europe/Amsterdam",
+          values: { name, severity: 2, end: legacyEnd },
+        },
+      })
+    ).ok(),
+  ).toBe(true);
+  await page.goto("/");
+  await page
+    .getByRole("button", { name: labels.timeline, exact: true })
+    .click();
+  await page.getByLabel(labels.timelineDate).fill(day);
+  const row = page.getByRole("button", { name: new RegExp(name) });
+  const dialog = page.getByRole("dialog");
+  const save = dialog.getByRole("button", { name: labels.save, exact: true });
+  const field = dialog.getByRole("group", { name: endLabel, exact: true });
+  const clock = field.locator('input[type="datetime-local"]');
+  const storedEnd = async () => {
+    const records = await (
+      await page.request.get("/api/v1/entries?day=" + day)
+    ).json();
+    return records.find((r: { id: string }) => r.id === id).values.end;
+  };
+  await row.click();
+  await expect(field).toContainText(legacyEnd);
+  await dialog.getByRole("spinbutton").fill("3");
+  await save.click();
+  await expect(dialog).toHaveCount(0);
+  expect(await storedEnd()).toBe(legacyEnd);
+  await row.click();
+  await field.getByRole("button", { name: labels.replaceStoredTime }).click();
+  await expect(clock).toHaveValue(legacyEnd);
+  await clock.fill("2024-03-31T02:40");
+  await save.click();
+  await expect(field.getByText(labels.skippedClockTime)).toBeVisible();
+  expect(await storedEnd()).toBe(legacyEnd);
+  await clock.fill(legacyEnd);
+  await field.getByLabel(labels.repeatedClockTime).selectOption("+01:00");
+  await save.click();
+  await expect(dialog).toHaveCount(0);
+  expect(await storedEnd()).toBe(day + "T01:40:00Z");
+  await row.click();
+  await expect(clock).toHaveValue(legacyEnd);
+  await expect(field.getByLabel(labels.repeatedClockTime)).toHaveValue(
+    "+01:00",
+  );
+  await dialog.getByRole("button", { name: labels.close }).click();
+  await page
+    .locator("article")
+    .filter({ has: row })
+    .getByRole("button", { name: labels.repeat })
+    .click();
+  await expect(clock).toHaveValue("");
+});
+
 test("a travelling owner can correct either repeated minute in the entry zone", async ({
   page,
 }) => {
@@ -76,7 +155,12 @@ test("a travelling owner can correct either repeated minute in the entry zone", 
   await clock.fill("2023-03-26T02:15");
   await expect(dialog.getByText(labels.skippedClockTime)).toBeVisible();
   await save.click();
-  await expect(dialog.getByText(labels.chooseValidTime)).toBeVisible();
+  await expect(clock).toBeFocused();
+  expect(
+    await clock.evaluate(
+      (input) => (input as HTMLInputElement).validity.customError,
+    ),
+  ).toBe(true);
   await clock.fill(day + "T02:15");
   await expect(occurrence).toHaveValue("");
   await occurrence.selectOption("+02:00");

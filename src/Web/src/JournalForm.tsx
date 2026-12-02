@@ -15,7 +15,7 @@ import {
 import { Ingredients } from "./Ingredients";
 import { readMealPhoto, previewPixels, type MealPhoto } from "./MealPhoto";
 import { VoiceInput } from "./VoiceInput";
-import { MomentField, type EntryMoment } from "./EntryMoment";
+import { MomentField, TimeValueField, type EntryMoment } from "./EntryMoment";
 export type Edit = {
   type: string;
   values: Values;
@@ -194,7 +194,12 @@ export function JournalForm({
           </p>
         )}
         {type && (
-          <InputFields type={type} values={values} fieldValue={fieldValue} />
+          <InputFields
+            type={type}
+            zone={initial.zone}
+            values={values}
+            fieldValue={fieldValue}
+          />
         )}
         {key === "meal" && (
           <fieldset>
@@ -365,10 +370,12 @@ export function EntryList({
 
 export function InputFields({
   type,
+  zone,
   values,
   fieldValue,
 }: {
   type: EntryType;
+  zone: string;
   values: Values;
   fieldValue: (key: string, value: Values[string]) => void;
 }) {
@@ -384,6 +391,19 @@ export function InputFields({
                 : []
             }
             update={(rows) => fieldValue(f.key, rows)}
+          />
+        ) : f.kind === "time" ? (
+          <TimeValueField
+            key={type.key + "." + f.key}
+            label={
+              f.label +
+              (f.unit ? " (" + f.unit + ")" : "") +
+              (f.required ? "" : " " + labels.optional)
+            }
+            zone={zone}
+            required={!!f.required}
+            value={String(values[f.key] ?? "")}
+            onChange={(value) => fieldValue(f.key, value)}
           />
         ) : (
           <label key={f.key}>
@@ -426,13 +446,7 @@ export function InputFields({
             ) : (
               <input
                 required={f.required}
-                type={
-                  f.kind === "date"
-                    ? "date"
-                    : f.kind === "time"
-                      ? "datetime-local"
-                      : "number"
-                }
+                type={f.kind === "date" ? "date" : "number"}
                 step={
                   f.kind === "scale"
                     ? 1

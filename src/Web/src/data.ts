@@ -54,6 +54,7 @@ export const isPeriod = (type: string) =>
 export function repeatValues(type: string, values: Values) {
   const copy = { ...values };
   if (isPeriod(type)) delete copy.last_day;
+  if (type === "headache" || type === "symptom") delete copy.end;
   return copy;
 }
 export type Night = {

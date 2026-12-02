@@ -291,6 +291,7 @@ function DraftDialog({
                 />
                 <InputFields
                   type={t}
+                  zone={zone}
                   values={d.values}
                   fieldValue={(key, value) => {
                     const values = { ...d.values, [key]: value };
