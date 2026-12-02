@@ -85,6 +85,8 @@ To run the native host, provide `ConnectionStrings__Database` (an Npgsql connect
 
 ## Roadmap status
 
+The optional five-year benchmark seeds 20 independent five-minute sensor histories and runs the normal synchronization worker against a loopback Home Assistant fixture. It checks the report payloads, counts committed imports during each measurement and enforces the two-second day and three-second year targets. On the local Windows test host on 2026-12-02, 10,519,652 points occupied 3,339,329,536 bytes including indexes. Warm HTTP p95 was 20.3 ms for the day overview and 10.5 ms for the 365-day trend, with 20 timed requests and five newly committed import days per route. These timings cover API responses on loopback. Phone rendering, cold caches and the eventual deployment host require separate measurements.
+
 The implemented vertical slice spans offline entry, correction, source ingestion, the combined day view, descriptive analysis and export. Synthetic integrations exercise error recovery, duplicate ingestion, clock changes, erasure and restoration. Release acceptance still requires comparing real account and sensor records, a seven-day phone trial, and testing encrypted restore on the target Linux host.
 
 The Linux release workflow exercises an encrypted restic backup and restore on fresh volumes. It verifies an original session key, a journal hash, a known night, a later erasure and paused integrations. The Garmin importer accepts uploads up to 1 GiB and individual FIT files up to 64 MiB. It inventories unrelated and invalid files, retains selected measurements by source digest and excludes erased days on replay. Keep the original export for future decoders.

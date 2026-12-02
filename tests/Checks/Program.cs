@@ -441,7 +441,7 @@ try
             "downtime schedules all missed days except erased days"
         );
         if (Environment.GetEnvironmentVariable("LIFE_BENCHMARK") == "1")
-            await Benchmark.Run(sql, http, garmin, ha, today);
+            await Benchmark.Run(sql, http, garmin, secret, today);
         await GarminAccountChecks.Run(http, sql, keys, today);
         Console.WriteLine("All checks passed.");
     }
