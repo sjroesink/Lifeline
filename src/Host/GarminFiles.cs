@@ -16,6 +16,7 @@ static class GarminFiles
     {
         api.MapPost("/garmin-files/{operation}", Handle)
             .WithBinaryBody("application/octet-stream", "application/zip")
+            .WithMatchHeader("Import requires the quoted digest of the previewed file.", required: false)
             .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(MaxUpload));
         api.MapGet("/activities", (DateOnly day, NpgsqlDataSource db, TimeZoneInfo zone) =>
             Database.List(

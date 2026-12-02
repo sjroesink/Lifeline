@@ -6,6 +6,9 @@ using Microsoft.OpenApi;
 namespace Life;
 
 sealed record OwnerSession(string Owner, string Zone);
+sealed record SavedEntry(Guid Id);
+[JsonNumberHandling(JsonNumberHandling.Strict)]
+sealed record EntryReceipt(int Version);
 sealed record GarminAccountStatus(bool Configured);
 [JsonNumberHandling(JsonNumberHandling.Strict)]
 sealed record SourceStatus(Guid Id, string Kind, string Label, string Entity, bool Paused,
@@ -54,7 +57,8 @@ static class ApiContract
         options.AddOperationTransformer((operation, context, _) =>
         {
             var description = context.Description;
-            if (description.ActionDescriptor.EndpointMetadata.OfType<IAuthorizeData>().Any())
+            var metadata = description.ActionDescriptor.EndpointMetadata;
+            if (metadata.OfType<IAuthorizeData>().Any() && !metadata.OfType<IAllowAnonymous>().Any())
             {
                 operation.Security = [new() { [new("OwnerSession", context.Document)] = [] }];
                 operation.Responses!.TryAdd("401", new OpenApiResponse { Description = "Owner sign-in required." });
@@ -91,6 +95,32 @@ static class ApiContract
                 {
                     Schema = new OpenApiSchema { Type = JsonSchemaType.String, Format = "binary" }
                 })
+            };
+            return Task.CompletedTask;
+        });
+
+    internal static RouteHandlerBuilder WithMatchHeader(this RouteHandlerBuilder route, string description, bool required = true) =>
+        route.AddOpenApiOperationTransformer((operation, _, _) =>
+        {
+            operation.Parameters ??= [];
+            operation.Parameters.Add(new OpenApiParameter
+            {
+                Name = "If-Match", In = ParameterLocation.Header, Required = required,
+                Description = description, Schema = new OpenApiSchema { Type = JsonSchemaType.String }
+            });
+            return Task.CompletedTask;
+        });
+
+    internal static RouteHandlerBuilder WithBinaryDownload(this RouteHandlerBuilder route, string mediaType) =>
+        route.Produces(200, contentType: mediaType).AddOpenApiOperationTransformer((operation, _, _) =>
+        {
+            operation.Responses!["200"] = new OpenApiResponse
+            {
+                Description = "File download.",
+                Content = new Dictionary<string, OpenApiMediaType>
+                {
+                    [mediaType] = new() { Schema = new OpenApiSchema { Type = JsonSchemaType.String, Format = "binary" } }
+                }
             };
             return Task.CompletedTask;
         });

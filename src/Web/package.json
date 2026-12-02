@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "api:generate": "openapi-typescript --alphabetize -o src/owner-api.d.ts",
+    "api:generate": "openapi-typescript --alphabetize --default-non-nullable false -o src/owner-api.d.ts",
     "build": "tsc --noEmit && vite build && node shell-cache.mjs"
   },
   "dependencies": {

@@ -847,13 +847,13 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description OK */
+                /** @description File download. */
                 200: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/zip": components["schemas"]["Stream"];
+                        "application/zip": string;
                     };
                 };
                 /** @description Owner sign-in required. */
@@ -1442,6 +1442,15 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
+                    content: {
+                        "application/json": components["schemas"]["SavedEntry"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
                     content?: never;
                 };
                 /** @description Owner sign-in required. */
@@ -1453,6 +1462,20 @@ export interface paths {
                 };
                 /** @description Request header missing or invalid. */
                 403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Gone */
+                410: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -1484,15 +1507,24 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description OK */
+                /** @description File download. */
                 200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "image/bmp": string;
+                    };
+                };
+                /** @description Owner sign-in required. */
+                401: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content?: never;
                 };
-                /** @description Owner sign-in required. */
-                401: {
+                /** @description Not Found */
+                404: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -1522,6 +1554,8 @@ export interface paths {
             parameters: {
                 query?: never;
                 header: {
+                    /** @description Quoted version of the entry being erased. */
+                    "If-Match": string;
                     "X-Life-Request": "1";
                 };
                 path: {
@@ -1531,8 +1565,8 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description OK */
-                200: {
+                /** @description No Content */
+                204: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -1552,6 +1586,20 @@ export interface paths {
                     };
                     content?: never;
                 };
+                /** @description Precondition Failed */
+                412: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Precondition Required */
+                428: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
             };
         };
         options?: never;
@@ -1560,6 +1608,8 @@ export interface paths {
             parameters: {
                 query?: never;
                 header: {
+                    /** @description Quoted version of the entry being corrected. */
+                    "If-Match": string;
                     "X-Life-Request": "1";
                 };
                 path: {
@@ -1578,6 +1628,15 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
+                    content: {
+                        "application/json": components["schemas"]["SavedEntry"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
                     content?: never;
                 };
                 /** @description Owner sign-in required. */
@@ -1589,6 +1648,27 @@ export interface paths {
                 };
                 /** @description Request header missing or invalid. */
                 403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Gone */
+                410: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Precondition Failed */
+                412: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Precondition Required */
+                428: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -1629,6 +1709,15 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
+                    content: {
+                        "application/json": components["schemas"]["EntryReceipt"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
                     content?: never;
                 };
                 /** @description Owner sign-in required. */
@@ -1640,6 +1729,13 @@ export interface paths {
                 };
                 /** @description Request header missing or invalid. */
                 403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Precondition Failed */
+                412: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -2110,6 +2206,8 @@ export interface paths {
             parameters: {
                 query?: never;
                 header: {
+                    /** @description Import requires the quoted digest of the previewed file. */
+                    "If-Match"?: string;
                     "X-Life-Request": "1";
                 };
                 path: {
@@ -2703,6 +2801,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /** @description Redeem an approved local stdio report with its single-use grant and matching tool name. */
         post: {
             parameters: {
                 query?: never;
@@ -2723,17 +2822,19 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["JsonElement"];
+                    };
                 };
-                /** @description Owner sign-in required. */
-                401: {
+                /** @description Request header missing or invalid. */
+                403: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content?: never;
                 };
-                /** @description Request header missing or invalid. */
-                403: {
+                /** @description Not Found */
+                404: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -2869,12 +2970,16 @@ export interface components {
             /** Format: date-time */
             recordedAt: string;
             /** @default false */
-            removePhoto: boolean;
+            removePhoto?: boolean;
             type: string;
             /** Format: int32 */
             typeVersion: number | string;
             values: components["schemas"]["JsonElement"];
             zone: string;
+        };
+        EntryReceipt: {
+            /** Format: int32 */
+            version: number;
         };
         EntryType: {
             fields: components["schemas"]["Field"][];
@@ -2884,7 +2989,7 @@ export interface components {
              * Format: int32
              * @default 1
              */
-            version: number | string;
+            version?: number | string;
         };
         Erasure: {
             /** Format: date */
@@ -2901,7 +3006,7 @@ export interface components {
              * Format: int32
              * @default 0
              */
-            revision: number | string;
+            revision?: number | string;
             travel: boolean;
             /** Format: int32 */
             version: number | string;
@@ -2914,26 +3019,26 @@ export interface components {
             /** Format: date */
             endDay: string;
             /** @default  */
-            exposure: string;
+            exposure?: string;
             name: string;
             /** @default sleep */
-            outcome: string;
+            outcome?: string;
             /** @default false */
-            randomize: boolean;
+            randomize?: boolean;
             /** @default  */
-            reason: string;
+            reason?: string;
             /**
              * Format: int32
              * @default 1
              */
-            repeats: number | string;
+            repeats?: number | string;
             /** @default  */
-            schedule: string;
+            schedule?: string;
             /**
              * Format: int32
              * @default 0
              */
-            washoutDays: number | string;
+            washoutDays?: number | string;
         };
         Field: {
             key: string;
@@ -2945,7 +3050,7 @@ export interface components {
             min?: null | number | string;
             options?: null | string[];
             /** @default false */
-            required: boolean;
+            required?: boolean;
             unit?: null | string;
         };
         GarminAccountStatus: {
@@ -2970,6 +3075,10 @@ export interface components {
         OwnerSession: {
             owner: string;
             zone: string;
+        };
+        SavedEntry: {
+            /** Format: uuid */
+            id: string;
         };
         SeriesDaySummary: {
             /** Format: date */
@@ -3061,8 +3170,6 @@ export interface components {
             /** Format: date */
             startDay: string;
         };
-        /** Format: binary */
-        Stream: string;
     };
     responses: never;
     parameters: never;

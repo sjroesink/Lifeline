@@ -15,6 +15,9 @@ import {
   ownerApi,
   writeHeaders,
   readSession,
+  correctEntry,
+  entryRevision,
+  requireData,
   dayShift,
   duration,
   flush,
@@ -193,10 +196,11 @@ function App() {
   }
   async function receipt(original: Entry) {
     if (!navigator.onLine) throw new Error(labels.verifyReceipt);
-    const result = await api<{ version: number }>(
-      "/entries/" + original.id + "/receipt",
-      "POST",
-      original,
+    const result = requireData(
+      await ownerApi.POST("/api/v1/entries/{id}/receipt", {
+        params: { path: { id: original.id }, header: writeHeaders },
+        body: original,
+      }),
     );
     return result.version;
   }
@@ -206,7 +210,7 @@ function App() {
   async function save(entry: Entry) {
     const original = editing?.entry;
     if (entry.version) {
-      await api("/entries/" + entry.id, "PATCH", entry, entry.version);
+      await correctEntry(entry, entry.version);
     } else if (original?.id === entry.id) {
       if (
         !(await revisePending(entry.id, editing?.queueRevision ?? 1, entry))
@@ -217,7 +221,7 @@ function App() {
           photo: original.photo === entry.photo ? undefined : entry.photo,
           removePhoto: original.photo && !entry.photo ? true : undefined,
         };
-        await api("/entries/" + entry.id, "PATCH", update, version);
+        await correctEntry(update, version);
       }
     } else {
       await put({ entry, attempted: false });
@@ -230,12 +234,12 @@ function App() {
   }
   async function drop(entry: Entry, revision = 1) {
     if (entry.version || !(await revisePending(entry.id, revision, null)))
-      await api(
-        "/entries/" + entry.id,
-        "DELETE",
-        undefined,
-        entry.version ?? (await receipt(entry)),
-      );
+      await ownerApi.DELETE("/api/v1/entries/{id}", {
+        params: entryRevision(
+          entry.id,
+          entry.version ?? (await receipt(entry)),
+        ),
+      });
     setLast(null);
     setMessage(labels.entryDeleted);
     refreshJournal();

@@ -84,7 +84,7 @@ static class Journal
         );
         api.MapPost("/entries", (EntryInput input, NpgsqlDataSource db, Privacy privacy) =>
             Save(input, db, null, privacy)
-        );
+        ).Produces<SavedEntry>().Produces(400).Produces(409).Produces(410);
         api.MapPost(
             "/entries/{id:guid}/receipt",
             async (Guid id, EntryInput original, NpgsqlDataSource db) =>
@@ -103,9 +103,9 @@ static class Journal
                     "SELECT version FROM entries WHERE id=@id AND original_hash=@hash AND version=1 AND NOT deleted",
                     new { id, hash }
                 );
-                return version.HasValue ? Results.Ok(new { version }) : Results.StatusCode(412);
+                return version.HasValue ? Results.Ok(new EntryReceipt(version.Value)) : Results.StatusCode(412);
             }
-        );
+        ).Produces<EntryReceipt>().Produces(400).Produces(412);
         api.MapPost(
             "/ai/drafts/confirm",
             async (EntryInput[] items, string? source, NpgsqlDataSource db, Privacy privacy) =>
@@ -155,7 +155,8 @@ static class Journal
                     return Task.FromResult(Results.StatusCode(428));
                 return Save(input, db, expected, privacy);
             }
-        );
+        ).WithMatchHeader("Quoted version of the entry being corrected.")
+            .Produces<SavedEntry>().Produces(400).Produces(410).Produces(412).Produces(428);
         api.MapDelete(
             "/entries/{id:guid}",
             async (Guid id, HttpRequest request, NpgsqlDataSource db, Privacy privacy) =>
@@ -182,7 +183,7 @@ static class Journal
                 await tx.CommitAsync();
                 return Results.NoContent();
             }
-        );
+        ).WithMatchHeader("Quoted version of the entry being erased.").Produces(204).Produces(412).Produces(428);
         api.MapGet("/export", Export);
     }
 
@@ -299,7 +300,7 @@ static class Journal
                     return Results.Conflict(
                         new { error = "Another entry already uses this ID with different content." }
                     );
-                return Results.Ok(new { input.Id });
+                return Results.Ok(new SavedEntry(input.Id));
             }
         }
         else
@@ -323,7 +324,7 @@ static class Journal
         }
         if (image != null || input.RemovePhoto)
             await MealPhotos.Change(c, tx, input.Id, image, privacy);
-        return Results.Ok(new { input.Id });
+        return Results.Ok(new SavedEntry(input.Id));
     }
 
     static EntryInput NormalizePeriodZone(EntryInput input) =>

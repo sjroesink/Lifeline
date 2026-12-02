@@ -16,6 +16,8 @@ test("the release host reproduces the owner client's TypeScript contract", async
     execFileSync(process.execPath, [
       "node_modules/openapi-typescript/bin/cli.js",
       "--alphabetize",
+      "--default-non-nullable",
+      "false",
       "--check",
       "-o",
       "src/owner-api.d.ts",

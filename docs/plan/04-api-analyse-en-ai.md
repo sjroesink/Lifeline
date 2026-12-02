@@ -4,7 +4,7 @@ De REST-API, MCP-tools en natuurlijke-taalinterface gebruiken dezelfde lokale qu
 
 ## REST-API
 
-**Geïmplementeerd.** De eigenaar kan het OpenAPI-contract ophalen via `GET /api/v1/openapi/v1.json`. De host leidt de routes af uit de endpointregistratie en beschrijft de sessiecookie en de vereiste schrijfheader. De PWA gebruikt de gegenereerde TypeScript-typen voor aanmelden, Garmin-accountinstellingen, bronstatussen, meetreeksen en dagaggregaties. De releasetest vergelijkt de typen met het contract uit de gebouwde container. Bij bestaande SQL-rapporten is de veldbeschrijving nog gedeeltelijk. De generatieopdracht staat in de [ontwikkelhandleiding](../../README.md#development-and-verification).
+**Geïmplementeerd.** De eigenaar kan het OpenAPI-contract ophalen via `GET /api/v1/openapi/v1.json`. De host leidt de routes af uit de endpointregistratie en beschrijft de sessiecookie en de vereiste schrijfheader. De PWA gebruikt de gegenereerde TypeScript-typen voor aanmelden, offline dagboekinvoer, ontvangstcontrole, versiegebonden correctie en verwijdering, Garmin-accountinstellingen, bronstatussen, meetreeksen en dagaggregaties. De releasetest vergelijkt de typen met het contract uit de gebouwde container. Bij bestaande SQL-rapporten is de veldbeschrijving nog gedeeltelijk. De generatieopdracht staat in de [ontwikkelhandleiding](../../README.md#development-and-verification).
 
 **Ontwerpafspraak.** Gebruik de prefix `/api/v1`, ISO 8601, expliciete eenheden en consistente validatiefouten. Tijdstempelvensters zijn halfopen. Bij kalenderdagselecties specificeert de route of de einddatum meetelt.
 

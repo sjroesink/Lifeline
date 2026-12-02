@@ -300,6 +300,12 @@ try
             var schema = await response.Content.ReadAsStringAsync();
             var document = JsonSerializer.Deserialize<JsonElement>(schema);
             var paths = document.GetProperty("paths");
+            var redemption = paths.GetProperty("/api/v1/shares/redeem").GetProperty("post");
+            Check(!redemption.TryGetProperty("security", out _) &&
+                redemption.GetProperty("responses").TryGetProperty("404", out _) &&
+                paths.GetProperty("/api/v1/entries/{id}").GetProperty("patch").GetProperty("parameters")
+                    .EnumerateArray().Any(p => p.String("name") == "If-Match" && p.GetProperty("required").GetBoolean()),
+                "single-use redemption and owner corrections declare their actual credentials and preconditions");
             Check(response.Headers.CacheControl?.NoStore == true &&
                 paths.EnumerateObject().All(p => p.Name.StartsWith("/api/v1/", StringComparison.Ordinal)) &&
                 paths.GetProperty("/api/v1/series/{source}/points").GetProperty("get")

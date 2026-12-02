@@ -85,7 +85,7 @@ static class MealPhotos
                 new { entry }
             );
             return image == null ? Results.NotFound() : Results.File(image, "image/bmp");
-        });
+        }).WithBinaryDownload("image/bmp").Produces(404);
     }
 
     internal static async Task Change(

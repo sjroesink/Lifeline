@@ -66,7 +66,9 @@ sealed class ReportShares
                 var json = store.Redeem(input.Tool, input.Grant, null);
                 return json is null ? Results.NotFound() : Results.Text(json, "application/json");
             })
-            .AllowAnonymous();
+            .AllowAnonymous()
+            .WithDescription("Redeem an approved local stdio report with its single-use grant and matching tool name.")
+            .Produces<JsonElement>().Produces(404);
     }
 
     internal string? Redeem(string tool, string? grant, string? client)

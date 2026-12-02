@@ -111,6 +111,18 @@ export const ownerApi = createClient<paths>({
   },
 });
 export const writeHeaders = { "X-Life-Request": "1" } as const;
+export function entryRevision(id: string, version: number) {
+  return {
+    path: { id },
+    header: { ...writeHeaders, "If-Match": '"' + version + '"' },
+  };
+}
+export function correctEntry(entry: Entry, version: number) {
+  return ownerApi.PATCH("/api/v1/entries/{id}", {
+    params: entryRevision(entry.id, version),
+    body: entry,
+  });
+}
 
 export function requireData<T>(result: { data?: T }): T {
   if (result.data === undefined) throw new Error(labels.invalidApiResponse);
@@ -158,14 +170,12 @@ export async function api<T>(
   url: string,
   method = "GET",
   data?: unknown,
-  version?: number,
 ): Promise<T> {
   const response = await fetch("/api/v1" + url, {
     method,
     headers: {
       "X-Life-Request": "1",
       ...(data !== undefined ? { "Content-Type": "application/json" } : {}),
-      ...(version ? { "If-Match": '"' + version + '"' } : {}),
     },
     body: data === undefined ? undefined : JSON.stringify(data),
     cache: "no-store",
@@ -292,7 +302,10 @@ export function flush() {
       );
       if (!claimed || claimed.error) continue;
       try {
-        await api("/entries", "POST", claimed.entry);
+        await ownerApi.POST("/api/v1/entries", {
+          params: { header: writeHeaders },
+          body: claimed.entry,
+        });
         await changePending(item.entry.id, (current) =>
           current.revision === claimed.revision ? null : current,
         );
