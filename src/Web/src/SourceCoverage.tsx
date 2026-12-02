@@ -7,6 +7,7 @@ import {
 } from "./PeriodComparison";
 import labels from "./locales/nl.json";
 import { GarminRecoveryCheck } from "./GarminRecoveryCheck";
+import { HomeCoverageCheck } from "./HomeCoverageCheck";
 
 export function coveragePath(source: string, from: string, to: string) {
   return (
@@ -188,18 +189,31 @@ export function SourceCoverage({
           <p>{labels.coverageMethod}</p>
         </>
       )}
-      {kind === "garmin" && path && (
+      {(kind === "garmin" || kind === "ha") && path && (
         <details onToggle={(event) => setCheckOpen(event.currentTarget.open)}>
-          <summary>{labels.compareGarminConnect}</summary>
-          {checkOpen && (
-            <GarminRecoveryCheck
-              key={path}
-              source={source}
-              from={dates.from}
-              to={dates.to}
-              nextRun={nextRun}
-            />
-          )}
+          <summary>
+            {kind === "garmin"
+              ? labels.compareGarminConnect
+              : labels.inspectHomeDay}
+          </summary>
+          {checkOpen &&
+            (kind === "garmin" ? (
+              <GarminRecoveryCheck
+                key={path}
+                source={source}
+                from={dates.from}
+                to={dates.to}
+                nextRun={nextRun}
+              />
+            ) : (
+              <HomeCoverageCheck
+                key={path}
+                source={source}
+                from={dates.from}
+                to={dates.to}
+                nextRun={nextRun}
+              />
+            ))}
         </details>
       )}
       {kind !== "garmin-file" &&
