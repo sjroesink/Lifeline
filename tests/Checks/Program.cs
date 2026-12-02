@@ -182,6 +182,28 @@ try
         "Home Assistant selection precedes raw storage"
     );
     var pointCount = await sql.ExecuteScalarAsync<int>("SELECT count(*) FROM points");
+    var beforeTrial = await sql.ExecuteScalarAsync<int>("SELECT count(*) FROM sync_jobs");
+    var trial = JsonSerializer.SerializeToElement(
+        await GarminTrial.Compare(today, today, true, db, reader, fixture, zone), Database.Json);
+    Check(trial.GetProperty("metrics").GetProperty("sleep").GetProperty("match").GetInt32() == 1
+        && trial.GetProperty("metrics").GetProperty("score").GetProperty("bothMissing").GetInt32() == 1
+        && trial.GetProperty("earliestActivity").GetString() == "2012-02-29"
+        && beforeTrial == await sql.ExecuteScalarAsync<int>("SELECT count(*) FROM sync_jobs")
+        && pointCount == await sql.ExecuteScalarAsync<int>("SELECT count(*) FROM points"),
+        "read-only Garmin trial compares fresh measurements and preserves the local calendar of the earliest activity");
+    Check(GarminTrial.FirstActivityDate(JsonSerializer.Deserialize<JsonElement>("[]")) == null,
+        "a Garmin account without activities has no inferred start date");
+    var omitted = today.AddDays(-19);
+    await sql.ExecuteAsync("INSERT INTO excluded_days VALUES(@garmin,@omitted)", new { garmin, omitted });
+    fixture.Reject = true;
+    var excludedTrial = JsonSerializer.SerializeToElement(
+        await GarminTrial.Compare(omitted, omitted, false, db, reader, fixture, zone), Database.Json);
+    Check(excludedTrial.GetProperty("checkedDays").GetInt32() == 0
+        && excludedTrial.GetProperty("excludedDays").GetInt32() == 1
+        && !excludedTrial.GetProperty("firstGarminDay").EnumerateObject().Any(),
+        "an erased Garmin day is excluded before requesting live measurements");
+    fixture.Reject = false;
+    await sql.ExecuteAsync("DELETE FROM excluded_days WHERE source_id=@garmin AND day=@omitted", new { garmin, omitted });
     await sql.ExecuteAsync("UPDATE sync_jobs SET due_at=now()");
     await Task.WhenAll(worker.RunOne(default), worker.RunOne(default));
     Check(
@@ -730,6 +752,9 @@ sealed class Fixture(DateOnly day, TimeZoneInfo zone) : HttpMessageHandler, IHtt
                 hrvReadings = new[] { new { readingTimeGMT = now, hrvValue = 44 } },
             },
             var p when p.Contains("dailyHeartRate") => new { restingHeartRate = 53 },
+            var p when p.Contains("activitylist-service") &&
+                req.RequestUri.Query == "?start=0&limit=1&sortBy=startLocal&sortOrder=asc" =>
+                new[] { new { startTimeLocal = "2012-02-29 00:15:00", startTimeGMT = "2012-02-28 23:15:00" } },
             var p when p.Contains("/history/") => new[]
             {
                 new[]

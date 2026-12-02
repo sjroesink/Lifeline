@@ -54,6 +54,14 @@ Under **Tijdlijn → Meetreeksen bekijken**, select a source series and a period
 
 For the source trial, check a known recent night, a historical month and the earliest period you want to retain. You can enter the values shown in Connect and download the period as a CSV. Sleep comparisons use whole minutes, and the CSV also contains the original seconds. Reference values stay in the open comparison on this device. Download the file before closing the comparison or changing periods. The export contains personal health data.
 
+To compare the installation against fresh responses from the official Garmin API, run the following command on the host. Choose an inclusive range of up to 31 days. It uses the saved key for the enabled sleep and recovery source, reads a local database snapshot and skips excluded dates. It reports match, mismatch, ambiguity and missing counts for each metric, plus the first date in the range with a Garmin value. The optional flag also requests the local date of the oldest recorded activity. An activity may have been entered manually or recorded after the watch was first worn.
+
+```sh
+docker compose exec app dotnet Life.dll garmin-probe YYYY-MM-DD YYYY-MM-DD --oldest-activity
+```
+
+The command runs without starting the web server, migrations or scheduled imports. Allow roughly two seconds between successive dates plus network time. For a native installation, run the same `dotnet Life.dll` command with the normal database connection, `KEY_DIRECTORY` and `LIFE_ZONE` settings. Keep the report private.
+
 | Source | Setup | Data |
 | --- | --- | --- |
 | Garmin Connect | Store one Personal API key per installation. Select datasets under **Beheer → Garmin Connect**. Replace an expired key here and reselect any paused datasets you want to resume. On upgrade, the owner's most recently successful Garmin source supplies the shared key. | Nightly sleep and stages, HRV and heart rate form one selection. Daily summaries, weight, activities, VO₂ max, Body Battery and SpO₂ can each be selected separately when available. |

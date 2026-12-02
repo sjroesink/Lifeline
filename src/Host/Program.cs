@@ -9,12 +9,9 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.RateLimiting;
 using Npgsql;
 
-var builder = WebApplication.CreateBuilder(args);
+var garminProbe = args.FirstOrDefault() == "garmin-probe";
+var builder = WebApplication.CreateBuilder(garminProbe ? [] : args);
 var config = builder.Configuration;
-var ownerPassword = config["OWNER_PASSWORD"]
-    ?? throw new InvalidOperationException("Set OWNER_PASSWORD.");
-if (ownerPassword.Length < 12)
-    throw new InvalidOperationException("OWNER_PASSWORD must contain at least 12 characters.");
 var zone = TimeZoneInfo.FindSystemTimeZoneById(config["LIFE_ZONE"] ?? "Europe/Amsterdam");
 var inlineConnection = config.GetConnectionString("Database");
 var connection = inlineConnection
@@ -28,14 +25,29 @@ var connection = inlineConnection
     }.ConnectionString;
 builder.Services.AddSingleton(NpgsqlDataSource.Create(connection));
 builder.Services.AddSingleton(zone);
-builder
+var keyDirectory = config["KEY_DIRECTORY"] ?? Path.Combine(AppContext.BaseDirectory, "keys");
+var protection = builder
     .Services.AddDataProtection()
     .SetApplicationName("Life")
-    .PersistKeysToFileSystem(
-        Directory.CreateDirectory(
-            config["KEY_DIRECTORY"] ?? Path.Combine(AppContext.BaseDirectory, "keys")
-        )
-    );
+    .PersistKeysToFileSystem(new DirectoryInfo(keyDirectory));
+builder
+    .Services.AddHttpClient("sources", client => client.Timeout = TimeSpan.FromSeconds(30))
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+builder.Logging.AddFilter("System.Net.Http.HttpClient", LogLevel.Warning);
+builder.Services.AddSingleton<SourceReader>();
+if (garminProbe)
+{
+    protection.DisableAutomaticKeyGeneration();
+    builder.Logging.ClearProviders();
+    await using var probe = builder.Build();
+    Environment.ExitCode = await GarminTrial.Run(args, probe.Services);
+    return;
+}
+Directory.CreateDirectory(keyDirectory);
+var ownerPassword = config["OWNER_PASSWORD"]
+    ?? throw new InvalidOperationException("Set OWNER_PASSWORD.");
+if (ownerPassword.Length < 12)
+    throw new InvalidOperationException("OWNER_PASSWORD must contain at least 12 characters.");
 builder
     .Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
     .AddCookie(options =>
@@ -70,13 +82,8 @@ builder.Services.AddRateLimiter(options =>
     });
 });
 builder
-    .Services.AddHttpClient("sources", client => client.Timeout = TimeSpan.FromSeconds(30))
-    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
-builder.Logging.AddFilter("System.Net.Http.HttpClient", LogLevel.Warning);
-builder
     .Services.AddHttpClient("drafts", client => client.Timeout = TimeSpan.FromMinutes(3))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
-builder.Services.AddSingleton<SourceReader>();
 builder.Services.AddSingleton<Privacy>();
 builder.Services.AddSingleton<ReportShares>();
 var mcp = McpAccess.Configure(builder.Services, config);

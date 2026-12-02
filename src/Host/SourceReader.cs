@@ -31,13 +31,13 @@ sealed class SourceReader(
 
     public async Task<List<Batch>> Fetch(SourceRow source, DateOnly day, CancellationToken ct)
     {
-        var client = factory.CreateClient("sources");
+        using var client = factory.CreateClient("sources");
         if (source.Kind is "weather" or "air")
             return [await Weather.Read(source, day, client, zone, ct)];
-        var key = keys.CreateProtector("source-credentials").Unprotect(source.Secret);
         var midnight = Database.Midnight(day, zone);
         if (source.Kind == "ha")
         {
+            var key = keys.CreateProtector("source-credentials").Unprotect(source.Secret);
             var end = Database.Midnight(day.AddDays(1), zone);
             var path =
                 "/api/history/period/"
@@ -54,51 +54,54 @@ sealed class SourceReader(
             return [history];
         }
         var date = day.ToString("yyyy-MM-dd");
-        async Task<JsonElement> Garmin(string path)
-        {
-            for (int attempt = 0; ; attempt++)
-            {
-                if (
-                    cachedSecret != source.Secret
-                    || DateTime.UtcNow >= tokenUntil
-                    || cachedToken == null
-                )
-                {
-                    using var request = new HttpRequestMessage(
-                        HttpMethod.Post,
-                        source.BaseUrl
-                            + "/personalapitoken-service/personal-api/personal-api-key/token"
-                    );
-                    request.Headers.Authorization = new AuthenticationHeaderValue("ApiKey", key);
-                    using var reply = await client.SendAsync(request, ct);
-                    Check(reply);
-                    cachedToken = (await reply.Content.ReadAsStringAsync(ct)).Trim().Trim('"');
-                    cachedSecret = source.Secret;
-                    tokenUntil = DateTime.UtcNow.AddHours(23);
-                }
-                try
-                {
-                    return await Read(client, source.BaseUrl + path, cachedToken, ct);
-                }
-                catch (SourceProblem p) when (p.Authentication && attempt == 0)
-                {
-                    cachedToken = null;
-                }
-            }
-        }
+        Task<JsonElement> Get(string path) => Garmin(client, source.BaseUrl, source.Secret, path, ct);
         if (source.Kind == "garmin-extra")
         {
-            return [await GarminExtra.Read(source.Entity, date, midnight, Garmin)];
+            return [await GarminExtra.Read(source.Entity, date, midnight, Get)];
         }
         return
         [
-            ParseSleep(await Garmin("/sleep-service/sleep/dailySleep?date=" + date), midnight),
-            ParseHrv(await Garmin("/hrv-service/hrv/" + date), midnight),
+            ParseSleep(await Get("/sleep-service/sleep/dailySleep?date=" + date), midnight),
+            ParseHrv(await Get("/hrv-service/hrv/" + date), midnight),
             ParseHeart(
-                await Garmin("/wellness-service/wellness/dailyHeartRate?date=" + date),
+                await Get("/wellness-service/wellness/dailyHeartRate?date=" + date),
                 midnight
             ),
         ];
+    }
+
+    internal async Task<JsonElement> Garmin(HttpClient client, string baseUrl, string protectedKey, string path, CancellationToken ct)
+    {
+        for (int attempt = 0; ; attempt++)
+        {
+            if (
+                cachedSecret != protectedKey
+                || DateTime.UtcNow >= tokenUntil
+                || cachedToken == null
+            )
+            {
+                using var request = new HttpRequestMessage(
+                    HttpMethod.Post,
+                    baseUrl
+                        + "/personalapitoken-service/personal-api/personal-api-key/token"
+                );
+                var key = keys.CreateProtector("source-credentials").Unprotect(protectedKey);
+                request.Headers.Authorization = new AuthenticationHeaderValue("ApiKey", key);
+                using var reply = await client.SendAsync(request, ct);
+                Check(reply);
+                cachedToken = (await reply.Content.ReadAsStringAsync(ct)).Trim().Trim('"');
+                cachedSecret = protectedKey;
+                tokenUntil = DateTime.UtcNow.AddHours(23);
+            }
+            try
+            {
+                return await Read(client, baseUrl + path, cachedToken, ct);
+            }
+            catch (SourceProblem p) when (p.Authentication && attempt == 0)
+            {
+                cachedToken = null;
+            }
+        }
     }
 
     static void Check(HttpResponseMessage reply)
