@@ -481,6 +481,7 @@ try
         if (Environment.GetEnvironmentVariable("LIFE_BENCHMARK") == "1")
             await Benchmark.Run(sql, http, garmin, secret, today);
         await GarminAccountChecks.Run(http, sql, keys, today);
+        await JournalAnalysisChecks.Run(http, sql, garmin, ha);
         await DictationChecks.Run(http, sql, speechFile);
         if (!string.IsNullOrWhiteSpace(evaluationModel))
             await DutchJournalChecks.Run(http, sql, evaluationModel);

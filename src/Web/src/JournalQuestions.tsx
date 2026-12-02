@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api } from "./data";
 import labels from "./locales/nl.json";
 
@@ -6,6 +6,8 @@ const questions = {
   caffeine: labels.caffeineQuestion,
   correlation: labels.correlationQuestion,
   heart: labels.heartQuestion,
+  alcohol: labels.alcoholHrvQuestion,
+  energy: labels.weekdayEnergyQuestion,
 };
 type Topic = keyof typeof questions;
 type Answer = [string, string | number][];
@@ -42,7 +44,43 @@ export function JournalQuestions({ day, days }: { day: string; days: number }) {
     setError("");
     try {
       const range = new URLSearchParams({ end: day, days: String(days) });
-      if (topic === "caffeine") {
+      if (topic === "energy") return;
+      if (topic === "alcohol") {
+        const data = await api<{
+          exposed: number;
+          unexposed: number;
+          exposedMedian: number | null;
+          unexposedMedian: number | null;
+          differenceMs: number | null;
+          medianLoggedGlasses: number | null;
+          unknownExposure: number;
+          missingNight: number;
+          missingHrv: number;
+        }>("/analyses/alcohol-hrv?" + range);
+        const ms = (value: number | null) =>
+          value == null ? labels.unknown : formatNumber(value) + " ms";
+        setResult([
+          [labels.hrvAfterAlcohol, ms(data.exposedMedian)],
+          [labels.exposedNights, data.exposed],
+          [labels.hrvWithoutAlcohol, ms(data.unexposedMedian)],
+          [labels.unexposedNights, data.unexposed],
+          [
+            labels.hrvDifference,
+            data.differenceMs == null
+              ? labels.needFiveNights
+              : ms(data.differenceMs),
+          ],
+          [
+            labels.loggedGlasses,
+            data.medianLoggedGlasses == null
+              ? labels.unknown
+              : formatNumber(data.medianLoggedGlasses),
+          ],
+          [labels.unknownDrinks, data.unknownExposure],
+          [labels.noHrv, data.missingHrv],
+          [labels.noSleepWindow, data.missingNight],
+        ]);
+      } else if (topic === "caffeine") {
         type Comparison = {
           groups: { exposure: string; count: number }[];
           differenceMinutes: number | null;
@@ -125,6 +163,7 @@ export function JournalQuestions({ day, days }: { day: string; days: number }) {
       </div>
       {busy && <p role="status">{labels.calculating}</p>}
       {error && <p role="alert">{error}</p>}
+      {selection === "energy" && <EnergyWeekdays day={day} days={days} />}
       {!!result.length && selection && (
         <div aria-live="polite">
           <h3>{questions[selection]}</h3>
@@ -140,8 +179,107 @@ export function JournalQuestions({ day, days }: { day: string; days: number }) {
               </div>
             ))}
           </dl>
+          {selection === "alcohol" && <p>{labels.alcoholHrvMethod}</p>}
         </div>
       )}
+    </section>
+  );
+}
+
+const formatNumber = (value: number) =>
+  value.toLocaleString("nl-NL", { maximumFractionDigits: 2 });
+type EnergyRow = {
+  weekday: number;
+  possible: number;
+  reported: number;
+  readings: number;
+  median: number | null;
+};
+const bands = {
+  all: labels.allHours,
+  night: labels.nightHours,
+  morning: labels.morningHours,
+  afternoon: labels.afternoonHours,
+  evening: labels.eveningHours,
+};
+function EnergyWeekdays({ day, days }: { day: string; days: number }) {
+  const [band, setBand] = useState("all");
+  const [rows, setRows] = useState<EnergyRow[]>([]);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let active = true;
+    setRows([]);
+    setError("");
+    api<EnergyRow[]>(
+      "/analyses/energy-weekdays?" +
+        new URLSearchParams({ end: day, days: String(days), band }),
+    )
+      .then((value) => {
+        if (active) setRows(value);
+      })
+      .catch((e: Error) => {
+        if (active) setError(e.message);
+      });
+    return () => {
+      active = false;
+    };
+  }, [band, day, days]);
+  return (
+    <section aria-live="polite">
+      <h3>{labels.weekdayEnergyQuestion}</h3>
+      <label>
+        {labels.timeOfDay}
+        <select value={band} onChange={(e) => setBand(e.target.value)}>
+          {Object.entries(bands).map(([v, name]) => (
+            <option key={v} value={v}>
+              {name}
+            </option>
+          ))}
+        </select>
+      </label>
+      {error ? (
+        <p role="alert">{error}</p>
+      ) : !rows.length ? (
+        <p role="status">{labels.calculating}</p>
+      ) : (
+        <table className="energy-table">
+          <caption>
+            {labels.throughDay} {day} · {days} {labels.days}
+          </caption>
+          <thead>
+            <tr>
+              {[
+                labels.weekday,
+                labels.energyMedian,
+                labels.reportedDays,
+                labels.observations,
+              ].map((label) => (
+                <th key={label} scope="col">
+                  {label}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={row.weekday}>
+                <th scope="row">
+                  {new Intl.DateTimeFormat("nl-NL", {
+                    weekday: "short",
+                    timeZone: "UTC",
+                  }).format(Date.UTC(2024, 0, row.weekday))}
+                </th>
+                <td>{row.median == null ? "—" : formatNumber(row.median)}</td>
+                <td>
+                  {row.reported} / {row.possible}
+                </td>
+                <td>{row.readings}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      <p>{labels.energyMethod}</p>
     </section>
   );
 }

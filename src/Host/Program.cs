@@ -154,6 +154,7 @@ Sources.Map(api);
 GarminFiles.Map(api);
 Analysis.Map(api);
 Statistics.Map(api);
+JournalAnalyses.Map(api);
 Privacy.Map(api);
 DraftAssistant.Map(api);
 Dictation.Map(api);

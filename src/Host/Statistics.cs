@@ -125,7 +125,7 @@ static class Statistics
         );
     }
 
-    static double Median(double[] values)
+    internal static double Median(double[] values)
     {
         Array.Sort(values);
         return (values[(values.Length - 1) / 2] + values[values.Length / 2]) / 2;
