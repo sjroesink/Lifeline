@@ -9,6 +9,8 @@
     <PackageReference Include="Garmin.FIT.Sdk" Version="21.223.0" />
     <PackageReference Include="Npgsql" Version="10.0.3" />
     <PackageReference Include="Dapper" Version="2.1.89" />
+    <PackageReference Include="ModelContextProtocol.AspNetCore" Version="2.4.0" />
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.15" />
     <EmbeddedResource Include="Locales/nl.json" LogicalName="Life.JournalLabels" />
     <EmbeddedResource Include="Migrations/*.sql" />
   </ItemGroup>

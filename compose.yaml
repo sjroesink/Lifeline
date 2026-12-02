@@ -32,6 +32,11 @@ services:
       OLLAMA_MODEL: ${OLLAMA_MODEL:-}
       GEMINI_KEY: ${GEMINI_KEY:-}
       GEMINI_MODEL: ${GEMINI_MODEL:-}
+      MCP_ENABLED: ${MCP_ENABLED:-false}
+      MCP_RESOURCE_URL: ${MCP_RESOURCE_URL:-}
+      MCP_ISSUER: ${MCP_ISSUER:-}
+      MCP_OWNER_SUBJECT: ${MCP_OWNER_SUBJECT:-}
+      MCP_CLIENT_IDS: ${MCP_CLIENT_IDS:-}
     volumes:
       - keys:/state/keys
     ports:

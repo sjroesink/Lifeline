@@ -315,6 +315,8 @@
   "calculatePreview": "Bereken en bekijk lokaal",
   "grantOnce": "Deze uitkomst eenmalig vrijgeven",
   "mcpCode": "Eenmalige MCP-code · 10 minuten geldig",
+  "reportRecipient": "Ontvangende MCP-client",
+  "localStdioClient": "Lokale stdio-adapter",
   "grantsRevoked": "Alle vrijgaven ingetrokken.",
   "revokeAll": "Alle vrijgaven intrekken",
   "viewSeries": "Meetreeksen bekijken",

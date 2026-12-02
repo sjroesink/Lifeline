@@ -79,6 +79,8 @@ builder
 builder.Services.AddSingleton<SourceReader>();
 builder.Services.AddSingleton<Privacy>();
 builder.Services.AddSingleton<ReportShares>();
+var mcp = McpAccess.Configure(builder.Services, config);
+builder.Services.AddSingleton(mcp);
 builder.Services.AddHostedService<SyncWorker>();
 builder.Services.AddHostedService<HomeLiveWorker>();
 var app = builder.Build();
@@ -117,6 +119,7 @@ app.Use(
 );
 app.UseDefaultFiles();
 app.UseStaticFiles();
+mcp.Map(app);
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseRateLimiter();
@@ -143,6 +146,7 @@ app.MapPost("/api/v1/login", async (Login input, HttpContext ctx) =>
     })
     .RequireRateLimiting("signin");
 var api = app.MapGroup("/api/v1").RequireAuthorization();
+api.MapGet("/mcp/clients", () => mcp.Clients);
 api.MapGet("/session", () => new { owner = "owner", zone = zone.Id });
 api.MapPost("/logout", async (HttpContext ctx) =>
 {

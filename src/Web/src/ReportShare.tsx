@@ -25,6 +25,8 @@ export function ReportShare({
   sources: { id: string; label: string }[];
 }) {
   const [coverageSource, setCoverageSource] = useState("");
+  const [clients, setClients] = useState<string[]>([]),
+    [client, setClient] = useState("");
   const [kind, setKind] = useState("compare_periods"),
     [day, setDay] = useState(localDate()),
     [days, setDays] = useState(30),
@@ -157,10 +159,39 @@ export function ReportShare({
     </select>
   );
   return (
-    <section className="panel">
-      <h2>{labels.shareAnalysis}</h2>
-      <details>
+    <section className="panel" aria-labelledby="share-report-title">
+      <h2 id="share-report-title">{labels.shareAnalysis}</h2>
+      <details
+        onToggle={async (e) => {
+          if (e.currentTarget.open)
+            try {
+              setClients(await api<string[]>("/mcp/clients"));
+            } catch (err) {
+              setError((err as Error).message);
+            }
+        }}
+      >
         <summary>{labels.selectReport}</summary>
+        {clients.length > 0 && (
+          <label>
+            {labels.reportRecipient}
+            <select
+              aria-label={labels.reportRecipient}
+              value={client}
+              onChange={(e) => {
+                reset();
+                setClient(e.target.value);
+              }}
+            >
+              <option value="">{labels.localStdioClient}</option>
+              {clients.map((id) => (
+                <option key={id} value={id}>
+                  {id}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <label>
           {labels.analysis}
           <select
@@ -354,6 +385,7 @@ export function ReportShare({
                     {
                       tool: result.tool,
                       result,
+                      client: client || null,
                     },
                   );
                   if (current === revision.current) setGrant(issued.grant);

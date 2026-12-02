@@ -1,0 +1,262 @@
+using System.IdentityModel.Tokens.Jwt;
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text.Json;
+using Life;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.IdentityModel.Tokens;
+using ModelContextProtocol.Client;
+using ModelContextProtocol.Protocol;
+
+static class McpHttpChecks
+{
+    const string Issuer = "https://issuer.example.test",
+        Resource = "https://lifeline.example.test/mcp";
+
+    sealed class Discovery(RSA rsa) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage req,
+            CancellationToken ct
+        )
+        {
+            var key = rsa.ExportParameters(false);
+            object body = req.RequestUri!.AbsoluteUri switch
+            {
+                Issuer + "/.well-known/openid-configuration" => new
+                {
+                    issuer = Issuer,
+                    jwks_uri = Issuer + "/keys",
+                },
+                Issuer + "/keys" => new
+                {
+                    keys = new[]
+                    {
+                        new
+                        {
+                            kty = "RSA",
+                            kid = "fixture",
+                            alg = "RS256",
+                            n = Base64UrlEncoder.Encode(key.Modulus!),
+                            e = Base64UrlEncoder.Encode(key.Exponent!),
+                        },
+                    },
+                },
+                _ => throw new Exception("Unexpected issuer metadata request."),
+            };
+            return Task.FromResult(
+                new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(body) }
+            );
+        }
+    }
+
+    internal static async Task Run()
+    {
+        using var rsa = RSA.Create(2048);
+        using var untrustedKey = RSA.Create(2048);
+        var builder = WebApplication.CreateBuilder();
+        builder.Logging.ClearProviders();
+        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        builder.Configuration.AddInMemoryCollection(
+            new Dictionary<string, string?>
+            {
+                ["MCP_ENABLED"] = "true",
+                ["MCP_ISSUER"] = Issuer,
+                ["MCP_RESOURCE_URL"] = Resource,
+                ["MCP_OWNER_SUBJECT"] = "test-owner",
+                ["MCP_CLIENT_IDS"] = "first,second",
+            }
+        );
+        builder.Services.AddAuthentication("Cookies").AddCookie("Cookies");
+        var access = McpAccess.Configure(builder.Services, builder.Configuration);
+        builder.Services.AddSingleton(access);
+        builder.Services.AddSingleton<ReportShares>();
+        builder.Services.Configure<JwtBearerOptions>("McpBearer", o =>
+            o.BackchannelHttpHandler = new Discovery(rsa)
+        );
+        await using var app = builder.Build();
+        access.Map(app);
+        app.UseAuthentication();
+        app.UseAuthorization();
+        ReportShares.Map(app.MapGroup("/api/v1").RequireAuthorization());
+        app.MapPost("/fixture-login", async (HttpContext ctx) =>
+            await ctx.SignInAsync(
+                "Cookies",
+                new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", "test-owner")], "Cookies"))
+            )
+        );
+        await app.StartAsync();
+        using var http = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
+        const string metadata = "/.well-known/oauth-protected-resource/mcp";
+        var discovery = await http.GetFromJsonAsync<JsonElement>(metadata);
+        if (
+            discovery.GetProperty("resource").GetString() != Resource
+            || discovery.GetProperty("authorization_servers")[0].GetString() != Issuer
+        )
+            throw new Exception("Discovery must use the configured public URLs.");
+        (await http.PostAsync("/fixture-login", null)).EnsureSuccessStatusCode();
+        string Token(
+            string scope = McpAccess.Reports,
+            string client = "first",
+            string audience = Resource,
+            string subject = "test-owner",
+            int lifetime = 10,
+            string type = "at+jwt",
+            int age = 0,
+            string iss = Issuer,
+            bool trusted = true
+        )
+        {
+            var now = DateTime.UtcNow.AddMinutes(-age);
+            var descriptor = new SecurityTokenDescriptor
+            {
+                Issuer = iss,
+                Audience = audience,
+                Subject = new ClaimsIdentity([
+                    new Claim("scope", scope),
+                    new Claim("sub", subject),
+                    new Claim("client_id", client),
+                ]),
+                NotBefore = now,
+                IssuedAt = now,
+                Expires = now.AddMinutes(lifetime),
+                TokenType = type,
+                SigningCredentials = new SigningCredentials(
+                    new RsaSecurityKey(trusted ? rsa : untrustedKey) { KeyId = "fixture" },
+                    SecurityAlgorithms.RsaSha256
+                ),
+            };
+            return new JwtSecurityTokenHandler().CreateEncodedJwt(descriptor);
+        }
+        async Task<HttpResponseMessage> Request(string? token, string? origin = null)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, "/mcp")
+            {
+                Content = JsonContent.Create(new { }),
+            };
+            if (token != null)
+                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            if (origin != null)
+                request.Headers.Add("Origin", origin);
+            return await http.SendAsync(request);
+        }
+        foreach (
+            var token in new string?[]
+            {
+                null,
+                Token(audience: Resource + "/"),
+                Token(subject: "different"),
+                Token(client: "other"),
+                Token(lifetime: 60),
+                Token(type: "JWT"),
+                Token(trusted: false),
+                Token(iss: "https://other.example.test"),
+                Token(age: 12),
+            }
+        )
+        {
+            using var denied = await Request(token);
+            if (
+                denied.StatusCode != HttpStatusCode.Unauthorized
+                || !denied.Headers.WwwAuthenticate.ToString().Contains(metadata)
+            )
+                throw new Exception(
+                    "Only short owner access tokens issued to this resource and client may reach MCP."
+                );
+        }
+        if (
+            (await Request(Token(scope: "other"))).StatusCode != HttpStatusCode.Forbidden
+            || (await Request(Token(), "https://other.example.test")).StatusCode
+                != HttpStatusCode.Forbidden
+        )
+            throw new Exception("MCP must enforce report scope and origin restrictions.");
+        Task<McpClient> Client(string token) =>
+            McpClient.CreateAsync(
+                new HttpClientTransport(
+                    new HttpClientTransportOptions
+                    {
+                        Endpoint = new Uri(http.BaseAddress!, "/mcp"),
+                        TransportMode = HttpTransportMode.StreamableHttp,
+                        AdditionalHeaders = new Dictionary<string, string>
+                        {
+                            { "Authorization", "Bearer " + token },
+                        },
+                    }
+                )
+            );
+        await using var aggregated = await Client(Token());
+        var tools = await aggregated.ListToolsAsync();
+        if (tools.Count != 7 || tools.Any(t => t.Name is "get_series" or "search_events"))
+            throw new Exception("Aggregate-only clients must discover only aggregate reports.");
+        await using var detailed = await Client(
+            Token(
+                scope: "lifeline.reports lifeline.series lifeline.journal lifeline.notes",
+                client: "second"
+            )
+        );
+        if ((await detailed.ListToolsAsync()).Count != 9)
+            throw new Exception(
+                "The scoped client could not discover the approved report classes."
+            );
+        async Task<string> Grant(string tool, string client)
+        {
+            var result = await http.PostAsJsonAsync(
+                "/api/v1/shares",
+                new
+                {
+                    tool,
+                    client,
+                    result = new { count = 11 },
+                }
+            );
+            result.EnsureSuccessStatusCode();
+            return (await result.Content.ReadFromJsonAsync<JsonElement>())
+                .GetProperty("grant")
+                .GetString()!;
+        }
+        var grant = await Grant("get_coverage", "first");
+        var args = new Dictionary<string, object?> { { "grant", grant } };
+        if (
+            (
+                await http.PostAsJsonAsync(
+                    "/api/v1/shares/redeem",
+                    new { tool = "get_coverage", grant }
+                )
+            ).StatusCode != HttpStatusCode.NotFound
+            || (await detailed.CallToolAsync("get_coverage", args)).IsError != true
+        )
+            throw new Exception(
+                "A grant must stay bound to the chosen transport and OAuth client."
+            );
+        var released = await aggregated.CallToolAsync("get_coverage", args);
+        if (
+            released.IsError == true
+            || JsonSerializer
+                .Deserialize<JsonElement>(((TextContentBlock)released.Content.Single()).Text)
+                .GetProperty("count")
+                .GetInt32() != 11
+            || (await aggregated.CallToolAsync("get_coverage", args)).IsError != true
+        )
+            throw new Exception("MCP must release the exact approved result once.");
+        args["grant"] = await Grant("get_series", "first");
+        if ((await aggregated.CallToolAsync("get_series", args)).IsError != true)
+            throw new Exception("A grant cannot widen the client's token scopes.");
+        args["grant"] = await Grant("get_series", "second");
+        (await http.PostAsync("/api/v1/shares/revoke", null)).EnsureSuccessStatusCode();
+        if ((await detailed.CallToolAsync("get_series", args)).IsError != true)
+            throw new Exception("Revoked grants must stop working immediately.");
+        Console.WriteLine(
+            "OK Streamable HTTP MCP discovery, OIDC signing keys, resource and owner validation, client scopes, exact single-use grants and revocation"
+        );
+    }
+}

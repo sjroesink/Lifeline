@@ -73,6 +73,22 @@ On the Windows test host on 2026-12-02, whisper.cpp build b5907 with the multili
 
 The MCP adapter is a separate **stdio client process** run by the owner's agent application. Install its dependencies with `npm ci --prefix src/Mcp`. Configure the agent to invoke `node` with the absolute path to `src/Mcp/server.mjs`, and set `LIFE_BASE_URL` to the private HTTPS deployment or loopback trial URL. The adapter exposes nine read-only report tools. The `get_coverage` report counts populated, empty, unsupported, excluded and unimported days for one selected source. Counts describe import windows. A live sensor update alone does not establish historical coverage. In **Beheer → Analyse delen met een agent**, review a bounded server result, create a one-time grant and pass that grant to the corresponding tool. Grants expire after ten minutes and can be revoked in the app. A remote model may retain results once shared.
 
+### Private MCP over HTTPS
+
+The optional ASP.NET endpoint uses the official C# SDK and stateless Streamable HTTP. It defaults to off. To enable it, first configure a private HTTPS route to Lifeline and a trusted OAuth authorization server with OIDC discovery and signing keys. Register each agent client with that issuer, its exact redirect URI and authorization code flow with PKCE S256. Permit only the owner's account. Configure the issuer to accept the MCP resource indicator and issue signed access tokens with the following profile. [MCP authorization specification](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization)
+
+| Deployment setting | Value |
+|---|---|
+| `MCP_ENABLED` | `true` |
+| `MCP_RESOURCE_URL` | Exact external HTTPS URL ending in `/mcp`, also used as the token audience |
+| `MCP_ISSUER` | Exact HTTPS issuer identifier, reachable by the app container |
+| `MCP_OWNER_SUBJECT` | Owner's stable `sub` claim at that issuer |
+| `MCP_CLIENT_IDS` | Comma-separated pre-registered client IDs |
+
+Use JWT access tokens with `typ=at+jwt`, a lifetime of at most 15 minutes, and `iss`, `aud`, `sub`, `client_id`, `scope`, `iat` and `exp` claims. Configure `lifeline.reports` for aggregate report tools. Sharing point values additionally requires `lifeline.series`. Sharing journal entries additionally requires both `lifeline.journal` and `lifeline.notes` because those entries can contain free text. Scope names use a space-delimited token claim. The HTTP client discovers the issuer through `/.well-known/oauth-protected-resource/mcp`. Keep the Compose port on loopback behind your private HTTPS proxy.
+
+Recreate the app service, connect the agent to the resource URL, then choose its client ID under **Beheer → Analyse delen met een agent** before approving the report. The resulting code works once, for that tool and client. The local stdio adapter has a separate recipient option. **Alle vrijgaven intrekken** invalidates outstanding grants across transports. Removing a client ID and restarting the app also prevents subsequent HTTP use by that client. An HTTP tool returns the approved report snapshot and requires a fresh grant for another report.
+
 ## Storage and recovery
 
 PostgreSQL stores versioned entry types, revisions, normalized observations, source windows, raw source records and the persistent sync queue. The app applies numbered SQL migrations at startup under a database lock. Npgsql and Dapper execute parameterized queries. The application stores encryption keys and a persistent erasure register in the `keys` volume. Restrict access to that volume and use encrypted disks on the host.
@@ -110,4 +126,4 @@ The implemented vertical slice spans offline entry, correction, source ingestion
 
 The Linux release workflow exercises an encrypted restic backup and restore on fresh volumes. It verifies an original session key, a journal hash, a known night, a later erasure and paused integrations. The Garmin importer accepts uploads up to 1 GiB and individual FIT files up to 64 MiB. It inventories unrelated and invalid files, retains selected measurements by source digest and excludes erased days on replay. Keep the original export for future decoders.
 
-Later work includes a community adapter if a real data gap warrants one, meal photos and open-ended natural-language analysis. The available MCP route uses per-report stdio grants. See the [implementation plan](docs/plan/README.md) and [roadmap acceptance criteria](docs/plan/06-roadmap-en-tests.md).
+Later work includes a community adapter if a real data gap warrants one, meal photos and open-ended natural-language analysis. MCP supports per-report grants over stdio and private OAuth-protected HTTP. See the [implementation plan](docs/plan/README.md) and [roadmap acceptance criteria](docs/plan/06-roadmap-en-tests.md).

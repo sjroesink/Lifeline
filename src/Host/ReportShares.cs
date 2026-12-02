@@ -6,7 +6,7 @@ namespace Life;
 // A read-only agent receives exactly one owner-reviewed result. Restarting revokes all grants.
 sealed class ReportShares
 {
-    static readonly HashSet<string> Tools =
+    internal static readonly HashSet<string> Tools =
     [
         "list_metrics",
         "get_coverage",
@@ -18,18 +18,23 @@ sealed class ReportShares
         "analyze_experiment",
         "summarize_period",
     ];
-    readonly Dictionary<string, (string Tool, string Json, DateTimeOffset Expires)> grants = [];
+    readonly Dictionary<
+        string,
+        (string Tool, string? Client, string Json, DateTimeOffset Expires)
+    > grants = [];
     readonly object gate = new();
 
     public static void Map(RouteGroupBuilder api)
     {
-        api.MapPost("/shares", (ShareInput input, ReportShares store) =>
+        api.MapPost("/shares", (ShareInput input, ReportShares store, McpAccess access) =>
         {
             if (
                 !Tools.Contains(input.Tool)
                 || input.Result.ValueKind is not (JsonValueKind.Array or JsonValueKind.Object)
             )
                 throw new ArgumentException("Unknown report.");
+            if (input.Client is not null && !access.Clients.Contains(input.Client))
+                throw new ArgumentException("Choose a configured MCP client.");
             var json = input.Result.GetRawText();
             if (json.Length > 100_000)
                 throw new ArgumentException("Select a smaller range or fewer records.");
@@ -46,7 +51,7 @@ sealed class ReportShares
                     store.grants.Remove(expired);
                 if (store.grants.Count >= 24)
                     return Results.StatusCode(429);
-                store.grants[key] = (input.Tool, json, expires);
+                store.grants[key] = (input.Tool, input.Client, json, expires);
             }
             return Results.Ok(new { grant = key, expires });
         });
@@ -58,23 +63,30 @@ sealed class ReportShares
         });
         api.MapPost("/shares/redeem", (ShareGrant input, ReportShares store) =>
             {
-                lock (store.gate)
-                {
-                    if (
-                        string.IsNullOrEmpty(input.Grant)
-                        || !store.grants.TryGetValue(input.Grant, out var share)
-                        || share.Tool != input.Tool
-                        || share.Expires <= DateTimeOffset.UtcNow
-                    )
-                        return Results.NotFound();
-                    store.grants.Remove(input.Grant);
-                    return Results.Text(share.Json, "application/json");
-                }
+                var json = store.Redeem(input.Tool, input.Grant, null);
+                return json is null ? Results.NotFound() : Results.Text(json, "application/json");
             })
             .AllowAnonymous();
     }
+
+    internal string? Redeem(string tool, string? grant, string? client)
+    {
+        lock (gate)
+        {
+            if (
+                grant is not { Length: 64 }
+                || !grants.TryGetValue(grant, out var share)
+                || share.Tool != tool
+                || share.Client != client
+                || share.Expires <= DateTimeOffset.UtcNow
+            )
+                return null;
+            grants.Remove(grant);
+            return share.Json;
+        }
+    }
 }
 
-record ShareInput(string Tool, JsonElement Result);
+record ShareInput(string Tool, JsonElement Result, string? Client = null);
 
 record ShareGrant(string Tool, string Grant);
