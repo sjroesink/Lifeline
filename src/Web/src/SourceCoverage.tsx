@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
-import { api, localDate } from "./data";
+import { api } from "./data";
 import {
   PeriodFields,
   previousPeriods,
   validPeriods,
 } from "./PeriodComparison";
 import labels from "./locales/nl.json";
+import { GarminRecoveryCheck } from "./GarminRecoveryCheck";
 
 export function coveragePath(source: string, from: string, to: string) {
   return (
@@ -84,16 +85,17 @@ function ImportPeriod({
 }
 export function SourceCoverage({
   source,
-  canImport,
-  lastSuccess,
+  kind,
+  today,
+  nextRun,
 }: {
   source: string;
-  canImport: boolean;
-  lastSuccess: string | null;
+  kind: string;
+  today: string;
+  nextRun: string;
 }) {
-  const [dates, setDates] = useState(() =>
-    previousPeriods(localDate(), "month"),
-  );
+  const [dates, setDates] = useState(() => previousPeriods(today, "month"));
+  const [checkOpen, setCheckOpen] = useState(false);
   const [report, setReport] = useState<Report | null>(null),
     [error, setError] = useState("");
   const [recent, setRecent] = useState<Recent[]>([]),
@@ -116,7 +118,7 @@ export function SourceCoverage({
     return () => {
       active = false;
     };
-  }, [path, lastSuccess]);
+  }, [path, nextRun]);
   useEffect(() => {
     let active = true;
     setRecentError("");
@@ -130,12 +132,12 @@ export function SourceCoverage({
     return () => {
       active = false;
     };
-  }, [source, lastSuccess]);
+  }, [source, nextRun]);
   return (
     <section>
       <h3>{labels.datasetCoverage}</h3>
       <PeriodFields
-        day={localDate()}
+        day={today}
         dates={dates}
         comparison={false}
         change={setDates}
@@ -186,10 +188,24 @@ export function SourceCoverage({
           <p>{labels.coverageMethod}</p>
         </>
       )}
-      {canImport &&
+      {kind === "garmin" && path && (
+        <details onToggle={(event) => setCheckOpen(event.currentTarget.open)}>
+          <summary>{labels.compareGarminConnect}</summary>
+          {checkOpen && (
+            <GarminRecoveryCheck
+              key={path}
+              source={source}
+              from={dates.from}
+              to={dates.to}
+              nextRun={nextRun}
+            />
+          )}
+        </details>
+      )}
+      {kind !== "garmin-file" &&
         path &&
         dates.from >= "1990-01-01" &&
-        dates.to <= localDate() && (
+        dates.to <= today && (
           <ImportPeriod
             key={path}
             source={source}

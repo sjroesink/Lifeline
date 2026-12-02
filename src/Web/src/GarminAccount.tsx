@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, localDate } from "./data";
+import { api, dayShift } from "./data";
 import labels from "./locales/nl.json";
 
 const datasets = {
@@ -22,9 +22,11 @@ type Source = {
 
 export function GarminAccount({
   sources,
+  today,
   reload,
 }: {
   sources: Source[];
+  today: string;
   reload: () => Promise<void>;
 }) {
   const [configured, setConfigured] = useState<boolean | null>(null);
@@ -32,9 +34,7 @@ export function GarminAccount({
   const [replace, setReplace] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
-  const [start, setStart] = useState(
-    localDate(new Date(Date.now() - 6 * 86400000)),
-  );
+  const [start, setStart] = useState(() => dayShift(today, -6));
   const [interval, setInterval] = useState(360);
 
   async function loadAccount() {
@@ -151,7 +151,7 @@ export function GarminAccount({
                   type="date"
                   value={start}
                   min="1990-01-01"
-                  max={localDate()}
+                  max={today}
                   onChange={(e) => setStart(e.target.value)}
                 />
               </label>

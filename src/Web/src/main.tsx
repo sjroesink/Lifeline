@@ -662,7 +662,12 @@ function App() {
           />
         )}
         {page === "settings" && (
-          <Manage types={types} refreshTypes={refreshTypes} logout={logout} />
+          <Manage
+            zone={zone}
+            types={types}
+            refreshTypes={refreshTypes}
+            logout={logout}
+          />
         )}
       </main>
       {editing && (

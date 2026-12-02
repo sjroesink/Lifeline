@@ -13,6 +13,7 @@ Publiceer OpenAPI vanuit de host en genereer daaruit de TypeScript-client. Gebru
 | `GET /days/{date}`, `GET /timeline`, `POST /analyses/compare` | Dagweergave, tijdlijn en deterministische vergelijking inclusief bron, zone, eenheid, groepsgrootte en ontbrekende waarden. |
 | `POST /connections`, `POST /connections/{id}/discover`, `PUT /connections/{id}/mappings` | Configureer een bron, test mogelijkheden en bewaar de gekozen selectie. Geheimen zijn uitsluitend schrijfbaar. |
 | `POST /connections/{id}/sync`, `GET /jobs/{id}` | Vraag historie of incrementele sync aan. Langlopende opdrachten geven 202 met taak-ID. |
+| `GET /connections/{id}/coverage/garmin-recovery?from=YYYY-MM-DD&to=YYYY-MM-DD` | Alleen de eigenaar kan voor maximaal 366 kalenderdagen (beide grenzen inbegrepen) slaapduur, slaapscore, nachtelijke HRV en rusthartslag van de gekozen Garmin-bron opvragen. De lokale CSV vermeldt de methode `garmin-recovery-check-v1`. Referentiewaarden uit Connect blijven op het toestel. |
 | `POST /exports`, `POST /deletions`, later `/experiments` en `/ai/drafts` | Beheertaken met afgebakende selectie. AI-concepten krijgen bij expliciete bevestiging hun definitieve registratie-ID's. |
 
 ## Statistische analyses

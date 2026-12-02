@@ -7,6 +7,7 @@ static class CoverageReport
 {
     public static void Map(RouteGroupBuilder api)
     {
+        api.MapGet("/connections/{id:guid}/coverage/garmin-recovery", GarminRecoveryCoverage.Read);
         api.MapGet(
             "/connections/{id:guid}/coverage/summary",
             async (Guid id, DateOnly from, DateOnly to, NpgsqlDataSource db, TimeZoneInfo zone) =>

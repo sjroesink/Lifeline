@@ -620,6 +620,7 @@ try
         await PeriodReportChecks.Run(http, sql, garmin, ha);
         await AnomalyChecks.Run(http, sql, garmin, ha);
         await CoverageReportChecks.Run(http, sql, ha, garmin);
+        await GarminRecoveryCoverageChecks.Run(http, sql, garmin, ha);
         if ((await http.GetAsync("/mcp")).StatusCode != HttpStatusCode.NotFound)
             throw new Exception("HTTP MCP must be off by default.");
         await McpHttpChecks.Run();

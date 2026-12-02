@@ -46,6 +46,10 @@ On **Vandaag**, **Bron voor deze nacht** lets you inspect each source separately
 
 In the source coverage view, select up to 366 past or current calendar days and choose **Plan import voor deze periode** to fetch that period again. This also works for dates before the initial import. The queue skips erased days and honors existing retry delays and pauses. After downtime, the worker fills intervening days even if a more recent day has already been queued.
 
+To check your watch against Garmin Connect, open **Beheer → Garmin · slaap en herstel → Toon dekking**. Select a period, open **Vergelijken met Garmin Connect** and choose a calendar date. Compare sleep duration, sleep score, overnight average HRV and resting heart rate. A day with HRV samples can still lack the overnight average. The table shows how many days in the selected period have a usable value for each metric.
+
+For the source trial, check a known recent night, a historical month and the earliest period you want to retain. You can enter the values shown in Connect and download the period as a CSV. Sleep comparisons use whole minutes, and the CSV also contains the original seconds. Reference values stay in the open comparison on this device. Download the file before closing the comparison or changing periods. The export contains personal health data.
+
 | Source | Setup | Data |
 | --- | --- | --- |
 | Garmin Connect | Store one Personal API key per installation. Select datasets under **Beheer → Garmin Connect**. Replace an expired key here and reselect any paused datasets you want to resume. On upgrade, the owner's most recently successful Garmin source supplies the shared key. | Nightly sleep and stages, HRV and heart rate form one selection. Daily summaries, weight, activities, VO₂ max, Body Battery and SpO₂ can each be selected separately when available. |

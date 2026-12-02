@@ -1,6 +1,6 @@
 import labels from "./locales/nl.json";
 import { useEffect, useState } from "react";
-import { EntryType, Field, api, localDate } from "./data";
+import { EntryType, Field, api, dayShift, localDate } from "./data";
 import { ReportShare } from "./ReportShare";
 import { SourceCoverage } from "./SourceCoverage";
 import { GarminAccount } from "./GarminAccount";
@@ -13,6 +13,7 @@ type Source = {
   paused: boolean;
   intervalMinutes: number;
   lastSuccess: string | null;
+  nextRun: string;
   lastError: string | null;
   oldest: string | null;
   pending: number;
@@ -21,14 +22,17 @@ type Source = {
   liveReceivedAt: string | null;
 };
 export function Manage({
+  zone,
   types,
   refreshTypes,
   logout,
 }: {
+  zone: string;
   types: EntryType[];
   refreshTypes: () => Promise<void>;
   logout: () => Promise<void>;
 }) {
+  const today = localDate(new Date(), zone);
   const [sources, setSources] = useState<Source[]>([]),
     [message, setMessage] = useState(""),
     [kind, setKind] = useState("ha"),
@@ -36,9 +40,7 @@ export function Manage({
     [label, setLabel] = useState<string>(labels.roomSensor),
     [entity, setEntity] = useState(""),
     [entities, setEntities] = useState<{ id: string; unit: string }[]>([]),
-    [start, setStart] = useState(
-      localDate(new Date(Date.now() - 6 * 86400000)),
-    ),
+    [start, setStart] = useState(() => dayShift(today, -6)),
     [interval, setInterval] = useState(5);
   const [name, setName] = useState(""),
     [fields, setFields] = useState<Field[]>([
@@ -52,7 +54,7 @@ export function Manage({
       },
     ]),
     [typeKey, setTypeKey] = useState("");
-  const [range, setRange] = useState(localDate()),
+  const [range, setRange] = useState(today),
     [rotation, setRotation] = useState(""),
     [mapping, setMapping] = useState(""),
     [coverageSource, setCoverageSource] = useState("");
@@ -90,7 +92,7 @@ export function Manage({
       )}
       <section className="panel">
         <h2>{labels.dataSources}</h2>
-        <GarminAccount sources={sources} reload={load} />
+        <GarminAccount sources={sources} reload={load} today={today} />
         {!sources.length && <p className="muted">{labels.connectionHint}</p>}
         {sources.map((s) => (
           <details key={s.id}>
@@ -155,8 +157,9 @@ export function Manage({
               <SourceCoverage
                 key={s.id}
                 source={s.id}
-                canImport={s.kind !== "garmin-file"}
-                lastSuccess={s.lastSuccess}
+                kind={s.kind}
+                today={today}
+                nextRun={s.nextRun}
               />
             )}
             <button
@@ -171,10 +174,12 @@ export function Manage({
                       (" " + labels.confirmExclusion),
                   )
                 )
-                  act(
-                    () => api("/deletions", "POST", { id: s.id, day: range }),
-                    labels.sourceDayRemoved,
-                  );
+                  act(async () => {
+                    await api("/deletions", "POST", { id: s.id, day: range });
+                    setCoverageSource((current) =>
+                      current === s.id ? "" : current,
+                    );
+                  }, labels.sourceDayRemoved);
               }}
             >
               {labels.removeSelectedDay}
@@ -384,7 +389,7 @@ export function Manage({
                   type="date"
                   value={start}
                   required
-                  max={localDate()}
+                  max={today}
                   onChange={(e) => setStart(e.target.value)}
                 />
               </label>
