@@ -16,11 +16,12 @@ const tools = {
   get_series: "Measured values for one series on a selected day.",
   search_events: "Journal entries for the approved day.",
   compare_periods:
-    "Sleep duration after late caffeine versus confirmed unexposed periods.",
+    "Compare sleep and recovery across two calendar periods, or compare the owner's selected caffeine exposure groups.",
   compute_correlation: "Lagged Spearman rank correlation with coverage.",
   detect_anomalies: "Personal baseline derived from preceding days.",
   analyze_experiment: "Baseline and intervention phases of sleep experiments.",
-  summarize_period: "Daily sleep and recovery metrics over a selected period.",
+  summarize_period:
+    "Period-level sleep and recovery statistics, units, sample counts and missing days.",
 };
 const server = new McpServer({ name: "daglicht", version: "0.1.0" });
 for (const [name, description] of Object.entries(tools)) {

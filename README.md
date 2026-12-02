@@ -59,6 +59,8 @@ The entry picker includes ratings for concentration, perceived stress, motivatio
 
 The resting-heart-rate question aligns daily measurements to each logged illness onset and reports seven preceding days plus the onset day. It compares each episode with its own prior median, requires at least 14 reference readings in days −35 through −8 and counts excluded episodes. Each relative day shows the median within-episode difference in bpm and the number of comparable observations.
 
+In **Inzichten → Periodes vergelijken**, compare two non-overlapping date ranges of 1–366 days each. Shortcuts select the previous calendar week, month or year and its predecessor. Counts show usable and missing daily measurements. The server reports means and medians from five measured days and compares the medians in the original display units. The same period selection is available in the MCP preview. Period summaries contain four aggregate metric rows regardless of the number of dates selected.
+
 ## Optional AI and read-only reports
 
 For a local text model, set `OLLAMA_URL` to the reachable Ollama server and `OLLAMA_MODEL` to an installed model. For optional external processing, set `GEMINI_KEY` and `GEMINI_MODEL`. Recreate the application service after editing environment settings. The input flow previews the exact payload, requests model processing, and lets the owner edit and confirm individual drafts. Journal, imports and statistical reports work with both providers disabled.

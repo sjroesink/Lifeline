@@ -1,4 +1,3 @@
-using Dapper;
 using Npgsql;
 
 namespace Life;
@@ -6,20 +5,6 @@ namespace Life;
 static class Correlations
 {
     const string Method = "spearman-calendar-v2";
-    static readonly string[] Metrics = ["sleep", "hrv", "rest", "score"];
-
-    record Daily(double? Sleep, double? Hrv, double? Rest, double? Score)
-    {
-        public double? Value(string metric) =>
-            metric switch
-            {
-                "sleep" => Sleep,
-                "hrv" => Hrv,
-                "rest" => Rest,
-                "score" => Score,
-                _ => throw new ArgumentException("Unknown correlation metric."),
-            };
-    }
 
     record Pair(DateOnly XDay, DateOnly YDay, double X, double Y);
 
@@ -36,8 +21,8 @@ static class Correlations
                 var rows = await Load(db, end, days, lag);
                 var from = end.AddDays(1 - days);
                 var cells = new List<Cell>();
-                foreach (var x in Metrics)
-                foreach (var y in Metrics)
+                foreach (var x in RecoveryDay.Units.Keys)
+                foreach (var y in RecoveryDay.Units.Keys)
                 {
                     var pairs = Match(rows, from, x, y, lag);
                     cells.Add(Summarize(x, y, pairs, days - lag));
@@ -50,7 +35,7 @@ static class Correlations
                         lag,
                         zone = zone.Id,
                         method = Method,
-                        metrics = Metrics,
+                        metrics = RecoveryDay.Units.Keys,
                         cells,
                     }
                 );
@@ -69,7 +54,7 @@ static class Correlations
                 TimeZoneInfo zone
             ) =>
             {
-                if (!Metrics.Contains(x) || !Metrics.Contains(y))
+                if (!RecoveryDay.Units.ContainsKey(x) || !RecoveryDay.Units.ContainsKey(y))
                     throw new ArgumentException("Choose two known metrics.");
                 var rows = await Load(db, end, days, lag);
                 var from = end.AddDays(1 - days);
@@ -97,41 +82,15 @@ static class Correlations
         );
     }
 
-    static async Task<Daily[]> Load(NpgsqlDataSource db, DateOnly end, int days, int lag)
+    static async Task<RecoveryDay[]> Load(NpgsqlDataSource db, DateOnly end, int days, int lag)
     {
         if (days is < 7 or > 366 || lag is < 0 or > 7)
             throw new ArgumentException("Select 7 to 366 days and a lag between 0 and 7 days.");
         await using var connection = await db.OpenConnectionAsync();
-        return (
-            await connection.QueryAsync<Daily>(
-                """
-                WITH nights_by_day AS (
-                    SELECT day, CASE WHEN count(*)=1 THEN max(seconds)/60.0 END sleep,
-                        CASE WHEN count(*)=1 THEN max(score) END score FROM nights
-                    WHERE day BETWEEN @from AND @end GROUP BY day
-                ), values_by_day AS (
-                    SELECT day,metric,CASE WHEN count(*)=1 THEN max(value) END value FROM points
-                    WHERE metric IN ('hrv.night','heart.rest') AND day BETWEEN @from AND @end
-                    GROUP BY day,metric
-                )
-                SELECT n.sleep::float8 sleep,h.value hrv,r.value rest,n.score FROM
-                    (SELECT @from::date+i AS day FROM generate_series(0,@days-1) i) d
-                    LEFT JOIN nights_by_day n USING (day)
-                    LEFT JOIN values_by_day h ON h.day=d.day AND h.metric='hrv.night'
-                    LEFT JOIN values_by_day r ON r.day=d.day AND r.metric='heart.rest'
-                    ORDER BY d.day
-                """,
-                new
-                {
-                    from = end.AddDays(1 - days),
-                    end,
-                    days,
-                }
-            )
-        ).ToArray();
+        return await RecoveryDay.Load(connection, end.AddDays(1 - days), end);
     }
 
-    static Pair[] Match(Daily[] rows, DateOnly from, string x, string y, int lag)
+    static Pair[] Match(RecoveryDay[] rows, DateOnly from, string x, string y, int lag)
     {
         var pairs = new List<Pair>();
         for (var i = 0; i < rows.Length - lag; i++)

@@ -1,15 +1,21 @@
 import labels from "./locales/nl.json";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { api, localDate } from "./data";
+import {
+  PeriodFields,
+  periodPath,
+  previousPeriods,
+  validPeriods,
+} from "./PeriodComparison";
 const reports: Record<string, string> = {
   list_metrics: labels.metricCatalog,
   get_series: labels.singleDayPoints,
   search_events: labels.dailyJournal,
-  compare_periods: labels.caffeineAndSleep,
+  compare_periods: labels.comparePeriods,
   compute_correlation: labels.laggedCorrelation,
   detect_anomalies: labels.personalBaseline,
   analyze_experiment: labels.experimentResults,
-  summarize_period: labels.dailyRecovery,
+  summarize_period: labels.periodSummary,
 };
 export function ReportShare() {
   const [kind, setKind] = useState("compare_periods"),
@@ -22,10 +28,23 @@ export function ReportShare() {
       { source: string; label: string; metric: string; unit: string }[]
     >([]),
     [index, setIndex] = useState(0);
-  const [result, setResult] = useState<unknown>(null),
+  const [dates, setDates] = useState(() =>
+    previousPeriods(localDate(), "month"),
+  );
+  const [compareCaffeine, setCompareCaffeine] = useState(false);
+  const isPeriodReport =
+    kind === "summarize_period" ||
+    (kind === "compare_periods" && !compareCaffeine);
+  const revision = useRef(0);
+  const [result, setResult] = useState<{
+      tool: string;
+      selection: string;
+      result: unknown;
+    } | null>(null),
     [grant, setGrant] = useState(""),
     [error, setError] = useState("");
   const reset = () => {
+    revision.current++;
     setResult(null);
     setGrant("");
     setError("");
@@ -35,6 +54,8 @@ export function ReportShare() {
   >([]);
   const [studyId, setStudyId] = useState("");
   async function preview() {
+    reset();
+    const current = revision.current;
     try {
       setError("");
       const selected = series[index];
@@ -49,7 +70,9 @@ export function ReportShare() {
             encodeURIComponent(selected.metric)
           : "",
         search_events: "/entries?day=" + day,
-        compare_periods: "/analyses/compare?end=" + day + "&days=" + days,
+        compare_periods: compareCaffeine
+          ? "/analyses/compare?end=" + day + "&days=" + days
+          : periodPath(dates, true),
         compute_correlation:
           "/analyses/correlation?end=" +
           day +
@@ -68,7 +91,7 @@ export function ReportShare() {
             "/report?version=" +
             studies.find((s) => s.id === studyId)?.version
           : "",
-        summarize_period: "/trends?end=" + day + "&days=" + days,
+        summarize_period: periodPath(dates, false),
       };
       if (!query[kind]) throw new Error(labels.selectAvailableSeries);
       let data = await api(query[kind]);
@@ -96,9 +119,10 @@ export function ReportShare() {
           method,
         };
       }
-      setResult({ tool: kind, selection: query[kind], result: data });
+      if (current === revision.current)
+        setResult({ tool: kind, selection: query[kind], result: data });
     } catch (e) {
-      setError((e as Error).message);
+      if (current === revision.current) setError((e as Error).message);
     }
   }
   const metric = (v: string, set: (v: string) => void) => (
@@ -175,33 +199,60 @@ export function ReportShare() {
             </select>
           </label>
         )}
-        <div className="pair">
+        {kind === "compare_periods" && (
           <label>
-            {labels.date}
-            <input
-              type="date"
-              value={day}
-              onChange={(e) => {
-                reset();
-                setDay(e.target.value);
-              }}
-            />
-          </label>
-          <label>
-            {labels.period}
+            {labels.comparisonType}
             <select
-              value={days}
+              value={compareCaffeine ? "caffeine" : "dates"}
               onChange={(e) => {
                 reset();
-                setDays(+e.target.value);
+                setCompareCaffeine(e.target.value === "caffeine");
               }}
             >
-              <option value="7">{labels.sevenDays}</option>
-              <option value="30">{labels.thirtyDays}</option>
-              <option value="365">{labels.yearDays}</option>
+              <option value="dates">{labels.comparePeriods}</option>
+              <option value="caffeine">{labels.caffeineAndSleep}</option>
             </select>
           </label>
-        </div>
+        )}
+        {isPeriodReport ? (
+          <PeriodFields
+            day={localDate()}
+            dates={dates}
+            comparison={kind === "compare_periods"}
+            change={(d) => {
+              reset();
+              setDates(d);
+            }}
+          />
+        ) : (
+          <div className="pair">
+            <label>
+              {labels.date}
+              <input
+                type="date"
+                value={day}
+                onChange={(e) => {
+                  reset();
+                  setDay(e.target.value);
+                }}
+              />
+            </label>
+            <label>
+              {labels.period}
+              <select
+                value={days}
+                onChange={(e) => {
+                  reset();
+                  setDays(+e.target.value);
+                }}
+              >
+                <option value="7">{labels.sevenDays}</option>
+                <option value="30">{labels.thirtyDays}</option>
+                <option value="365">{labels.yearDays}</option>
+              </select>
+            </label>
+          </div>
+        )}
         {kind === "get_series" && (
           <label>
             {labels.series}
@@ -247,24 +298,34 @@ export function ReportShare() {
             </label>
           </>
         )}
-        <button onClick={preview}>{labels.calculatePreview}</button>
+        <button
+          disabled={
+            isPeriodReport && !validPeriods(dates, kind === "compare_periods")
+          }
+          onClick={preview}
+        >
+          {labels.calculatePreview}
+        </button>
         {result != null && (
           <>
             <pre>{JSON.stringify(result, null, 2)}</pre>
             <button
               disabled={!!grant}
               onClick={async () => {
+                const current = revision.current;
                 try {
-                  setGrant(
-                    (
-                      await api<{ grant: string }>("/shares", "POST", {
-                        tool: kind,
-                        result,
-                      })
-                    ).grant,
+                  const issued = await api<{ grant: string }>(
+                    "/shares",
+                    "POST",
+                    {
+                      tool: result.tool,
+                      result,
+                    },
                   );
+                  if (current === revision.current) setGrant(issued.grant);
                 } catch (e) {
-                  setError((e as Error).message);
+                  if (current === revision.current)
+                    setError((e as Error).message);
                 }
               }}
             >

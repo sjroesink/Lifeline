@@ -79,6 +79,15 @@ test("an offline coffee entry survives reload and synchronizes exactly once", as
   await page
     .getByRole("button", { name: labels.insights, exact: true })
     .click();
+  await page.getByText(labels.selectPeriods, { exact: true }).click();
+  await page.getByRole("button", { name: labels.previousYear }).click();
+  await page
+    .getByRole("button", { name: labels.comparePeriods, exact: true })
+    .click();
+  await expect(
+    page.getByRole("table", { name: labels.periodResults }).getByRole("row"),
+  ).toHaveCount(5);
+  await page.getByText(labels.selectPeriods, { exact: true }).click();
   await page.getByRole("searchbox", { name: labels.findQuestion }).fill("HRV");
   await page.getByRole("button", { name: labels.correlationQuestion }).click();
   await expect(

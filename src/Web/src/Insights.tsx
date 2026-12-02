@@ -1,5 +1,6 @@
 import labels from "./locales/nl.json";
 import { ExperimentPanel } from "./ExperimentPanel";
+import { PeriodComparison } from "./PeriodComparison";
 import { JournalQuestions } from "./JournalQuestions";
 import { useEffect, useState } from "react";
 import { Night, api, duration } from "./data";
@@ -129,6 +130,7 @@ export function Insights({
             : labels.needFiveNights}
         </p>
       </section>
+      <PeriodComparison key={day} day={day} />
       <ExperimentPanel />
       <JournalQuestions key={day + days} day={day} days={days} />
     </>

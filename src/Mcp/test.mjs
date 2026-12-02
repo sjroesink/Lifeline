@@ -45,6 +45,47 @@ try {
     arguments: { grant },
   });
   assert.deepEqual(JSON.parse(read.content[0].text), sample);
+  const selection = "/analyses/periods?from=2018-01-01&to=2018-01-31";
+  const preview = await fetch(new URL("/api/v1" + selection, url), {
+    headers: { cookie },
+  });
+  assert.equal(preview.status, 200);
+  const report = {
+    tool: "summarize_period",
+    selection,
+    result: await preview.json(),
+  };
+  assert.equal(report.result.selected.metrics.length, 4);
+  for (const metric of report.result.selected.metrics)
+    assert.deepEqual(Object.keys(metric).sort(), [
+      "key",
+      "mean",
+      "median",
+      "missing",
+      "n",
+      "unit",
+    ]);
+  const release = await fetch(new URL("/api/v1/shares", url), {
+    method: "POST",
+    headers: { ...headers, cookie },
+    body: JSON.stringify({ tool: report.tool, result: report }),
+  });
+  assert.equal(release.status, 200);
+  const code = (await release.json()).grant;
+  assert.equal(
+    (
+      await client.callTool({
+        name: "search_events",
+        arguments: { grant: code },
+      })
+    ).isError,
+    true,
+  );
+  const delivered = await client.callTool({
+    name: report.tool,
+    arguments: { grant: code },
+  });
+  assert.deepEqual(JSON.parse(delivered.content[0].text), report);
   assert.equal(
     (await client.callTool({ name: "list_metrics", arguments: { grant } }))
       .isError,

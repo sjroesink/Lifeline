@@ -16,6 +16,7 @@ static class Statistics
     public static void Map(RouteGroupBuilder api)
     {
         Correlations.Map(api);
+        PeriodReports.Map(api);
         api.MapGet(
             "/analyses/baseline",
             async (string metric, DateOnly day, NpgsqlDataSource db, TimeZoneInfo zone) =>
