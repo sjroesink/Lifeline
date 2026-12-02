@@ -77,6 +77,8 @@ To explore food and headaches, record ingredients with each meal, log headache o
 
 The entry picker includes ratings for concentration, perceived stress, motivation, fatigue, pain and workload, as well as supplements and special events. Start an illness or vacation with the date it began. The timeline carries it forward until its optional last local day, inclusive. Open it from any covered day to correct or close it.
 
+The journal shows the time zone beside the event time. New entries from **Vandaag** use the device zone. Entries added to a selected timeline date and AI draft reviews use the installation zone. Corrections open in the saved entry zone and show the original registration time. During a clock change, choose the first or second occurrence of a repeated minute. A skipped minute requires another time. These controls also work offline.
+
 The resting-heart-rate question aligns daily measurements to each logged illness onset and reports seven preceding days plus the onset day. It compares each episode with its own prior median, requires at least 14 reference readings in days −35 through −8 and counts excluded episodes. Each relative day shows the median within-episode difference in bpm and the number of comparable observations.
 
 In **Inzichten → Periodes vergelijken**, compare two non-overlapping date ranges of 1–366 days each. Shortcuts select the previous calendar week, month or year and its predecessor. Counts show usable and missing daily measurements. The server reports means and medians from five measured days and compares the medians in the original display units. The same period selection is available in the MCP preview. Period summaries contain four aggregate metric rows regardless of the number of dates selected.

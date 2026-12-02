@@ -1,7 +1,8 @@
 import labels from "./locales/nl.json";
 import { useEffect, useState } from "react";
 import { EntryType, Values, api } from "./data";
-import { Modal, InputFields, formTime } from "./JournalForm";
+import { Modal, InputFields } from "./JournalForm";
+import { MomentField, momentAt, type EntryMoment } from "./EntryMoment";
 import { VoiceInput } from "./VoiceInput";
 import { readMealPhoto, type MealPhoto } from "./MealPhoto";
 type Draft = {
@@ -18,11 +19,14 @@ type Preview = {
   provider: string;
   model: string;
 };
+type ReviewedDraft = Omit<Draft, "observedAt"> & { moment: EntryMoment };
 export function AssistantInput({
   types,
+  zone,
   onComplete,
 }: {
   types: EntryType[];
+  zone: string;
   onComplete: () => void;
 }) {
   const [providers, setProviders] = useState({
@@ -53,6 +57,7 @@ export function AssistantInput({
         <DraftDialog
           photoMode={mode === "photo"}
           types={types}
+          zone={zone}
           providers={{
             local: mode === "photo" ? providers.localVision : providers.local,
             external:
@@ -69,12 +74,14 @@ export function AssistantInput({
 function DraftDialog({
   photoMode,
   types,
+  zone,
   providers,
   onClose,
   onComplete,
 }: {
   photoMode: boolean;
   types: EntryType[];
+  zone: string;
   providers: { local: boolean; external: boolean };
   onClose: () => void;
   onComplete: () => void;
@@ -87,7 +94,7 @@ function DraftDialog({
   const [text, setText] = useState(""),
     [reference, setReference] = useState(""),
     [preview, setPreview] = useState<Preview | null>(null),
-    [drafts, setDrafts] = useState<Draft[]>([]),
+    [drafts, setDrafts] = useState<ReviewedDraft[]>([]),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
   const run = async (action: () => Promise<void>) => {
@@ -198,7 +205,12 @@ function DraftDialog({
                       photo: photo?.pixels,
                       approval: preview.approval,
                     });
-                    setDrafts(result);
+                    setDrafts(
+                      result.map(({ observedAt, ...d }) => ({
+                        ...d,
+                        moment: momentAt(observedAt, zone),
+                      })),
+                    );
                     if (!result.length) setError(labels.noDrafts);
                   })
                 }
@@ -234,12 +246,14 @@ function DraftDialog({
           onSubmit={(e) => {
             e.preventDefault();
             run(async () => {
-              const items = drafts.map((d) => ({
+              if (drafts.some((d) => !d.moment.instant))
+                throw new Error(labels.chooseValidTime);
+              const items = drafts.map(({ moment, ...d }) => ({
                 ...d,
                 photo: photoMode && keepPhoto ? photo?.pixels : undefined,
-                zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+                zone,
                 recordedAt: reference,
-                observedAt: new Date(d.observedAt!).toISOString(),
+                observedAt: moment.instant,
               }));
               await api(
                 photoMode
@@ -261,24 +275,20 @@ function DraftDialog({
               (t) => t.key === d.type && t.version === d.typeVersion,
             );
             if (!t) return null;
-            const update = (change: Partial<Draft>) =>
+            const update = (change: Partial<ReviewedDraft>) =>
               setDrafts((old) =>
                 old.map((v, j) => (j === i ? { ...v, ...change } : v)),
               );
-            const at = d.observedAt ? new Date(d.observedAt) : null;
             return (
               <fieldset key={d.id}>
                 <legend>{t.label}</legend>
                 <p>{d.fragment}</p>
-                <label>
-                  {labels.confirmTime}
-                  <input
-                    type="datetime-local"
-                    required
-                    value={at && !isNaN(at.getTime()) ? formTime(at) : ""}
-                    onChange={(e) => update({ observedAt: e.target.value })}
-                  />
-                </label>
+                <MomentField
+                  label={labels.confirmTime}
+                  zone={zone}
+                  value={d.moment}
+                  onChange={(moment) => update({ moment })}
+                />
                 <InputFields
                   type={t}
                   values={d.values}

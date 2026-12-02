@@ -15,10 +15,12 @@ import {
 import { Ingredients } from "./Ingredients";
 import { readMealPhoto, previewPixels, type MealPhoto } from "./MealPhoto";
 import { VoiceInput } from "./VoiceInput";
+import { MomentField, type EntryMoment } from "./EntryMoment";
 export type Edit = {
   type: string;
   values: Values;
-  at: string;
+  moment: EntryMoment;
+  zone: string;
   entry?: Entry;
   unsaved?: Entry;
   queueRevision?: number;
@@ -87,7 +89,7 @@ export function JournalForm({
   const [recordedAt] = useState(
     () => original?.recordedAt ?? new Date().toISOString(),
   );
-  const [when, setWhen] = useState(initial.at),
+  const [when, setWhen] = useState(initial.moment),
     [error, setError] = useState(initial.saveError ?? ""),
     [busy, setBusy] = useState(false);
   const [fav, setFav] = useState(""),
@@ -109,8 +111,7 @@ export function JournalForm({
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (!type || busy) return;
-    const at = new Date(when);
-    if (isNaN(at.getTime())) {
+    if (!when.instant) {
       setError(labels.chooseValidTime);
       return;
     }
@@ -118,12 +119,10 @@ export function JournalForm({
       id,
       type: key,
       typeVersion: type.version,
-      observedAt:
-        original && when === initial.at
-          ? original.observedAt
-          : at.toISOString(),
+      observedAt: when.instant,
       recordedAt,
-      zone: original?.zone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
+      zone:
+        original?.observedAt === when.instant ? original.zone : initial.zone,
       values,
       version: initial.entry?.version,
       photo: key === "meal" ? photo?.pixels : undefined,
@@ -133,7 +132,7 @@ export function JournalForm({
     if (
       isPeriod(key) &&
       typeof values.last_day === "string" &&
-      values.last_day < localDate(new Date(entry.observedAt), entry.zone)
+      values.last_day < localDate(new Date(entry.observedAt), initial.zone)
     ) {
       setError(labels.periodEndBeforeStart);
       return;
@@ -174,15 +173,26 @@ export function JournalForm({
             ))}
           </select>
         </label>
-        <label>
-          {labels.deviceTime}
-          <input
-            required
-            type="datetime-local"
-            value={when}
-            onChange={(e) => setWhen(e.target.value)}
-          />
-        </label>
+        <MomentField
+          label={labels.eventTime}
+          zone={initial.zone}
+          value={when}
+          onChange={(moment) => {
+            setWhen(moment);
+            if (error === labels.chooseValidTime) setError("");
+          }}
+        />
+        {original && (
+          <p className="muted">
+            {labels.recordedTime}{" "}
+            <time dateTime={original.recordedAt}>
+              {new Date(original.recordedAt).toLocaleString("nl-NL", {
+                timeZone: initial.zone,
+                timeZoneName: "shortOffset",
+              })}
+            </time>
+          </p>
+        )}
         {type && (
           <InputFields type={type} values={values} fieldValue={fieldValue} />
         )}
@@ -301,9 +311,6 @@ export function JournalForm({
       </form>
     </Modal>
   );
-}
-export function formTime(date = new Date()) {
-  return localDate(date) + "T" + time(date.toISOString());
 }
 export function EntryList({
   entries,

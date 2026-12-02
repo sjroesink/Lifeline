@@ -25,7 +25,13 @@ import {
   summary,
   time,
 } from "./data";
-import { Edit, EntryList, JournalForm, Modal, formTime } from "./JournalForm";
+import { Edit, EntryList, JournalForm, Modal } from "./JournalForm";
+import {
+  deviceZone,
+  editableZone,
+  momentAt,
+  momentFromWall,
+} from "./EntryMoment";
 import { Manage } from "./Manage";
 import { Insights } from "./Insights";
 import { Series } from "./Series";
@@ -241,7 +247,11 @@ function App() {
     if (
       type.fields.some((f) => f.required && fav.values[f.key] === undefined)
     ) {
-      setEditing({ type: type.key, values: { ...fav.values }, at: formTime() });
+      setEditing({
+        type: type.key,
+        values: { ...fav.values },
+        ...currentMoment(),
+      });
       return;
     }
     quickBusy.current = true;
@@ -250,7 +260,7 @@ function App() {
       id: crypto.randomUUID(),
       recordedAt: now.toISOString(),
       observedAt: now.toISOString(),
-      zone,
+      zone: deviceZone(),
       type: fav.type,
       typeVersion: type.version,
       values: repeatValues(fav.type, fav.values),
@@ -265,7 +275,8 @@ function App() {
           type: type.key,
           values: entry.values,
           unsaved: entry,
-          at: formTime(now),
+          zone: entry.zone,
+          moment: momentAt(entry.observedAt, entry.zone),
           saveError: e.message,
         });
       } else setMessage((e as Error).message);
@@ -279,10 +290,12 @@ function App() {
       setQueueOpen(true);
       return;
     }
+    const editZone = editableZone(e.zone);
     setEditing({
       type: e.type,
       values: { ...e.values },
-      at: formTime(new Date(e.observedAt)),
+      zone: editZone,
+      moment: momentAt(e.observedAt, editZone),
       entry: e,
       queueRevision: waiting?.revision ?? 1,
     });
@@ -313,12 +326,23 @@ function App() {
     ).values(),
   ].sort((a, b) => b.observedAt.localeCompare(a.observedAt));
   const waiting = new Set(outbox.map((x) => x.entry.id));
+  function currentMoment(clockZone = deviceZone()) {
+    return {
+      zone: clockZone,
+      moment: momentAt(new Date().toISOString(), clockZone),
+    };
+  }
   function newEntry() {
-    const now = formTime();
+    const clock = currentMoment(page === "timeline" ? zone : deviceZone());
+    if (page === "timeline" && clock.moment.wall.slice(0, 10) !== day)
+      clock.moment = momentFromWall(
+        day + clock.moment.wall.slice(10),
+        clock.zone,
+      );
     setEditing({
       type: "note",
       values: {},
-      at: (page === "timeline" ? day : now.slice(0, 10)) + now.slice(10),
+      ...clock,
     });
   }
   const list = (
@@ -332,7 +356,7 @@ function App() {
         setEditing({
           type: e.type,
           values: repeatValues(e.type, e.values),
-          at: formTime(),
+          ...currentMoment(),
         })
       }
     />
@@ -627,7 +651,8 @@ function App() {
                   setEditing({
                     type: "complete",
                     values: { day },
-                    at: day + "T23:59",
+                    zone,
+                    moment: momentFromWall(day + "T23:59", zone),
                   })
                 }
               >
@@ -639,6 +664,7 @@ function App() {
         {page === "today" && (
           <AssistantInput
             types={types}
+            zone={zone}
             onComplete={() => {
               setMessage(labels.confirmedEntriesSaved);
               void load();

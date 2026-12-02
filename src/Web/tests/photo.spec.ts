@@ -3,7 +3,11 @@ import { readFile } from "node:fs/promises";
 import { test, expect } from "@playwright/test";
 import labels from "../src/locales/nl.json" with { type: "json" };
 
-test.use({ serviceWorkers: "block", actionTimeout: 8000 });
+test.use({
+  serviceWorkers: "block",
+  actionTimeout: 8000,
+  timezoneId: "America/Los_Angeles",
+});
 
 test("the owner reviews photo pixels and edits a meal before committing it", async ({
   page,
@@ -167,6 +171,10 @@ test("the owner reviews photo pixels and edits a meal before committing it", asy
   expect(added[0].values.name).toBe("Reviewed photo meal");
   expect(added[0].inputMethod).toBe("photo-ai-confirmed");
   expect(added[0].hasPhoto).toBe(true);
+  expect(added[0].zone).toBe("Europe/Amsterdam");
+  expect(Date.parse(added[0].observedAt)).toBe(
+    Date.parse(startDay + "T10:15:00Z"),
+  );
   const attachment = await page.request.get(
     "/api/v1/entries/" + added[0].id + "/photo",
   );
