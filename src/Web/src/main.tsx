@@ -1,0 +1,696 @@
+import labels from "./locales/nl.json";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { createRoot } from "react-dom/client";
+import "@fontsource-variable/dm-sans/wght.css";
+import "@fontsource/instrument-serif/latin-400.css";
+import {
+  Day,
+  Entry,
+  EntryType,
+  Favorite,
+  Waiting,
+  RequestError,
+  api,
+  dayShift,
+  duration,
+  flush,
+  initialFavorites,
+  localDate,
+  pending,
+  put,
+  revisePending,
+  summary,
+  time,
+} from "./data";
+import { Edit, EntryList, JournalForm, Modal, formTime } from "./JournalForm";
+import { Manage } from "./Manage";
+import { Insights } from "./Insights";
+import { Series } from "./Series";
+import { AssistantInput } from "./AssistantInput";
+import "./style.css";
+
+type Page = "today" | "timeline" | "insights" | "settings";
+const nav: Page[] = ["today", "timeline", "insights", "settings"];
+function saved<T>(key: string, fallback: T): T {
+  try {
+    return (
+      JSON.parse(localStorage.getItem("daglicht." + key) ?? "null") ?? fallback
+    );
+  } catch {
+    return fallback;
+  }
+}
+function remember(key: string, value: unknown) {
+  localStorage.setItem("daglicht." + key, JSON.stringify(value));
+}
+function Brand() {
+  return (
+    <div className="brand">
+      <i aria-hidden="true">◒</i> {labels.brand}
+    </div>
+  );
+}
+function App() {
+  const [auth, setAuth] = useState<"wait" | "login" | "owner">("wait"),
+    [page, setPage] = useState<Page>("today"),
+    [zone, setZone] = useState(saved("zone", "Europe/Amsterdam"));
+  const [day, setDay] = useState(localDate(new Date(), zone)),
+    [data, setData] = useState<Day | null>(null),
+    [entries, setEntries] = useState<Entry[]>([]),
+    [types, setTypes] = useState<EntryType[]>(saved("types", []));
+  const [outbox, setOutbox] = useState<Waiting[]>([]),
+    [favorites, setFavorites] = useState<Favorite[]>(
+      saved("favorites", initialFavorites),
+    ),
+    [editing, setEditing] = useState<Edit | null>(null),
+    [night, setNight] = useState(false);
+  const [message, setMessage] = useState(""),
+    [sourceError, setSourceError] = useState(""),
+    [online, setOnline] = useState(navigator.onLine),
+    [password, setPassword] = useState(""),
+    [busy, setBusy] = useState(false);
+  const [last, setLast] = useState<Entry | null>(null),
+    [queueOpen, setQueueOpen] = useState(false);
+  const counter = useRef(0),
+    quickBusy = useRef(false);
+  const refreshTypes = useCallback(async () => {
+    const t = await api<EntryType[]>("/entry-types");
+    setTypes(t);
+    remember("types", t);
+  }, []);
+  const load = useCallback(async () => {
+    const request = ++counter.current;
+    setOutbox(await pending());
+    if (!navigator.onLine) return;
+    try {
+      await flush();
+      const [d, j] = await Promise.all([
+        api<Day>("/days/" + day),
+        api<Entry[]>("/entries?day=" + day),
+      ]);
+      if (request === counter.current) {
+        setData(d);
+        setEntries(j);
+        setSourceError("");
+        setOnline(true);
+      }
+    } catch (e) {
+      if (request === counter.current) {
+        if (e instanceof RequestError && e.status === 401)
+          setSourceError(labels.loginToSync);
+        else
+          setSourceError(
+            e instanceof RequestError ? e.message : labels.serverUnreachable,
+          );
+      }
+    } finally {
+      if (request === counter.current) setOutbox(await pending());
+    }
+  }, [day]);
+  useEffect(() => {
+    api<{ zone: string }>("/session")
+      .then((s) => {
+        setZone(s.zone);
+        remember("zone", s.zone);
+        setAuth("owner");
+      })
+      .catch((e) => {
+        setAuth(
+          !(e instanceof RequestError) && saved("trusted", false)
+            ? "owner"
+            : "login",
+        );
+      });
+  }, []);
+  useEffect(() => {
+    if (auth !== "owner") return;
+    if (navigator.onLine) refreshTypes().catch((e) => setMessage(e.message));
+    function updated() {
+      setOnline(navigator.onLine);
+      load().catch((e) => setMessage(e.message));
+    }
+    updated();
+    window.addEventListener("online", updated);
+    window.addEventListener("offline", updated);
+    window.addEventListener("focus", updated);
+    const id = window.setInterval(updated, 45000);
+    return () => {
+      counter.current++;
+      window.removeEventListener("online", updated);
+      window.removeEventListener("offline", updated);
+      window.removeEventListener("focus", updated);
+      clearInterval(id);
+    };
+  }, [auth, load, refreshTypes]);
+  function pickDay(d: string) {
+    if (!d) return;
+    setDay(d);
+    setData(null);
+    setEntries([]);
+  }
+  async function save(entry: Entry) {
+    if (entry.version) {
+      await api("/entries/" + entry.id, "PATCH", entry, entry.version);
+    } else if (editing?.entry?.id === entry.id) {
+      await revisePending(entry.id, entry);
+    } else {
+      await put({ entry, attempted: false });
+      setLast(entry);
+    }
+    setOutbox(await pending());
+    setMessage(entry.version ? labels.entryUpdated : labels.entrySaved);
+    void load().catch((e) => setMessage(e.message));
+  }
+  async function drop(entry: Entry) {
+    const q = (await pending()).find((x) => x.entry.id === entry.id);
+    if (q) {
+      await revisePending(entry.id, null);
+    } else {
+      const current = (
+        await api<Entry[]>(
+          "/entries?day=" + localDate(new Date(entry.observedAt), zone),
+        )
+      ).find((x) => x.id === entry.id);
+      if (!current) throw new Error(labels.entryMissing);
+      await api(
+        "/entries/" + entry.id,
+        "DELETE",
+        undefined,
+        entry.version ?? 1,
+      );
+    }
+    setLast(null);
+    setMessage(labels.entryDeleted);
+    await load();
+  }
+  async function quick(fav: Favorite) {
+    if (quickBusy.current) return;
+    const type = types.find((t) => t.key === fav.type);
+    if (!type) {
+      setMessage(labels.openOnceOnline);
+      return;
+    }
+    if (
+      type.fields.some((f) => f.required && fav.values[f.key] === undefined)
+    ) {
+      setEditing({ type: type.key, values: { ...fav.values }, at: formTime() });
+      return;
+    }
+    quickBusy.current = true;
+    try {
+      const now = new Date().toISOString();
+      await save({
+        id: crypto.randomUUID(),
+        recordedAt: now,
+        observedAt: now,
+        zone,
+        type: fav.type,
+        typeVersion: type.version,
+        values: { ...fav.values },
+      });
+    } catch (e) {
+      setMessage((e as Error).message);
+    } finally {
+      quickBusy.current = false;
+    }
+  }
+  function openEntry(e: Entry) {
+    const waiting = outbox.find((q) => q.entry.id === e.id);
+    if (waiting?.attempted && !waiting.error) {
+      setQueueOpen(true);
+      return;
+    }
+    setEditing({
+      type: e.type,
+      values: { ...e.values },
+      at: formTime(new Date(e.observedAt)),
+      entry: e,
+    });
+  }
+  async function logout() {
+    if ((await pending()).length) throw new Error(labels.syncBeforeLogout);
+    await api("/logout", "POST");
+    for (const k of ["types", "trusted", "zone", "favorites"])
+      localStorage.removeItem("daglicht." + k);
+    setEntries([]);
+    setData(null);
+    setTypes([]);
+    setFavorites(initialFavorites);
+    setLast(null);
+    setPage("today");
+    setAuth("login");
+    setMessage("");
+  }
+  const shown = [
+    ...new Map(
+      [
+        ...entries,
+        ...outbox
+          .filter((q) => localDate(new Date(q.entry.observedAt), zone) === day)
+          .map((q) => q.entry),
+      ].map((e) => [e.id, e]),
+    ).values(),
+  ].sort((a, b) => b.observedAt.localeCompare(a.observedAt));
+  const waiting = new Set(outbox.map((x) => x.entry.id));
+  function newEntry() {
+    const now = formTime();
+    setEditing({
+      type: "note",
+      values: {},
+      at: (page === "timeline" ? day : now.slice(0, 10)) + now.slice(10),
+    });
+  }
+  const list = (
+    <EntryList
+      entries={shown}
+      types={types}
+      pendingIds={waiting}
+      zone={zone}
+      onOpen={openEntry}
+      onRepeat={(e) =>
+        setEditing({ type: e.type, values: { ...e.values }, at: formTime() })
+      }
+    />
+  );
+  if (auth === "wait")
+    return (
+      <main>
+        <Brand />
+        <p>{labels.openingJournal}</p>
+      </main>
+    );
+  if (auth === "login")
+    return (
+      <main className="login">
+        <div className="login-art" aria-hidden="true">
+          <div className="orb" />
+          <div className="ridge" />
+        </div>
+        <section>
+          <Brand />
+          <h1>{labels.openJournal}</h1>
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setBusy(true);
+              try {
+                await api("/login", "POST", { password });
+                const s = await api<{ zone: string }>("/session");
+                setZone(s.zone);
+                remember("zone", s.zone);
+                remember("trusted", true);
+                setPassword("");
+                setMessage("");
+                setAuth("owner");
+              } catch (err) {
+                setMessage(
+                  err instanceof RequestError && err.status === 401
+                    ? labels.unknownPassword
+                    : (err as Error).message,
+                );
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            <label>
+              {labels.ownerPassword}
+              <input
+                type="password"
+                autoComplete="current-password"
+                required
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+              />
+            </label>
+            <p className="muted">{labels.trustedDeviceHint}</p>
+            <button disabled={busy} className="primary">
+              {labels.signIn}
+            </button>
+          </form>
+          {message && <p role="alert">{message}</p>}
+        </section>
+      </main>
+    );
+  const n = data?.night;
+  return (
+    <div className="app">
+      <aside>
+        <Brand />
+        <nav aria-label={labels.mainNavigation}>
+          {nav.map((p, i) => (
+            <button
+              key={p}
+              aria-current={page === p ? "page" : undefined}
+              onClick={() => {
+                setPage(p);
+                if (p === "today") pickDay(localDate(new Date(), zone));
+              }}
+            >
+              <span aria-hidden="true">{["◉", "≡", "▥", "⚙"][i]}</span>
+              {labels[p]}
+            </button>
+          ))}
+        </nav>
+        <div className="connection">
+          <i className={online ? "dot" : "dot off"} />
+          {online ? labels.onDevice : labels.offline}
+        </div>
+      </aside>
+      <main className="workspace">
+        <header className="mast">
+          <span>{labels.personalJournal}</span>
+          <button className="subtle" onClick={() => setQueueOpen(true)}>
+            {outbox.length
+              ? outbox.length + (" " + labels.deviceCount)
+              : labels.queue}
+          </button>
+        </header>
+        {sourceError && (
+          <div className="notice" role="status">
+            {sourceError}{" "}
+            {sourceError.startsWith(labels.loginPrefix) && (
+              <button onClick={() => setAuth("login")}>{labels.signIn}</button>
+            )}
+          </div>
+        )}
+        {message && (
+          <div role="status" className="notice">
+            {message}{" "}
+            {last && (
+              <button
+                onClick={() => drop(last).catch((e) => setMessage(e.message))}
+              >
+                {labels.undo}
+              </button>
+            )}
+            <button
+              aria-label={labels.dismiss}
+              onClick={() => {
+                setMessage("");
+                setLast(null);
+              }}
+            >
+              ×
+            </button>
+          </div>
+        )}
+        {page === "today" && (
+          <>
+            <header className="page-heading">
+              <div>
+                <p className="dateline">
+                  {new Date(day + "T12:00:00").toLocaleDateString("nl-NL", {
+                    weekday: "long",
+                    day: "numeric",
+                    month: "long",
+                    year: "numeric",
+                  })}
+                </p>
+                <h1>{labels.today}</h1>
+              </div>
+              <button className="primary" onClick={newEntry}>
+                {labels.addEntry}
+              </button>
+            </header>
+            <section className="night">
+              <div className="night-art" aria-hidden="true">
+                <div className="orb" />
+                <div className="ridge" />
+              </div>
+              <div className="night-body">
+                <p className="dateline">{labels.sleepAndRecovery}</p>
+                <h2>{labels.lastNight}</h2>
+                <p>
+                  {n?.startAt && n.endAt
+                    ? time(n.startAt, zone) + " – " + time(n.endAt, zone)
+                    : labels.unknownSleepWindow}
+                </p>
+                <div className="night-stats">
+                  <div>
+                    <small>{labels.sleepDuration}</small>
+                    <strong>{duration(n?.seconds)}</strong>
+                  </div>
+                  <div>
+                    <small>{labels.nightHrv}</small>
+                    <strong>
+                      {n?.hrv ?? "—"} <em>ms</em>
+                    </strong>
+                  </div>
+                  <div>
+                    <small>{labels.restingHeartRate}</small>
+                    <strong>
+                      {n?.restingHeart ?? "—"} <em>bpm</em>
+                    </strong>
+                  </div>
+                </div>
+                <button onClick={() => setNight(true)}>
+                  {labels.viewNight} <span>↗</span>
+                </button>
+              </div>
+            </section>
+            <section>
+              <div className="section-head">
+                <h2>{labels.quickAdd}</h2>
+                <button className="subtle" onClick={newEntry}>
+                  {labels.allTypes}
+                </button>
+              </div>
+              <div className="favorites">
+                {favorites.map((f, i) => (
+                  <button key={i} onClick={() => quick(f)}>
+                    <span className={"glyph g" + (i % 4)} aria-hidden="true">
+                      {(
+                        {
+                          coffee: "☕",
+                          alcohol: "◔",
+                          energy: "ϟ",
+                          headache: "≈",
+                        } as Record<string, string>
+                      )[f.type] ?? "＋"}
+                    </span>
+                    <b>{f.name}</b>
+                    <span className="plus">＋</span>
+                  </button>
+                ))}
+              </div>
+            </section>
+            <section className="panel">
+              <div className="section-head">
+                <h2>{labels.todaysEntries}</h2>
+                <button className="subtle" onClick={() => setPage("timeline")}>
+                  {labels.openTimeline}
+                </button>
+              </div>
+              {list}
+            </section>
+          </>
+        )}
+        {page === "timeline" && (
+          <>
+            <header className="page-heading">
+              <h1>{labels.timeline}</h1>
+              <button className="primary" onClick={newEntry}>
+                {labels.addEntry}
+              </button>
+            </header>
+            <div className="date-nav">
+              <button
+                aria-label={labels.previousDay}
+                onClick={() => pickDay(dayShift(day, -1))}
+              >
+                ←
+              </button>
+              <input
+                aria-label={labels.timelineDate}
+                type="date"
+                value={day}
+                onChange={(e) => pickDay(e.target.value)}
+              />
+              <button
+                aria-label={labels.nextDay}
+                onClick={() => pickDay(dayShift(day, 1))}
+              >
+                →
+              </button>
+            </div>
+            <section className="panel">
+              <div className="section-head">
+                <h2>{labels.nightAndEnvironment}</h2>
+                <button onClick={() => setNight(true)}>{labels.details}</button>
+              </div>
+              <p>
+                {labels.sleepDuration} {duration(n?.seconds)} · HRV{" "}
+                {n?.hrv ?? "—"} ms
+              </p>
+              {data?.environment.map((x) => (
+                <p key={x.id + x.unit}>
+                  {x.label} · {x.mean} {x.unit}
+                </p>
+              ))}
+            </section>
+            <section className="panel">
+              <h2>{labels.entries}</h2>
+              {list}
+              <button
+                onClick={() =>
+                  setEditing({
+                    type: "complete",
+                    values: { day },
+                    at: day + "T23:59",
+                  })
+                }
+              >
+                {labels.drinksComplete}
+              </button>
+            </section>
+          </>
+        )}
+        {page === "today" && (
+          <AssistantInput
+            types={types}
+            onComplete={() => {
+              setMessage(labels.confirmedEntriesSaved);
+              void load();
+            }}
+          />
+        )}
+        {page === "timeline" && <Series day={day} zone={zone} />}
+        {page === "insights" && (
+          <Insights
+            day={day}
+            onDay={(d) => {
+              pickDay(d);
+              setPage("timeline");
+              setNight(true);
+            }}
+          />
+        )}
+        {page === "settings" && (
+          <Manage types={types} refreshTypes={refreshTypes} logout={logout} />
+        )}
+      </main>
+      {editing && (
+        <JournalForm
+          initial={editing}
+          types={types}
+          onClose={() => setEditing(null)}
+          onSave={save}
+          onDelete={drop}
+          onFavorite={(f) => {
+            const next = [...favorites.filter((x) => x.name !== f.name), f];
+            remember("favorites", next);
+            setFavorites(next);
+            setMessage(labels.favoriteSaved);
+          }}
+        />
+      )}
+      {night && (
+        <Modal title={labels.nightDetails} onClose={() => setNight(false)}>
+          <p>
+            {day} · {zone}
+          </p>
+          <div className="stats">
+            <div>
+              <small>{labels.slept}</small>
+              <strong>{duration(n?.seconds)}</strong>
+            </div>
+            <div>
+              <small>{labels.sleepScore}</small>
+              <strong>{n?.score ?? "—"}</strong>
+            </div>
+          </div>
+          <h3>{labels.sleepStages}</h3>
+          {Object.keys(data?.stages ?? {}).length ? (
+            Object.entries(data!.stages).map(([k, v]) => (
+              <p key={k}>
+                {
+                  (
+                    {
+                      deepSleepSeconds: labels.deep,
+                      lightSleepSeconds: labels.light,
+                      remSleepSeconds: labels.rem,
+                      awakeSleepSeconds: labels.awake,
+                    } as Record<string, string>
+                  )[k]
+                }{" "}
+                · {duration(v)}
+              </p>
+            ))
+          ) : (
+            <p>{labels.noSleepStages}</p>
+          )}
+          <h3>{labels.roomSensors}</h3>
+          {data?.environment.length ? (
+            data.environment.map((x) => (
+              <p key={x.id + x.unit}>
+                {x.label} · {x.mean} {x.unit} · {Math.round(x.coverage * 100)}
+                {labels.coveragePercent}
+              </p>
+            ))
+          ) : (
+            <p>{labels.noNightSensors}</p>
+          )}
+          <h3>{labels.beforeBed}</h3>
+          {data?.beforeSleep.length ? (
+            data.beforeSleep.map((e) => (
+              <p key={e.id}>
+                {time(e.observedAt, zone)} · {summary(e)}
+              </p>
+            ))
+          ) : (
+            <p>{labels.noEarlierEntries}</p>
+          )}
+          <h3>{labels.sourceStatus}</h3>
+          <p>
+            {data?.coverage.length
+              ? data.coverage
+                  .map((c) => c.dataset + " (" + c.count + ")")
+                  .join(" · ")
+              : labels.dayNotFetched}
+          </p>
+          <button
+            onClick={() => {
+              setNight(false);
+              setPage("settings");
+            }}
+          >
+            {labels.openSources}
+          </button>
+        </Modal>
+      )}
+      {queueOpen && (
+        <Modal title={labels.onDevice} onClose={() => setQueueOpen(false)}>
+          {outbox.length ? (
+            outbox.map((x) => (
+              <div key={x.entry.id}>
+                <p>
+                  {summary(x.entry)} · {x.error ?? labels.waitingForSync}
+                </p>
+                {(!x.attempted || x.error) && (
+                  <button
+                    onClick={() =>
+                      drop(x.entry).catch((e) => setMessage(e.message))
+                    }
+                  >
+                    {labels.remove}
+                  </button>
+                )}
+              </div>
+            ))
+          ) : (
+            <p>{labels.allProcessed}</p>
+          )}
+          <button onClick={() => load().catch((e) => setMessage(e.message))}>
+            {labels.retrySync}
+          </button>
+        </Modal>
+      )}
+    </div>
+  );
+}
+createRoot(document.getElementById("root")!).render(<App />);
+if ("serviceWorker" in navigator)
+  window.addEventListener("load", () =>
+    navigator.serviceWorker.register("/sw.js").catch(() => {}),
+  );

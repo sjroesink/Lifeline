@@ -1,0 +1,236 @@
+using System.Data;
+using System.IO.Compression;
+using System.Text;
+using System.Text.Json;
+using Dapper;
+using Microsoft.AspNetCore.DataProtection;
+using Npgsql;
+
+namespace Life;
+
+static class PortableArchive
+{
+    // Fixed table and column lists form the versioned exchange format. No archive-supplied SQL.
+    static readonly (string Name, string Columns)[] Tables =
+    [
+        ("entry_types", "key,version,label,fields"),
+        ("sources", "id,kind,label,entity,interval_minutes,start_day,backfill_day"),
+        (
+            "entries",
+            "id,type,type_version,observed_at,recorded_at,ingested_at,zone,values_json,version,original_hash,deleted,input_method"
+        ),
+        ("entry_revisions", "entry_id,version,observed_at,values_json,replaced_at"),
+        ("raw_records", "source_id,dataset,day,hash,received_at,payload"),
+        ("points", "source_id,dataset,day,metric,observed_at,value,state,unit"),
+        ("nights", "source_id,day,start_at,end_at,seconds,score"),
+        ("source_windows", "source_id,dataset,day,received_at,record_count"),
+        ("analysis_experiments", "id,name,baseline_start,change_start,end_day"),
+        ("erased_entries", "id"),
+        ("excluded_days", "source_id,day"),
+    ];
+
+    public static void Map(RouteGroupBuilder api)
+    {
+        api.MapGet("/archive", Export);
+        api.MapPost("/archive/import", Import)
+            .WithMetadata(
+                new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(1024L * 1024 * 1024)
+            );
+    }
+
+    static async Task<IResult> Export(NpgsqlDataSource db, TimeZoneInfo zone, CancellationToken ct)
+    {
+        var file = new FileStream(
+            Path.GetTempFileName(),
+            FileMode.Open,
+            FileAccess.ReadWrite,
+            FileShare.None,
+            65536,
+            FileOptions.DeleteOnClose
+        );
+        try
+        {
+            await using var c = await db.OpenConnectionAsync(ct);
+            await using var tx = await c.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
+            using (var zip = new ZipArchive(file, ZipArchiveMode.Create, true))
+            {
+                await using (var stream = zip.CreateEntry("manifest.json").Open())
+                    await JsonSerializer.SerializeAsync(
+                        stream,
+                        new
+                        {
+                            format = "daglicht-csv-1",
+                            zone = zone.Id,
+                            createdAt = DateTime.UtcNow,
+                            encoding = "UTF-8",
+                            origin = "Garmin, Home Assistant and journal entries",
+                            definitions = "entry_types.csv",
+                            units = "points.unit",
+                        },
+                        cancellationToken: ct
+                    );
+                foreach (var (table, columns) in Tables)
+                {
+                    using var writer = new StreamWriter(
+                        zip.CreateEntry(table + ".csv").Open(),
+                        new UTF8Encoding(false)
+                    );
+                    using var source = await c.BeginTextExportAsync(
+                        $"COPY (SELECT {columns} FROM {table}) TO STDOUT WITH (FORMAT CSV,HEADER true)",
+                        ct
+                    );
+                    await CopyText(source, writer, ct);
+                }
+            }
+            await tx.CommitAsync(ct);
+            file.Position = 0;
+            return Results.File(
+                file,
+                "application/zip",
+                "daglicht-" + DateTime.UtcNow.ToString("yyyy-MM-dd") + ".zip"
+            );
+        }
+        catch
+        {
+            await file.DisposeAsync();
+            throw;
+        }
+    }
+
+    static async Task CopyText(TextReader source, TextWriter target, CancellationToken ct)
+    {
+        var buffer = new char[32768];
+        int count;
+        while ((count = await source.ReadAsync(buffer.AsMemory(), ct)) > 0)
+            await target.WriteAsync(buffer.AsMemory(0, count), ct);
+    }
+
+    static async Task<IResult> Import(
+        HttpRequest request,
+        NpgsqlDataSource db,
+        IConfiguration cfg,
+        CancellationToken ct
+    )
+    {
+        if (request.ContentType != "application/zip")
+            return Results.StatusCode(415);
+        await using var file = new FileStream(
+            Path.GetTempFileName(),
+            FileMode.Open,
+            FileAccess.ReadWrite,
+            FileShare.None,
+            65536,
+            FileOptions.DeleteOnClose
+        );
+        await request.Body.CopyToAsync(file, ct);
+        file.Position = 0;
+        try
+        {
+            using var zip = new ZipArchive(file, ZipArchiveMode.Read, true);
+            if (
+                zip.Entries.Count != Tables.Length + 1
+                || zip.Entries.Sum(e => e.Length) > 1024L * 1024 * 1024
+            )
+                return Results.BadRequest(new { error = "Invalid archive size." });
+            var manifest = zip.GetEntry("manifest.json");
+            if (manifest == null)
+                return Results.BadRequest(new { error = "Missing manifest." });
+            using (var stream = manifest.Open())
+            {
+                using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: ct);
+                if (doc.RootElement.String("format") != "daglicht-csv-1")
+                    return Results.BadRequest(new { error = "Unknown archive format." });
+            }
+            await using var c = await db.OpenConnectionAsync(ct);
+            await using var tx = await c.BeginTransactionAsync(ct);
+            await c.ExecuteAsync(
+                "LOCK TABLE sources,entry_types,entries,analysis_experiments IN ACCESS EXCLUSIVE MODE",
+                transaction: tx
+            );
+            if (
+                await c.ExecuteScalarAsync<bool>(
+                    "SELECT EXISTS(SELECT FROM entries) OR EXISTS(SELECT FROM sources) OR EXISTS(SELECT FROM analysis_experiments) OR EXISTS(SELECT FROM entry_types WHERE NOT (key=ANY(@keys)))",
+                    new { keys = Catalog.Builtins.Select(t => t.Key).ToArray() },
+                    tx
+                )
+            )
+                return Results.Conflict(new { error = "Import requires an empty installation." });
+            foreach (var (table, columns) in Tables)
+            {
+                var entry = zip.GetEntry(table + ".csv");
+                if (entry == null)
+                    return Results.BadRequest(new { error = "Missing file: " + table });
+                await c.ExecuteAsync(
+                    $"CREATE TEMP TABLE stage ON COMMIT DROP AS SELECT {columns} FROM {table} WITH NO DATA",
+                    transaction: tx
+                );
+                using (var reader = new StreamReader(entry.Open(), Encoding.UTF8))
+                {
+                    await using var target = await c.BeginTextImportAsync(
+                        $"COPY stage({columns}) FROM STDIN WITH (FORMAT CSV,HEADER MATCH)",
+                        ct
+                    );
+                    await CopyText(reader, target, ct);
+                }
+                if (table == "points")
+                    await c.ExecuteAsync(
+                        "UPDATE stage SET unit='steps' WHERE dataset='daily-summary' AND metric='totalSteps' AND unit<>'steps'",
+                        transaction: tx
+                    );
+                if (table == "sources")
+                {
+                    await c.ExecuteAsync(
+                        $"""
+                        INSERT INTO sources({columns},base_url,secret,paused) SELECT {columns},
+                        CASE kind WHEN 'ha' THEN @ha WHEN 'weather' THEN 'https://archive-api.open-meteo.com'
+                        WHEN 'air' THEN 'https://air-quality-api.open-meteo.com'
+                        ELSE 'https://personal.connectapi.garmin.com' END,'',true FROM stage
+                        """,
+                        new { ha = cfg["HA_URL"] ?? "" },
+                        tx
+                    );
+                }
+                else if (table == "entry_types")
+                {
+                    await c.ExecuteAsync(
+                        $"INSERT INTO entry_types({columns}) SELECT {columns} FROM stage ON CONFLICT DO NOTHING",
+                        transaction: tx
+                    );
+                }
+                else
+                {
+                    await c.ExecuteAsync(
+                        $"INSERT INTO {table}({columns}) SELECT {columns} FROM stage ON CONFLICT DO NOTHING",
+                        transaction: tx
+                    );
+                }
+                await c.ExecuteAsync("DROP TABLE stage", transaction: tx);
+            }
+            // Existing local deletion markers take precedence over an older imported archive.
+            await c.ExecuteAsync(
+                """
+                DELETE FROM entries e USING erased_entries x WHERE e.id=x.id;
+                DELETE FROM points p USING excluded_days x WHERE p.source_id=x.source_id AND p.day=x.day;
+                DELETE FROM nights n USING excluded_days x WHERE n.source_id=x.source_id AND n.day=x.day;
+                DELETE FROM source_windows w USING excluded_days x WHERE w.source_id=x.source_id AND w.day=x.day;
+                DELETE FROM raw_records r USING excluded_days x WHERE r.source_id=x.source_id AND r.day=x.day;
+                """,
+                transaction: tx
+            );
+            await tx.CommitAsync(ct);
+            return Results.NoContent();
+        }
+        catch (Exception e)
+            when (e
+                    is InvalidDataException
+                        or JsonException
+                        or PostgresException
+                        or OverflowException
+            )
+        {
+            return Results.BadRequest(
+                new { error = "Archive rejected. Check the format and contents." }
+            );
+        }
+    }
+}

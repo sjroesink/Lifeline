@@ -1,0 +1,321 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Dapper;
+using Microsoft.AspNetCore.DataProtection;
+using Npgsql;
+
+namespace Life;
+
+record SourceInput(
+    string Kind,
+    string Label,
+    string Token,
+    string Entity,
+    DateOnly StartDay,
+    int IntervalMinutes
+);
+
+record SourceAction(
+    string Action,
+    DateOnly? Day = null,
+    string? Token = null,
+    string? Entity = null
+);
+
+record DiscoverInput(string Token);
+
+record SourceRow(
+    Guid Id,
+    string Kind,
+    string BaseUrl,
+    string Secret,
+    string Entity,
+    int IntervalMinutes,
+    int Failures
+);
+
+static class Sources
+{
+    internal static string HomeUrl(IConfiguration cfg)
+    {
+        if (
+            !Uri.TryCreate(cfg["HA_URL"], UriKind.Absolute, out var uri)
+            || uri.Scheme is not ("http" or "https")
+            || !string.IsNullOrEmpty(uri.UserInfo)
+        )
+            throw new ArgumentException("Configure HA_URL on the server first.");
+        return uri.AbsoluteUri.TrimEnd('/');
+    }
+
+    static void CheckEntity(string entity)
+    {
+        if (!Regex.IsMatch(entity ?? "", "^[a-z0-9_]+[.][a-z0-9_]+$"))
+            throw new ArgumentException("Select a valid entity.");
+    }
+
+    public static void Map(RouteGroupBuilder api)
+    {
+        api.MapGet("/connections", (NpgsqlDataSource db) =>
+            Database.List(
+                db,
+                """
+                SELECT id,kind,label,entity,paused,interval_minutes AS "intervalMinutes",last_success AS "lastSuccess",
+                  last_error AS "lastError",next_run AS "nextRun",start_day AS "startDay",
+                  (SELECT count(*) FROM sync_jobs j WHERE j.source_id=s.id AND j.due_at<=now()) pending,
+                  (SELECT min(day) FROM source_windows w WHERE w.source_id=s.id AND record_count>0) oldest
+                FROM sources s ORDER BY label
+                """
+            )
+        );
+        api.MapPost(
+            "/connections/discover",
+            async (
+                DiscoverInput input,
+                IConfiguration cfg,
+                IHttpClientFactory clients,
+                CancellationToken ct
+            ) =>
+            {
+                using var req = new HttpRequestMessage(
+                    HttpMethod.Get,
+                    HomeUrl(cfg) + "/api/states"
+                );
+                req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", input.Token);
+                try
+                {
+                    using var response = await clients.CreateClient("sources").SendAsync(req, ct);
+                    if (!response.IsSuccessStatusCode)
+                        return Results.BadRequest(
+                            new { error = "Home Assistant rejected the request." }
+                        );
+                    var items = await response.Content.ReadFromJsonAsync<JsonElement>(ct);
+                    return Results.Ok(
+                        items
+                            .EnumerateArray()
+                            .Select(e => new
+                            {
+                                id = e.GetProperty("entity_id").GetString(),
+                                unit = e.GetProperty("attributes").String("unit_of_measurement"),
+                            })
+                            .ToArray()
+                    );
+                }
+                catch (HttpRequestException)
+                {
+                    return Results.BadRequest(new { error = "Home Assistant is unavailable." });
+                }
+            }
+        );
+        api.MapPost(
+            "/connections",
+            async (
+                SourceInput input,
+                NpgsqlDataSource db,
+                IConfiguration cfg,
+                IDataProtectionProvider keys,
+                TimeZoneInfo zone
+            ) =>
+            {
+                var today = DateOnly.FromDateTime(
+                    TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, zone)
+                );
+                var environment = input.Kind is "weather" or "air";
+                if (
+                    input.Kind is not ("garmin" or "garmin-extra" or "ha" or "weather" or "air")
+                    || (!environment && string.IsNullOrWhiteSpace(input.Token))
+                    || string.IsNullOrWhiteSpace(input.Label)
+                    || input.Label.Length > 100
+                    || input.StartDay.Year < 1990
+                    || input.StartDay > today
+                    || input.IntervalMinutes is < 1 or > 10080
+                )
+                    throw new ArgumentException(
+                        "Check the source, credential, start date and interval."
+                    );
+                var url = input.Kind switch
+                {
+                    "ha" => HomeUrl(cfg),
+                    "weather" => "https://archive-api.open-meteo.com",
+                    "air" => "https://air-quality-api.open-meteo.com",
+                    _ => "https://personal.connectapi.garmin.com",
+                };
+                if (input.Kind == "ha")
+                    CheckEntity(input.Entity);
+                if (input.Kind == "garmin-extra" && !GarminExtra.Datasets.Contains(input.Entity))
+                    throw new ArgumentException("Select a Garmin dataset.");
+                var id = Guid.NewGuid();
+                var secret = environment
+                    ? ""
+                    : keys.CreateProtector("source-credentials").Protect(input.Token.Trim());
+                await using var c = await db.OpenConnectionAsync();
+                await using var tx = await c.BeginTransactionAsync();
+                var ok = await c.ExecuteAsync(
+                    """
+                    INSERT INTO sources(id,kind,label,base_url,secret,entity,interval_minutes,start_day,backfill_day)
+                    VALUES(@id,@kind,@label,@url,@secret,@entity,@intervalMinutes,@startDay,@startDay) ON CONFLICT DO NOTHING
+                    """,
+                    new
+                    {
+                        id,
+                        input.Kind,
+                        input.Label,
+                        url,
+                        secret,
+                        entity = environment
+                            ? Weather.Location(input.Entity ?? "")
+                            : input.Entity ?? "",
+                        input.IntervalMinutes,
+                        input.StartDay,
+                    },
+                    tx
+                );
+                if (ok == 0)
+                    return Results.Conflict(new { error = "A Garmin connection already exists." });
+                await c.ExecuteAsync(
+                    """
+                    INSERT INTO sync_jobs(source_id,day)
+                    SELECT @id,CAST(@today AS date)-n FROM generate_series(0,CAST(@today AS date)-CAST(@startDay AS date)) n
+                    """,
+                    new
+                    {
+                        id,
+                        today,
+                        input.StartDay,
+                    },
+                    tx
+                );
+                await tx.CommitAsync();
+                return Results.Ok(new { id });
+            }
+        );
+        api.MapPost(
+            "/connections/{id:guid}/sync",
+            async (
+                Guid id,
+                SourceAction input,
+                NpgsqlDataSource db,
+                IDataProtectionProvider keys,
+                TimeZoneInfo zone
+            ) =>
+            {
+                await using var c = await db.OpenConnectionAsync();
+                await using var tx = await c.BeginTransactionAsync();
+                var kind = await c.QuerySingleOrDefaultAsync<string>(
+                    "SELECT kind FROM sources WHERE id=@id FOR UPDATE",
+                    new { id },
+                    tx
+                );
+                if (kind == null)
+                    return Results.NotFound();
+                switch (input.Action)
+                {
+                    case "pause":
+                        await c.ExecuteAsync(
+                            "UPDATE sources SET paused=true WHERE id=@id",
+                            new { id },
+                            tx
+                        );
+                        break;
+                    case "rotate":
+                        if (string.IsNullOrWhiteSpace(input.Token))
+                            throw new ArgumentException("Enter the new credential.");
+                        var secret = keys.CreateProtector("source-credentials")
+                            .Protect(input.Token.Trim());
+                        await c.ExecuteAsync(
+                            "UPDATE sources SET secret=@secret,paused=false,failures=0,last_error=NULL,next_run=now() WHERE id=@id",
+                            new { id, secret },
+                            tx
+                        );
+                        break;
+                    case "rename":
+                        if (kind != "ha")
+                            throw new ArgumentException(
+                                "This action requires a Home Assistant entity."
+                            );
+                        CheckEntity(input.Entity!);
+                        await c.ExecuteAsync(
+                            "UPDATE sources SET entity=@entity WHERE id=@id",
+                            new { id, input.Entity },
+                            tx
+                        );
+                        break;
+                    case "sync":
+                        var today = DateOnly.FromDateTime(
+                            TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, zone)
+                        );
+                        var day = input.Day ?? today;
+                        if (day.Year < 1990 || day > today)
+                            throw new ArgumentException("Invalid sync date.");
+                        if (
+                            await c.ExecuteScalarAsync<bool>(
+                                "SELECT EXISTS(SELECT FROM excluded_days WHERE source_id=@id AND day=@day)",
+                                new { id, day },
+                                tx
+                            )
+                        )
+                            return Results.Conflict(
+                                new
+                                {
+                                    error = "This period was erased and excluded from future imports.",
+                                }
+                            );
+                        await c.ExecuteAsync(
+                            "INSERT INTO sync_jobs(source_id,day,due_at) VALUES (@id,@day,now()) ON CONFLICT(source_id,day) DO UPDATE SET due_at=now()",
+                            new { id, day },
+                            tx
+                        );
+                        goto case "resume";
+                    case "resume":
+                        await c.ExecuteAsync(
+                            "UPDATE sources SET paused=false,next_run=now(),failures=0 WHERE id=@id",
+                            new { id },
+                            tx
+                        );
+                        break;
+                    default:
+                        throw new ArgumentException("Unknown action.");
+                }
+                await tx.CommitAsync();
+                return Results.Accepted();
+            }
+        );
+        api.MapGet("/connections/{id:guid}/coverage", (Guid id, NpgsqlDataSource db) =>
+            Database.List(
+                db,
+                "SELECT dataset,day,record_count AS count,received_at FROM source_windows WHERE source_id=@id ORDER BY day DESC,dataset LIMIT 120",
+                new { id }
+            )
+        );
+    }
+}
+
+static class SourceJson
+{
+    internal static JsonElement Child(this JsonElement e, string key) =>
+        e.ValueKind == JsonValueKind.Object && e.TryGetProperty(key, out var v) ? v : default;
+
+    internal static string? String(this JsonElement e, string key) =>
+        e.Child(key).ValueKind == JsonValueKind.String ? e.Child(key).GetString() : null;
+
+    internal static double? Number(this JsonElement e, string key) =>
+        e.Child(key) is { ValueKind: JsonValueKind.Number } v && v.TryGetDouble(out var n)
+            ? n
+            : null;
+
+    internal static DateTime? Instant(this JsonElement e, string key)
+    {
+        var v = e.Child(key);
+        if (v.ValueKind == JsonValueKind.Number && v.TryGetInt64(out var ms))
+            return DateTimeOffset.FromUnixTimeMilliseconds(ms).UtcDateTime;
+        return DateTimeOffset.TryParse(
+            e.String(key),
+            System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.AssumeUniversal,
+            out var stamp
+        )
+            ? stamp.UtcDateTime
+            : null;
+    }
+}

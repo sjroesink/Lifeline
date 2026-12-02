@@ -1,0 +1,238 @@
+import labels from "./locales/nl.json";
+import { useState } from "react";
+import { api, localDate } from "./data";
+const reports: Record<string, string> = {
+  list_metrics: labels.metricCatalog,
+  get_series: labels.singleDayPoints,
+  search_events: labels.dailyJournal,
+  compare_periods: labels.caffeineAndSleep,
+  compute_correlation: labels.laggedCorrelation,
+  detect_anomalies: labels.personalBaseline,
+  analyze_experiment: labels.experimentResults,
+  summarize_period: labels.dailyRecovery,
+};
+export function ReportShare() {
+  const [kind, setKind] = useState("compare_periods"),
+    [day, setDay] = useState(localDate()),
+    [days, setDays] = useState(30),
+    [x, setX] = useState("sleep"),
+    [y, setY] = useState("hrv"),
+    [lag, setLag] = useState(0);
+  const [series, setSeries] = useState<
+      { source: string; label: string; metric: string; unit: string }[]
+    >([]),
+    [index, setIndex] = useState(0);
+  const [result, setResult] = useState<unknown>(null),
+    [grant, setGrant] = useState(""),
+    [error, setError] = useState("");
+  const reset = () => {
+    setResult(null);
+    setGrant("");
+    setError("");
+  };
+  async function preview() {
+    try {
+      setError("");
+      const selected = series[index];
+      const query: Record<string, string> = {
+        list_metrics: "/metrics",
+        get_series: selected
+          ? "/series/" +
+            selected.source +
+            "/points?day=" +
+            day +
+            "&metric=" +
+            encodeURIComponent(selected.metric)
+          : "",
+        search_events: "/entries?day=" + day,
+        compare_periods: "/analyses/compare?end=" + day + "&days=" + days,
+        compute_correlation:
+          "/analyses/correlation?end=" +
+          day +
+          "&days=" +
+          days +
+          "&x=" +
+          x +
+          "&y=" +
+          y +
+          "&lag=" +
+          lag,
+        detect_anomalies: "/analyses/baseline?day=" + day + "&metric=" + x,
+        analyze_experiment: "/experiments",
+        summarize_period: "/trends?end=" + day + "&days=" + days,
+      };
+      if (!query[kind]) throw new Error(labels.selectAvailableSeries);
+      const data = await api(query[kind]);
+      setResult({ tool: kind, selection: query[kind], result: data });
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+  const metric = (v: string, set: (v: string) => void) => (
+    <select
+      value={v}
+      onChange={(e) => {
+        reset();
+        set(e.target.value);
+      }}
+    >
+      {Object.entries({
+        sleep: labels.sleepDuration,
+        hrv: labels.nightHrv,
+        rest: labels.restingHeartRate,
+        score: labels.sleepScore,
+      }).map(([v, n]) => (
+        <option key={v} value={v}>
+          {n}
+        </option>
+      ))}
+    </select>
+  );
+  return (
+    <section className="panel">
+      <h2>{labels.shareAnalysis}</h2>
+      <details>
+        <summary>{labels.selectReport}</summary>
+        <label>
+          {labels.analysis}
+          <select
+            value={kind}
+            onChange={async (e) => {
+              reset();
+              setKind(e.target.value);
+              if (e.target.value === "get_series")
+                try {
+                  setSeries(await api("/metrics"));
+                } catch (err) {
+                  setError((err as Error).message);
+                }
+            }}
+          >
+            {Object.entries(reports).map(([k, v]) => (
+              <option value={k} key={k}>
+                {v}
+              </option>
+            ))}
+          </select>
+        </label>
+        <div className="pair">
+          <label>
+            {labels.date}
+            <input
+              type="date"
+              value={day}
+              onChange={(e) => {
+                reset();
+                setDay(e.target.value);
+              }}
+            />
+          </label>
+          <label>
+            {labels.period}
+            <select
+              value={days}
+              onChange={(e) => {
+                reset();
+                setDays(+e.target.value);
+              }}
+            >
+              <option value="7">{labels.sevenDays}</option>
+              <option value="30">{labels.thirtyDays}</option>
+              <option value="365">{labels.yearDays}</option>
+            </select>
+          </label>
+        </div>
+        {kind === "get_series" && (
+          <label>
+            {labels.series}
+            <select
+              value={index}
+              onChange={(e) => {
+                reset();
+                setIndex(+e.target.value);
+              }}
+            >
+              {series.map((s, i) => (
+                <option key={i} value={i}>
+                  {s.label} · {s.metric} {s.unit}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {["detect_anomalies", "compute_correlation"].includes(kind) && (
+          <label>
+            {labels.metric}
+            {metric(x, setX)}
+          </label>
+        )}
+        {kind === "compute_correlation" && (
+          <>
+            <label>
+              {labels.nextMetric}
+              {metric(y, setY)}
+            </label>
+            <label>
+              {labels.lagDays}
+              <input
+                type="number"
+                min="0"
+                max="7"
+                value={lag}
+                onChange={(e) => {
+                  reset();
+                  setLag(+e.target.value);
+                }}
+              />
+            </label>
+          </>
+        )}
+        <button onClick={preview}>{labels.calculatePreview}</button>
+        {result != null && (
+          <>
+            <pre>{JSON.stringify(result, null, 2)}</pre>
+            <button
+              disabled={!!grant}
+              onClick={async () => {
+                try {
+                  setGrant(
+                    (
+                      await api<{ grant: string }>("/shares", "POST", {
+                        tool: kind,
+                        result,
+                      })
+                    ).grant,
+                  );
+                } catch (e) {
+                  setError((e as Error).message);
+                }
+              }}
+            >
+              {labels.grantOnce}
+            </button>
+          </>
+        )}
+        {grant && (
+          <label>
+            {labels.mcpCode}
+            <input readOnly value={grant} onFocus={(e) => e.target.select()} />
+          </label>
+        )}
+        <button
+          onClick={async () => {
+            try {
+              await api("/shares/revoke", "POST");
+              reset();
+              setError(labels.grantsRevoked);
+            } catch (e) {
+              setError((e as Error).message);
+            }
+          }}
+        >
+          {labels.revokeAll}
+        </button>
+        {error && <p role="status">{error}</p>}
+      </details>
+    </section>
+  );
+}

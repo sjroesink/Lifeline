@@ -1,0 +1,479 @@
+using System.Diagnostics;
+using System.Net;
+using System.Net.Http.Json;
+using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using Dapper;
+using Life;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Npgsql;
+
+var adminConnection = Environment.GetEnvironmentVariable("LIFE_TEST_DB")
+    ?? throw new Exception(
+        "Set LIFE_TEST_DB to a PostgreSQL test server with CREATEDB permission."
+    );
+var name = "life_test_" + Guid.NewGuid().ToString("N");
+await using var admin = new NpgsqlConnection(adminConnection);
+await admin.OpenAsync();
+await admin.ExecuteAsync("CREATE DATABASE " + name);
+var connection = new NpgsqlConnectionStringBuilder(adminConnection)
+{
+    Database = name,
+}.ConnectionString;
+var keyPath = Directory.CreateTempSubdirectory("life-check-");
+try
+{
+    await using var db = NpgsqlDataSource.Create(connection);
+    await Database.Initialize(db);
+    await using var sql = await db.OpenConnectionAsync();
+    var zone = TimeZoneInfo.FindSystemTimeZoneById("Europe/Amsterdam");
+    Check(
+        (
+            Database.Midnight(new(2026, 3, 30), zone) - Database.Midnight(new(2026, 3, 29), zone)
+        ).TotalHours == 23,
+        "23-hour local day at the spring transition"
+    );
+    Check(
+        (
+            Database.Midnight(new(2026, 10, 26), zone) - Database.Midnight(new(2026, 10, 25), zone)
+        ).TotalHours == 25,
+        "25-hour local day at the autumn transition"
+    );
+    var keys = DataProtectionProvider.Create(keyPath, o => o.SetApplicationName("Life"));
+    var secret = keys.CreateProtector("source-credentials").Protect("synthetic-fixture");
+    var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, zone));
+    var ha = Guid.NewGuid();
+    var garmin = Guid.NewGuid();
+    foreach (var (id, kind) in new[] { (ha, "ha"), (garmin, "garmin") })
+        await sql.ExecuteAsync(
+            """
+            INSERT INTO sources(id,kind,label,base_url,secret,entity,interval_minutes,start_day,backfill_day)
+            VALUES(@id,@kind,@kind,'http://fixture.invalid',@secret,'sensor.room',10,@today,@today)
+            """,
+            new
+            {
+                id,
+                kind,
+                secret,
+                today,
+            }
+        );
+    var fixture = new Fixture(today, zone);
+    var reader = new SourceReader(fixture, keys, zone);
+    var worker = new SyncWorker(db, reader, zone, NullLogger<SyncWorker>.Instance);
+    Check(
+        await worker.RunOne(default) && await worker.RunOne(default),
+        "both sources synchronized"
+    );
+    Check(
+        await sql.ExecuteScalarAsync<int>("SELECT count(*) FROM source_windows") == 4,
+        "four dataset windows recorded"
+    );
+    Check(
+        await sql.ExecuteScalarAsync<int>("SELECT count(*) FROM nights WHERE seconds=25200") == 1,
+        "Garmin sleep parsed"
+    );
+    Check(
+        await sql.ExecuteScalarAsync<int>(
+            "SELECT count(*) FROM points WHERE metric='hrv.night' AND value=46"
+        ) == 1,
+        "HRV parsed"
+    );
+    Check(
+        !await sql.ExecuteScalarAsync<bool>(
+            "SELECT EXISTS(SELECT FROM raw_records WHERE payload::text LIKE '%housemate%')"
+        ),
+        "Home Assistant selection precedes raw storage"
+    );
+    var pointCount = await sql.ExecuteScalarAsync<int>("SELECT count(*) FROM points");
+    await sql.ExecuteAsync("UPDATE sync_jobs SET due_at=now()");
+    await Task.WhenAll(worker.RunOne(default), worker.RunOne(default));
+    Check(
+        await sql.ExecuteScalarAsync<int>("SELECT count(*) FROM points") == pointCount,
+        "concurrent replay is idempotent"
+    );
+    fixture.Reject = true;
+    await sql.ExecuteAsync("UPDATE sync_jobs SET due_at=now() WHERE source_id=@ha", new { ha });
+    await worker.RunOne(default);
+    Check(
+        await sql.ExecuteScalarAsync<bool>("SELECT paused FROM sources WHERE id=@ha", new { ha }),
+        "unauthorized response pauses the connection"
+    );
+    await sql.ExecuteAsync("UPDATE sources SET paused=true");
+    var port = FreePort();
+    var password = Convert.ToHexString(RandomNumberGenerator.GetBytes(18));
+    var start = new ProcessStartInfo("dotnet")
+    {
+        UseShellExecute = false,
+        CreateNoWindow = true,
+        RedirectStandardOutput = true,
+        RedirectStandardError = true,
+    };
+    start.ArgumentList.Add(typeof(Catalog).Assembly.Location);
+    start.Environment["ConnectionStrings__Database"] = connection;
+    start.Environment["ASPNETCORE_URLS"] = "http://127.0.0.1:" + port;
+    start.Environment["OWNER_PASSWORD"] = password;
+    start.Environment["LOCAL_HTTP"] = "true";
+    start.Environment["KEY_DIRECTORY"] = keyPath.FullName;
+    using var process = Process.Start(start)!;
+    var childErrors = new StringBuilder();
+    process.OutputDataReceived += (_, _) => { };
+    process.ErrorDataReceived += (_, e) => childErrors.AppendLine(e.Data);
+    process.BeginOutputReadLine();
+    process.BeginErrorReadLine();
+    try
+    {
+        using var http = new HttpClient
+        {
+            BaseAddress = new Uri("http://127.0.0.1:" + port + "/api/v1/"),
+            Timeout = TimeSpan.FromSeconds(10),
+        };
+        for (int i = 0; ; i++)
+        {
+            if (process.HasExited)
+                throw new Exception("Test host stopped during startup: " + childErrors);
+            try
+            {
+                (await http.GetAsync("/health/ready")).EnsureSuccessStatusCode();
+                break;
+            }
+            catch (HttpRequestException) when (i < 15)
+            {
+                await Task.Delay(100);
+            }
+        }
+        Check(
+            (await http.GetAsync("entries?day=" + today.ToString("yyyy-MM-dd"))).StatusCode
+                == HttpStatusCode.Unauthorized,
+            "private API requires authentication"
+        );
+        Check(
+            (await http.PostAsJsonAsync("login", new { password })).StatusCode
+                == HttpStatusCode.Forbidden,
+            "CSRF protection"
+        );
+        http.DefaultRequestHeaders.Add("X-Life-Request", "1");
+        (await http.PostAsJsonAsync("login", new { password })).EnsureSuccessStatusCode();
+        var id = Guid.NewGuid();
+        var entry = new
+        {
+            id,
+            type = "coffee",
+            typeVersion = 1,
+            observedAt = "2026-03-28T15:00:00Z",
+            recordedAt = "2026-03-28T16:00:00Z",
+            zone = zone.Id,
+            values = new { cups = 1, kind = JournalLabels.Get("Caffeinated") },
+        };
+        var results = await Task.WhenAll(
+            http.PostAsJsonAsync("entries", entry),
+            http.PostAsJsonAsync("entries", entry)
+        );
+        Check(results.All(r => r.IsSuccessStatusCode), "duplicate offline request accepted");
+        Check(
+            await sql.ExecuteScalarAsync<int>(
+                "SELECT count(*) FROM entries WHERE id=@id",
+                new { id }
+            ) == 1,
+            "exactly one entry created"
+        );
+        var revised = entry with { observedAt = "2026-03-28T12:45:00Z" };
+        Check(
+            (await http.PostAsJsonAsync("entries", revised)).StatusCode == HttpStatusCode.Conflict,
+            "conflicting replay rejected"
+        );
+        var invalid = entry with
+        {
+            id = Guid.NewGuid(),
+            values = new { cups = -1, kind = JournalLabels.Get("Caffeinated") },
+        };
+        Check(
+            (await http.PostAsJsonAsync("entries", invalid)).StatusCode
+                == HttpStatusCode.BadRequest,
+            "numeric field limits enforced"
+        );
+        var good = entry with { id = Guid.NewGuid() };
+        var failedBatch = await http.PostAsJsonAsync("ai/drafts/confirm", new[] { good, invalid });
+        Check(
+            failedBatch.StatusCode == HttpStatusCode.BadRequest
+                && await sql.ExecuteScalarAsync<int>(
+                    "SELECT count(*) FROM entries WHERE id=@id",
+                    new { good.id }
+                ) == 0,
+            "invalid AI draft rolls back the full confirmation"
+        );
+        (await http.PostAsJsonAsync("ai/drafts/confirm", new[] { good })).EnsureSuccessStatusCode();
+        (await http.PostAsJsonAsync("ai/drafts/confirm", new[] { good })).EnsureSuccessStatusCode();
+        Check(
+            await sql.ExecuteScalarAsync<string>(
+                "SELECT input_method FROM entries WHERE id=@id",
+                new { good.id }
+            ) == "ai-confirmed",
+            "confirmed AI input retains its provenance"
+        );
+        await sql.ExecuteAsync("DELETE FROM entries WHERE id=@id", new { good.id });
+        var issued = await http.PostAsJsonAsync(
+            "shares",
+            new { tool = "list_metrics", result = new { selected = "synthetic" } }
+        );
+        var grant = (await issued.Content.ReadFromJsonAsync<JsonElement>())
+            .GetProperty("grant")
+            .GetString();
+        Check(
+            (
+                await http.PostAsJsonAsync("shares/redeem", new { tool = "search_events", grant })
+            ).StatusCode == HttpStatusCode.NotFound,
+            "grant scoped to a single tool"
+        );
+        Check(
+            (
+                await http.PostAsJsonAsync("shares/redeem", new { tool = "list_metrics", grant })
+            ).IsSuccessStatusCode
+                && (
+                    await http.PostAsJsonAsync(
+                        "shares/redeem",
+                        new { tool = "list_metrics", grant }
+                    )
+                ).StatusCode == HttpStatusCode.NotFound,
+            "grant can only be used once"
+        );
+        Check(
+            Statistics.Spearman([(1, 4), (2, 3), (2, 3), (3, 1)]) == -1
+                && Statistics.Spearman([(1, 1), (1, 2)]) == null,
+            "rank correlation handles ties"
+        );
+        var weight = GarminExtra.Parse(
+            "weight",
+            JsonSerializer.SerializeToElement(
+                new[] { new { weight = 72.6, timestampGMT = 1714410000000L } }
+            ),
+            DateTime.UtcNow
+        );
+        Check(
+            weight.Points.Single().Value == 72.6 && weight.Points.Single().Unit == "kg",
+            "official weight unit"
+        );
+        await sql.ExecuteAsync(
+            """
+            INSERT INTO nights VALUES(@garmin,'2026-03-29','2026-03-28T22:00Z','2026-03-29T05:30Z',22800,81)
+            """,
+            new { garmin }
+        );
+        var day = await http.GetFromJsonAsync<JsonElement>("days/2026-03-29");
+        Check(
+            day.GetProperty("night").GetProperty("exposure").GetString() == "late",
+            "late coffee linked to the following night"
+        );
+        await sql.ExecuteAsync(
+            """
+            INSERT INTO source_windows(source_id,dataset,day,record_count) VALUES(@ha,'history','2026-03-29',3);
+            INSERT INTO points VALUES
+            (@ha,'history','2026-03-29','environment','2026-03-29T00:00Z',18,'18','°C'),
+            (@ha,'history','2026-03-29','environment','2026-03-29T01:00Z',null,'unavailable','°C'),
+            (@ha,'history','2026-03-29','environment','2026-03-29T03:00Z',20,'20','°C')
+            """,
+            new { ha }
+        );
+        day = await http.GetFromJsonAsync<JsonElement>("days/2026-03-29");
+        var temperature = day.GetProperty("environment")[0];
+        Check(
+            temperature.GetProperty("mean").GetDouble() == 19.43
+                && temperature.GetProperty("coverage").GetDouble() == 0.467,
+            "time-weighted temperature with a sensor gap across a DST transition"
+        );
+        async Task<HttpResponseMessage> Patch()
+        {
+            var req = new HttpRequestMessage(HttpMethod.Patch, "entries/" + id)
+            {
+                Content = JsonContent.Create(revised),
+            };
+            req.Headers.TryAddWithoutValidation("If-Match", "\"1\"");
+            return await http.SendAsync(req);
+        }
+        (await Patch()).EnsureSuccessStatusCode();
+        Check(
+            (await Patch()).StatusCode == HttpStatusCode.PreconditionFailed,
+            "stale correction rejected"
+        );
+        day = await http.GetFromJsonAsync<JsonElement>("days/2026-03-29");
+        Check(
+            day.GetProperty("night").GetProperty("exposure").GetString() == "unknown",
+            "incomplete day remains unknown"
+        );
+        var completion = new
+        {
+            id = Guid.NewGuid(),
+            type = "complete",
+            typeVersion = 1,
+            entry.observedAt,
+            entry.recordedAt,
+            entry.zone,
+            values = new { day = "2026-03-28" },
+        };
+        (await http.PostAsJsonAsync("entries", completion)).EnsureSuccessStatusCode();
+        day = await http.GetFromJsonAsync<JsonElement>("days/2026-03-29");
+        Check(
+            day.GetProperty("night").GetProperty("exposure").GetString() == "without",
+            "explicit unexposed group"
+        );
+        var comp = await http.GetFromJsonAsync<JsonElement>(
+            "analyses/compare?end=2026-03-29&days=7"
+        );
+        Check(
+            comp.GetProperty("differenceMinutes").ValueKind == JsonValueKind.Null,
+            "small sample threshold"
+        );
+        var export = await http.GetStringAsync("export");
+        Check(
+            export.Contains(id.ToString())
+                && !export.Contains(secret)
+                && !export.Contains("synthetic-fixture"),
+            "export excludes source credentials"
+        );
+        var archive = await http.GetByteArrayAsync("archive");
+        using var deletion = new HttpRequestMessage(HttpMethod.Delete, "entries/" + id);
+        deletion.Headers.TryAddWithoutValidation("If-Match", "\"2\"");
+        (await http.SendAsync(deletion)).EnsureSuccessStatusCode();
+        Check(
+            (await http.PostAsJsonAsync("entries", entry)).StatusCode == HttpStatusCode.Gone,
+            "replay preserves an erasure"
+        );
+        (
+            await http.PostAsJsonAsync("deletions", new { id = ha, day = today })
+        ).EnsureSuccessStatusCode();
+        Check(
+            (
+                await http.PostAsJsonAsync(
+                    "connections/" + ha + "/sync",
+                    new { action = "sync", day = today }
+                )
+            ).StatusCode == HttpStatusCode.Conflict,
+            "excluded source period"
+        );
+        // Only this test's newly created, randomly named database is cleared.
+        await sql.ExecuteAsync("TRUNCATE sources,entries,analysis_experiments CASCADE");
+        using var zip = new ByteArrayContent(archive);
+        zip.Headers.ContentType = new("application/zip");
+        var imported = await http.PostAsync("archive/import", zip);
+        if (!imported.IsSuccessStatusCode)
+            throw new Exception("Archive import: " + await imported.Content.ReadAsStringAsync());
+        Check(
+            await sql.ExecuteScalarAsync<int>(
+                "SELECT count(*) FROM entries WHERE id=@id",
+                new { id }
+            ) == 0,
+            "earlier archive honors the erasure registry"
+        );
+        Check(
+            await sql.ExecuteScalarAsync<int>("SELECT count(*) FROM entries WHERE type='complete'")
+                == 1,
+            "lossless journal import"
+        );
+        Check(
+            await sql.ExecuteScalarAsync<int>("SELECT count(*) FROM nights WHERE seconds=25200")
+                == 1,
+            "night restored from CSV"
+        );
+        Check(
+            await sql.ExecuteScalarAsync<bool>("SELECT bool_and(paused) FROM sources"),
+            "restored sources are paused"
+        );
+        if (Environment.GetEnvironmentVariable("LIFE_BENCHMARK") == "1")
+            await Benchmark.Run(sql, http, garmin, ha, today);
+        Console.WriteLine("All checks passed.");
+    }
+    finally
+    {
+        if (!process.HasExited)
+            process.Kill();
+        await process.WaitForExitAsync();
+    }
+}
+finally
+{
+    NpgsqlConnection.ClearAllPools();
+    await admin.ExecuteAsync("DROP DATABASE " + name + " WITH (FORCE)");
+    keyPath.Delete(true);
+}
+static void Check(bool success, string description)
+{
+    if (!success)
+        throw new Exception(description);
+    Console.WriteLine("OK " + description);
+}
+static int FreePort()
+{
+    using var l = new TcpListener(IPAddress.Loopback, 0);
+    l.Start();
+    return ((IPEndPoint)l.LocalEndpoint).Port;
+}
+
+sealed class Fixture(DateOnly day, TimeZoneInfo zone) : HttpMessageHandler, IHttpClientFactory
+{
+    public bool Reject;
+
+    public HttpClient CreateClient(string name) => new(this, false);
+
+    protected override Task<HttpResponseMessage> SendAsync(
+        HttpRequestMessage req,
+        CancellationToken ct
+    )
+    {
+        if (Reject)
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Unauthorized));
+        var now = Database.Midnight(day, zone);
+        var path = req.RequestUri!.AbsolutePath;
+        object response = path switch
+        {
+            var p when p.Contains("sleep-service") => new
+            {
+                dailySleepDTO = new
+                {
+                    sleepStartTimestampGMT = now.AddHours(-2),
+                    sleepEndTimestampGMT = now.AddHours(5),
+                    sleepTimeSeconds = 25200,
+                },
+            },
+            var p when p.Contains("hrv-service") => new
+            {
+                hrvSummary = new { lastNightAvg = 46 },
+                hrvReadings = new[] { new { readingTimeGMT = now, hrvValue = 44 } },
+            },
+            var p when p.Contains("dailyHeartRate") => new { restingHeartRate = 53 },
+            var p when p.Contains("/history/") => new[]
+            {
+                new[]
+                {
+                    new
+                    {
+                        entity_id = "sensor.room",
+                        state = "18",
+                        last_changed = now,
+                        attributes = new { unit_of_measurement = "°C" },
+                    },
+                    new
+                    {
+                        entity_id = "person.housemate",
+                        state = "home",
+                        last_changed = now,
+                        attributes = new { unit_of_measurement = "" },
+                    },
+                },
+            },
+            _ => "synthetic-access-token",
+        };
+        return Task.FromResult(
+            new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(
+                    JsonSerializer.Serialize(response),
+                    Encoding.UTF8,
+                    "application/json"
+                ),
+            }
+        );
+    }
+}

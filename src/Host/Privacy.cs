@@ -1,0 +1,125 @@
+using System.Text;
+using System.Text.Json;
+using Dapper;
+using Npgsql;
+
+namespace Life;
+
+record Erasure(Guid Id, DateOnly? Day);
+
+sealed class Privacy
+{
+    readonly string folder;
+
+    public Privacy(IConfiguration cfg) =>
+        folder = Directory
+            .CreateDirectory(
+                cfg["PRIVACY_DIRECTORY"]
+                    ?? Path.Combine(
+                        cfg["KEY_DIRECTORY"] ?? Path.Combine(AppContext.BaseDirectory, "keys"),
+                        "privacy"
+                    )
+            )
+            .FullName;
+
+    public async Task Record(Erasure erasure)
+    {
+        // Persist intent before commit. Recovery may safely repeat an interrupted erasure.
+        var target = Path.Combine(
+            folder,
+            erasure.Id.ToString("N")
+                + "-"
+                + (erasure.Day?.ToString("yyyyMMdd") ?? "entry")
+                + ".json"
+        );
+        if (File.Exists(target))
+            return;
+        var temp = target + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            await using (
+                var stream = new FileStream(
+                    temp,
+                    FileMode.CreateNew,
+                    FileAccess.Write,
+                    FileShare.None
+                )
+            )
+            {
+                await stream.WriteAsync(JsonSerializer.SerializeToUtf8Bytes(erasure));
+                stream.Flush(true);
+            }
+            File.Move(temp, target, true);
+        }
+        finally
+        {
+            File.Delete(temp);
+        }
+    }
+
+    public async Task Reapply(NpgsqlDataSource db)
+    {
+        await using var c = await db.OpenConnectionAsync();
+        foreach (var file in Directory.EnumerateFiles(folder, "*.json"))
+        {
+            var erasure = JsonSerializer.Deserialize<Erasure>(await File.ReadAllTextAsync(file))
+                ?? throw new InvalidDataException("Invalid erasure marker.");
+            await using var tx = await c.BeginTransactionAsync();
+            await Apply(c, tx, erasure);
+            await tx.CommitAsync();
+        }
+    }
+
+    internal static async Task Apply(NpgsqlConnection c, NpgsqlTransaction tx, Erasure erasure)
+    {
+        if (erasure.Day is null)
+        {
+            await c.ExecuteAsync(
+                """
+                INSERT INTO erased_entries VALUES(@id) ON CONFLICT DO NOTHING;
+                DELETE FROM entries WHERE id=@id
+                """,
+                erasure,
+                tx
+            );
+        }
+        else
+        {
+            await c.ExecuteAsync(
+                """
+                INSERT INTO excluded_days VALUES(@id,@day) ON CONFLICT DO NOTHING;
+                DELETE FROM sync_jobs WHERE source_id=@id AND day=@day;
+                DELETE FROM source_windows WHERE source_id=@id AND day=@day;
+                DELETE FROM raw_records WHERE source_id=@id AND day=@day;
+                DELETE FROM points WHERE source_id=@id AND day=@day;
+                DELETE FROM nights WHERE source_id=@id AND day=@day
+                """,
+                erasure,
+                tx
+            );
+        }
+    }
+
+    public static void Map(RouteGroupBuilder api)
+    {
+        api.MapPost("/deletions", async (Erasure erasure, NpgsqlDataSource db, Privacy privacy) =>
+        {
+            if (erasure.Day == null)
+                throw new ArgumentException("Select a source and day.");
+            await using var c = await db.OpenConnectionAsync();
+            await using var tx = await c.BeginTransactionAsync();
+            if (
+                await c.QuerySingleOrDefaultAsync<Guid?>(
+                    "SELECT id FROM sources WHERE id=@id FOR UPDATE",
+                    erasure,
+                    tx
+                ) == null
+            )
+                return Results.NotFound();
+            await privacy.Record(erasure);
+            await Apply(c, tx, erasure);
+            await tx.CommitAsync();
+            return Results.NoContent();
+        });
+    }
+}

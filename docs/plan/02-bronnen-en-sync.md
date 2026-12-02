@@ -1,0 +1,75 @@
+# Databronnen en synchronisatie
+
+Onderzoeksdatum: **2 december 2026**. ‘Geverifieerd’ verwijst naar publieke primaire bronnen en bij Garmin ook naar de onderliggende OpenAPI-specificatie. De werkelijk gevulde velden, draaghistorie en instellingen van de eigenaar worden in T1 vastgesteld.
+
+## Garmin Connect
+
+**Geverifieerd.** De officiële Connect Personal API geeft een individu toegang tot de eigen gegevens. De eigenaar maakt in Garmin Connect Web een sleutel aan, accepteert de voorwaarden en kiest een looptijd van 30, 90, 180 dagen of één jaar. De sleutel is één keer zichtbaar. De backend wisselt hem via het tokenendpoint in voor een bearer-token van maximaal 24 uur, begrensd door de sleutelvervaldatum. Voor een nieuw token wordt de sleutel opnieuw gebruikt. Het persoonlijke programma gebruikt pull, met gezondheidsdata in JSON en activiteiten in JSON of het oorspronkelijke bestand. [Personal API FAQ](https://developer.garmin.com/gc-developer-program/personal/personal-faq) · [Garmin-programmavergelijking](https://developer.garmin.com/gc-developer-program/overview/)
+
+### Beschikbaarheid en granulariteit
+
+De volgende dekking is vastgesteld in de officiële Personal-specificatie. Bewaar de geleverde tijdstempels en eenheden. Meet de daadwerkelijke afstand tussen monsters op het eigen toestel. Een veld in het schema garandeert geen meting voor iedere gebruiker of dag. [Garmin Swagger](https://developer.garmin.com/gc-developer-program/personal/swagger-docs/) · [Officiële referentieclient](https://github.com/garmin/connect-personal-api-python)
+
+| Meetwaarde | Levering en gebruik |
+|---|---|
+| HRV, inclusief nacht | Nachtgemiddelde en HRV-metingen met tijdstempels. Bewaar beide als eigen reeks. Ruwe slag-tot-slagintervallen vergen een afzonderlijk bevestigde bron. |
+| Hartslag en rusthartslag | De dagrespons bevat een reeks en rusthartslag. Behoud meetmomenten en gaten. |
+| Slaapduur, slaapfasen en slaapscore | Begin/einde, duur, seconden per fase, onmeetbare tijd en scores zijn opgenomen. Toon faseduren in de MVP. Een hypnogram vereist tijdsegmenten uit een bron die fasewisselingen daadwerkelijk levert. |
+| Body Battery en stress | Body Battery heeft dagrapporten met tijdreeksen en dagkenmerken. Stress is als dagsamenvatting beschikbaar. Bevestig een afzonderlijke bron voor intradagstress. |
+| Ademhalingsfrequentie | Dag-, slaap- en activiteitsstatistieken komen in het schema voor. Een continue reeks vereist eigen verificatie. |
+| SpO₂ | De dagrespons heeft velden voor losse metingen, uurgemiddelden en slaapstatistieken. Houd deze resoluties afzonderlijk. |
+| Stappen en calorieverbruik | Dagstappen en totale, actieve en basale kilocalorieën. Houd verbruik gescheiden van voedingsinname. |
+| Activiteiten en trainingen | Gepagineerde activiteitenlijst, detail, uitgevoerde workout en download van origineel activiteitsbestand. Onderzoek geplande trainingsschema's apart wanneer daar behoefte aan is. |
+| VO₂max | Datumreeks met sportfilter. Bewaar sport en meetdatum. |
+| Trainingsbelasting en hersteltijd | Het activiteitenschema bevat `activityTrainingLoad`. Voor een reeks acute/chronische belasting of resterende herstelduur is geen gelijkwaardig persoonlijk endpoint vastgesteld. `recoveryHeartRate` beschrijft herstelhartslag. |
+| Gewicht | Individuele wegingen en periodeoverzichten. Gebruik de individuele weging als feit en leid eigen dagoverzichten daaruit af. |
+
+### Historie, kosten en limieten
+
+| Persoonlijke API-route | Maximaal gedocumenteerd venster per aanvraag |
+|---|---:|
+| Slaapoverzichten | 31 dagen |
+| Stappen of stress | 28 dagen |
+| Body Battery-dagrapporten | 31 dagen |
+| Algemene dagsamenvattingen | Eén jaar |
+| Alle wegingen | 364 dagen |
+
+Een venster begrenst de aanvraag. Bepaal de vroegste gevulde datum per dataset met de eigen accountproef. In de onderzochte openbare Personal-documentatie is geen bindend verzoekquotum, prijstarief of gegarandeerde historische bewaartermijn vastgesteld. Controleer de voorwaarden bij aansluiting. Maak geen betaalde afhankelijkheid onderdeel van de standaardinstallatie. [Garmin Swagger](https://developer.garmin.com/gc-developer-program/personal/swagger-docs/) · [Personal API](https://developer.garmin.com/gc-developer-program/personal/personal-api/)
+
+### Integratieroutes
+
+| Route | Besluit en onderhoud |
+|---|---|
+| Officiële Personal API | Primaire adapter in C# met `HttpClient`, gedocumenteerde leesroutes en server-side sleutelbeheer. Houd vervaldatum en verbindingsstatus bij. Gebruik kleine gerichte mappings zodat een gewijzigde respons één dataset raakt. |
+| Eigen export | Aanvullende bestandsadapter voor een accountarchief, wellness-FIT en originele activiteiten. Inventariseer vóór import de bestanden en rapporteer bekende, onbekende en dubbele items. [Garmin-exportdocumentatie](https://support.garmin.com/in-ID/?faq=W1TvTPW8JZ6LfJSfK512Q8) |
+| Zakelijke Starter/Enterprise | Starter gebruikt push en omvat volgens Garmins vergelijking geen historische data. Enterprise kent commerciële voorwaarden en uitgebreidere historie. Personal past bij één eigenaar en vermijdt een publieke webhook. Zakelijke authenticatie gebruikt OAuth 2.0. [Programmavergelijking](https://developer.garmin.com/gc-developer-program/overview/) · [Zakelijke FAQ](https://developer.garmin.com/gc-developer-program/enterprise/program-faq/) |
+| Communityconnector | **Gekozen voor na de MVP**, apart inschakelbaar voor een bevestigd hiaat. Het project `python-garminconnect` documenteert onder meer extra gezondheidsgegevens en trainingsbelasting. Houd login, MFA, sessies en afhankelijkheden geïsoleerd. Pin een versie, controleer de toepasselijke voorwaarden en vergelijk de uitkomst met een bekende dag. Bij incompatibiliteit pauzeert alleen deze verbinding. [Projectdocumentatie](https://github.com/cyberjunky/python-garminconnect) |
+
+## Home Assistant
+
+**Voorstel.** Gebruik in de MVP REST voor ontdekking en historische wijzigingen. De eigenaar kiest een entity, geeft die een betekenis en ziet enkele voorbeeldwaarden vóór opslag. Elke mapping heeft een stabiel intern ID, waardetype, broneenheid, doelmetriek, ruimte en gevoeligheidsklasse. Ondersteun numerieke metingen, tellers en toestanden. Een gewijzigde entity-ID is opnieuw te koppelen. Een vervangende sensor krijgt een nieuw bronsegment voor latere vergelijking.
+
+| Methode | Gebruik en beperkingen |
+|---|---|
+| REST | Ontdek met `GET /api/states`. Gebruik `GET /api/history/period/{start}` met expliciete `filter_entity_id`, `end_time` en waar nodig `significant_changes_only=0`. Gebruik een afzonderlijke HA-gebruiker met zo beperkt mogelijke rechten en een backend-token. [REST API](https://developers.home-assistant.io/docs/api/rest/) |
+| Recorder en langetermijnstatistiek | Gedetailleerde historie blijft standaard tien dagen bewaard. Geschikte sensoren krijgen vijfminutenstatistieken en blijvend bewaarde uurstatistieken. Lees oudere uren via `recorder/statistics_during_period` als de geïnstalleerde versie en het statistic-ID dit ondersteunen. Bewaar gemiddelde, minimum, maximum of tellerstand expliciet. [History](https://www.home-assistant.io/integrations/history/) · [Recorder](https://www.home-assistant.io/integrations/recorder/) · [Recorder-WebSocket-opdrachten](https://github.com/home-assistant/core/blob/dev/homeassistant/components/recorder/websocket_api.py) |
+| WebSocket | Na de MVP voor directe toestandsovergangen zoals beweging of computergebruik. Herstel onderbrekingen met begrensde REST-historie vanaf het laatste bevestigde tijdstip. Filter geselecteerde entities vóór opslag of logging. [WebSocket API](https://developers.home-assistant.io/docs/api/websocket/) |
+| MQTT | Optioneel voor bestaande publicerende sensoren. Configureer onderwerp, veld, eenheid en tijdstempel. Een retained bericht geeft de laatst bewaarde stand. Historische replay vereist een afzonderlijk archief. [MQTT](https://www.home-assistant.io/integrations/mqtt/) |
+| Recorder-databasebestand | Alleen voor een aparte import van een expliciet aangeleverde oude database of back-up. De reguliere collector werkt via de HA-interface. |
+
+**Ophaalinterval en rapportageresolutie zijn afzonderlijke instellingen.** Haal standaard elke vijf minuten de veranderingen voor geselecteerde entities op. Zo kan een beweging van twintig seconden worden teruggevonden wanneer Recorder beide overgangen heeft opgeslagen. Toon temperatuur desgewenst als vijf- of vijftienminutengemiddelde. Markeer `unknown`, `unavailable`, verstreken retentie en uitsluiting door Recorder. Met dezelfde configuratie zijn onder meer temperatuur, vochtigheid, CO₂, luchtkwaliteit, geluid, licht, aanwezigheid, beweging, apparaatgebruik en computeractiviteit te koppelen.
+
+## Weer, luchtkwaliteit en pollen
+
+Voeg na de MVP één Open-Meteo-adapter toe. Verstuur een gekozen, afgeronde locatie en datumbereik. Gebruik historische reanalyse voor temperatuur, luchtdruk en zonneschijnduur. ERA5 gaat terug tot 1940. De Air Quality API biedt UV-index, fijnstof en Europese pollen. Europese luchtkwaliteitsreanalyse is voor geschikte variabelen vanaf 2013 gedocumenteerd. Voor pollen gelden afzonderlijke grenzen aan model-, regio- en seizoensdekking. Controleer bij activering actuele quota en gebruiksvoorwaarden. [Historical Weather API](https://open-meteo.com/en/docs/historical-weather-api) · [Air Quality API](https://open-meteo.com/en/docs/air-quality-api) · [Gebruiksplannen](https://open-meteo.com/en/pricing)
+
+Bewaar product/model, roosterlocatie, resolutie, eenheid, geldigheidstijd en eventueel uitgiftetijd. De gebruiker kan dan herleiden of een temperatuur ter plaatse gemeten is, een historische modelraming is of uit een gearchiveerde verwachting komt.
+
+## Synchronisatiecontract
+
+1. **Ontdekken.** Iedere adapter meldt datasets, resoluties, datumvensters en authenticatiestatus. Na selectie komen de laatste zeven dagen eerst. Vul daarna vanaf de gekozen historische startdatum aan.
+2. **Ophalen.** Plan werk per verbinding, dataset en venster. Verwerk één Garmin-verzoek tegelijk en geef actuele data voorrang. Begin met een Garmin-sync elke zes uur, zeven lokale dagen overlap en wekelijks een herstelronde over dertig dagen. Een oudere periode kan handmatig opnieuw worden opgehaald.
+3. **Vastleggen.** Registreer bronidentiteit, opvraagvenster, ontvangsttijd, inhoudshash, parser-versie en dekking. Bewaar alleen toegestane broninhoud. Schrijf genormaliseerde feiten, dekking en cursor voor een verwerkte pagina in één databasetransactie. Een crash vóór commit mag dezelfde pagina opnieuw aanbieden.
+4. **Ontdubbelen.** Gebruik een bronrecord-ID waar beschikbaar. Anders geldt een adapterspecifieke sleutel, bijvoorbeeld verbinding, metriek, meettijd en bronkanaal. Een hash herkent een ongewijzigde payload. Gewijzigde inhoud op dezelfde natuurlijke sleutel maakt een revisie. Koppel API- en exportrecords alleen bij betrouwbare bronidentiteit. Toon twijfelgevallen voor beoordeling.
+5. **Herstellen.** Respecteer bij HTTP 429 de wachttijd van de bron. Gebruik begrensde exponentiële retries met jitter voor time-outs en tijdelijke serverfouten. Vernieuw een verlopen access-token eenmaal. Bij ongeldige sleutels volgt herauthenticatie. Een onbekend schema gaat met foutreden in quarantaine. Houd een leeg bronantwoord, een mislukte aanvraag en een nog onbevraagd venster afzonderlijk bij.
+6. **Beheren.** Toon per dataset laatste poging, laatste succes, oudste/nieuwste data, gaten, sleutelverval, volgende poging en aantallen toegevoegd, gewijzigd en overgeslagen. Bied pauzeren, hervatten, periode herstellen en lokaal opnieuw verwerken.

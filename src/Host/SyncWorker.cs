@@ -1,0 +1,239 @@
+using System.Security.Cryptography;
+using System.Text;
+using Dapper;
+using Npgsql;
+
+namespace Life;
+
+sealed class SyncWorker(
+    NpgsqlDataSource db,
+    SourceReader reader,
+    TimeZoneInfo zone,
+    ILogger<SyncWorker> log
+) : BackgroundService
+{
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            var worked = false;
+            try
+            {
+                worked = await RunOne(stoppingToken);
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                break;
+            }
+            catch (Exception e)
+            {
+                log.LogWarning("Synchronization interrupted: {Class}", e.GetType().Name);
+            }
+            await Task.Delay(
+                worked ? TimeSpan.FromSeconds(2) : TimeSpan.FromSeconds(10),
+                stoppingToken
+            );
+        }
+    }
+
+    internal async Task<bool> RunOne(CancellationToken ct)
+    {
+        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, zone));
+        await using var c = await db.OpenConnectionAsync(ct);
+        await using var tx = await c.BeginTransactionAsync(ct);
+        await c.ExecuteAsync(
+            """
+            INSERT INTO sync_jobs(source_id,day)
+            SELECT s.id,@today FROM sources s WHERE NOT s.paused AND start_day<=@today
+              AND NOT EXISTS(SELECT FROM excluded_days x WHERE x.source_id=s.id AND x.day=@today)
+            ON CONFLICT DO NOTHING
+            """,
+            new { today },
+            tx
+        );
+        var s = await c.QuerySingleOrDefaultAsync<SourceRow>(
+            """
+            SELECT id,kind,base_url AS BaseUrl,secret,entity,interval_minutes AS IntervalMinutes,failures
+            FROM sources s WHERE NOT paused AND next_run<=now()
+              AND EXISTS(SELECT FROM sync_jobs j WHERE j.source_id=s.id AND j.due_at<=now())
+            ORDER BY last_success NULLS FIRST FOR UPDATE SKIP LOCKED LIMIT 1
+            """,
+            transaction: tx
+        );
+        if (s == null)
+        {
+            await tx.CommitAsync(ct);
+            return false;
+        }
+        var day = DateOnly.Parse(
+            await c.QuerySingleAsync<string>(
+                "SELECT day::text FROM sync_jobs WHERE source_id=@id AND due_at<=now() ORDER BY day DESC LIMIT 1",
+                s,
+                tx
+            )
+        );
+        List<Batch> batches;
+        try
+        {
+            batches = await reader.Fetch(s, day, ct);
+        }
+        catch (Exception e) when (!ct.IsCancellationRequested)
+        {
+            var issue = e as SourceProblem;
+            var error = issue?.Message
+                ?? "Source retrieval or parsing failed (" + e.GetType().Name + ").";
+            var delay = issue?.RetryDelay
+                ?? TimeSpan.FromSeconds(
+                    Math.Min(3600, 30 * Math.Pow(2, Math.Min(8, s.Failures)))
+                        + Random.Shared.Next(8)
+                );
+            if (delay < TimeSpan.FromSeconds(1))
+                delay = TimeSpan.FromSeconds(1);
+            var global =
+                issue?.Authentication == true
+                || issue?.RetryDelay != null
+                || issue?.Message.Contains("HTTP 429") == true;
+            await c.ExecuteAsync(
+                """
+                UPDATE sources SET last_error=@error,failures=failures+1,paused=@pause,next_run=now()+@globalDelay WHERE id=@id;
+                UPDATE sync_jobs SET due_at=now()+@delay,last_error=@error WHERE source_id=@id AND day=@day
+                """,
+                new
+                {
+                    s.Id,
+                    error,
+                    pause = issue?.Authentication ?? false,
+                    delay,
+                    day,
+                    globalDelay = global ? delay : TimeSpan.Zero,
+                },
+                tx
+            );
+            await tx.CommitAsync(ct);
+            return true;
+        }
+        foreach (var batch in batches)
+            await Store(c, tx, s, day, batch);
+        var age = today.DayNumber - day.DayNumber;
+        var next =
+            age == 0 ? TimeSpan.FromMinutes(s.IntervalMinutes)
+            : age < 7 ? TimeSpan.FromHours(6)
+            : age < 30 ? TimeSpan.FromDays(7)
+            : TimeSpan.FromDays(36500);
+        await c.ExecuteAsync(
+            """
+            UPDATE sync_jobs SET due_at=now()+@next,last_error=NULL WHERE source_id=@id AND day=@day;
+            UPDATE sources SET last_success=now(),next_run=now(),last_error=NULL,failures=0 WHERE id=@id
+            """,
+            new
+            {
+                s.Id,
+                day,
+                next,
+            },
+            tx
+        );
+        await tx.CommitAsync(ct);
+        return true;
+    }
+
+    static async Task Store(
+        NpgsqlConnection c,
+        NpgsqlTransaction tx,
+        SourceRow source,
+        DateOnly day,
+        Batch batch
+    )
+    {
+        var raw = batch.Raw.GetRawText();
+        var args = new
+        {
+            source.Id,
+            day,
+            batch.Dataset,
+            raw,
+            hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(raw))),
+        };
+        if (batch.Dataset == "history")
+        {
+            await c.ExecuteAsync(
+                """
+                INSERT INTO raw_records(source_id,dataset,day,hash,payload)
+                SELECT @id,@dataset,@day,encode(sha256(convert_to(item::text,'UTF8')),'hex'),item
+                FROM jsonb_array_elements(CAST(@raw AS jsonb)) item ON CONFLICT DO NOTHING
+                """,
+                args,
+                tx
+            );
+        }
+        else
+        {
+            await c.ExecuteAsync(
+                """
+                INSERT INTO raw_records(source_id,dataset,day,hash,payload) VALUES(@id,@dataset,@day,@hash,CAST(@raw AS jsonb)) ON CONFLICT DO NOTHING
+                """,
+                args,
+                tx
+            );
+        }
+        if (
+            source.Kind is "garmin" or "garmin-extra"
+            && (batch.Points.Count > 0 || batch.Night != null)
+        )
+            await c.ExecuteAsync(
+                "DELETE FROM points WHERE source_id=@id AND dataset=@dataset AND day=@day",
+                args,
+                tx
+            );
+        if (batch.Points.Count > 0)
+            await c.ExecuteAsync(
+                """
+                INSERT INTO points VALUES(@id,@dataset,@day,@metric,@at,@value,@state,@unit)
+                ON CONFLICT(source_id,dataset,day,metric,observed_at) DO UPDATE SET value=excluded.value,state=excluded.state,unit=excluded.unit
+                """,
+                batch.Points.Select(p => new
+                {
+                    source.Id,
+                    batch.Dataset,
+                    day,
+                    p.Metric,
+                    p.At,
+                    p.Value,
+                    p.State,
+                    p.Unit,
+                }),
+                tx
+            );
+        if (batch.Night is Night n)
+            await c.ExecuteAsync(
+                """
+                INSERT INTO nights VALUES(@id,@day,@start,@end,@seconds,@score)
+                ON CONFLICT(source_id,day) DO UPDATE SET start_at=excluded.start_at,end_at=excluded.end_at,seconds=excluded.seconds,score=excluded.score
+                """,
+                new
+                {
+                    source.Id,
+                    day,
+                    n.Start,
+                    n.End,
+                    n.Seconds,
+                    n.Score,
+                },
+                tx
+            );
+        await c.ExecuteAsync(
+            """
+            INSERT INTO source_windows(source_id,dataset,day,record_count) VALUES(@id,@dataset,@day,@count)
+            ON CONFLICT(source_id,dataset,day) DO UPDATE SET received_at=now(),record_count=excluded.record_count
+            """,
+            new
+            {
+                source.Id,
+                batch.Dataset,
+                day,
+                count = batch.Points.Count + (batch.Night == null ? 0 : 1),
+            },
+            tx
+        );
+    }
+}

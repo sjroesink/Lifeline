@@ -1,0 +1,272 @@
+using System.Text.Json;
+using System.Text.RegularExpressions;
+
+namespace Life;
+
+record Field(
+    string Key,
+    string Label,
+    string Kind,
+    bool Required = false,
+    double? Min = null,
+    double? Max = null,
+    string[]? Options = null,
+    string? Unit = null
+);
+
+record EntryType(string Key, string Label, Field[] Fields, int Version = 1);
+
+static class Catalog
+{
+    internal static readonly EntryType[] Builtins =
+    [
+        new(
+            "coffee",
+            JournalLabels.Get("Coffee"),
+            [
+                new("cups", JournalLabels.Get("Cups"), "number", true, 0.05, 100),
+                new(
+                    "kind",
+                    JournalLabels.Get("Kind"),
+                    "choice",
+                    true,
+                    Options:
+                    [
+                        JournalLabels.Get("Caffeinated"),
+                        JournalLabels.Get("Decaffeinated"),
+                        JournalLabels.Get("Unknown"),
+                    ]
+                ),
+            ]
+        ),
+        new(
+            "tea",
+            JournalLabels.Get("Tea"),
+            [
+                new("cups", JournalLabels.Get("Cups"), "number", true, 0.05, 100),
+                new(
+                    "kind",
+                    JournalLabels.Get("Kind"),
+                    "choice",
+                    true,
+                    Options:
+                    [
+                        JournalLabels.Get("Caffeinated"),
+                        JournalLabels.Get("Decaffeinated"),
+                        JournalLabels.Get("Unknown"),
+                    ]
+                ),
+            ]
+        ),
+        new(
+            "water",
+            JournalLabels.Get("Water"),
+            [new("ml", JournalLabels.Get("Amount"), "number", true, 1, 10000, Unit: "ml")]
+        ),
+        new(
+            "caffeine",
+            JournalLabels.Get("Caffeine"),
+            [new("mg", JournalLabels.Get("Amount"), "number", true, 0.01, 10000, Unit: "mg")]
+        ),
+        new(
+            "meal",
+            JournalLabels.Get("Meal or snack"),
+            [
+                new("name", JournalLabels.Get("Description"), "text", true),
+                new(
+                    "moment",
+                    JournalLabels.Get("Kind"),
+                    "choice",
+                    true,
+                    Options:
+                    [
+                        JournalLabels.Get("Breakfast"),
+                        JournalLabels.Get("Lunch"),
+                        JournalLabels.Get("Dinner"),
+                        JournalLabels.Get("Snack"),
+                    ]
+                ),
+                new("ingredients", JournalLabels.Get("Ingredients"), "ingredients"),
+            ]
+        ),
+        new(
+            "mood",
+            JournalLabels.Get("Mood"),
+            [new("score", JournalLabels.Get("Mood"), "scale", true, 1, 5)]
+        ),
+        new(
+            "medication",
+            JournalLabels.Get("Medication"),
+            [
+                new("name", JournalLabels.Get("Name"), "text", true),
+                new("dose", JournalLabels.Get("Dose and unit"), "text", true),
+            ]
+        ),
+        new(
+            "symptom",
+            JournalLabels.Get("Physical symptom"),
+            [
+                new("name", JournalLabels.Get("Symptom"), "text", true),
+                new("severity", JournalLabels.Get("Severity"), "scale", true, 1, 5),
+                new("end", JournalLabels.Get("End time"), "time"),
+            ]
+        ),
+        new(
+            "alcohol",
+            JournalLabels.Get("Alcohol"),
+            [
+                new("glasses", JournalLabels.Get("Glasses"), "number", true, 0.05, 100),
+                new(
+                    "ml",
+                    JournalLabels.Get("Volume per glass"),
+                    "number",
+                    false,
+                    1,
+                    2000,
+                    Unit: "ml"
+                ),
+                new(
+                    "abv",
+                    JournalLabels.Get("Alcohol by volume"),
+                    "number",
+                    false,
+                    0,
+                    100,
+                    Unit: "%"
+                ),
+            ]
+        ),
+        new(
+            "headache",
+            JournalLabels.Get("Headache"),
+            [
+                new(
+                    "severity",
+                    JournalLabels.Get("Severity"),
+                    "choice",
+                    true,
+                    Options:
+                    [
+                        JournalLabels.Get("Mild"),
+                        JournalLabels.Get("Moderate"),
+                        JournalLabels.Get("Severe"),
+                    ]
+                ),
+                new("end", JournalLabels.Get("End time"), "time"),
+            ]
+        ),
+        new(
+            "energy",
+            JournalLabels.Get("Energy"),
+            [new("score", JournalLabels.Get("Energy"), "scale", true, 1, 5)]
+        ),
+        new(
+            "note",
+            JournalLabels.Get("Note"),
+            [new("text", JournalLabels.Get("Text"), "text", true)]
+        ),
+        new(
+            "complete",
+            JournalLabels.Get("Beverage log complete"),
+            [new("day", JournalLabels.Get("Confirmed day"), "date", true)]
+        ),
+    ];
+
+    public static void ValidateType(EntryType type)
+    {
+        if (
+            type.Key is null
+            || !Regex.IsMatch(type.Key, "^[a-z][a-z0-9_]{0,49}$")
+            || string.IsNullOrWhiteSpace(type.Label)
+            || type.Label.Length > 100
+            || type.Fields is not { Length: > 0 and <= 24 }
+            || type.Fields.Select(f => f.Key).Distinct().Count() != type.Fields.Length
+        )
+            throw new ArgumentException("Check the type name and fields.");
+        foreach (var f in type.Fields)
+        {
+            if (
+                f.Key is null
+                || !Regex.IsMatch(f.Key, "^[a-z][a-z0-9_]{0,49}$")
+                || string.IsNullOrWhiteSpace(f.Label)
+                || f.Label.Length > 100
+                || f.Kind
+                    is not ("number" or "scale" or "choice" or "text" or "bool" or "time" or "date")
+                || f.Min > f.Max
+                || (
+                    f.Kind == "choice"
+                    && (
+                        f.Options is not { Length: > 0 and <= 100 }
+                        || f.Options.Any(string.IsNullOrWhiteSpace)
+                    )
+                )
+            )
+                throw new ArgumentException("Invalid field definition.");
+        }
+    }
+
+    public static void ValidateValues(Field[] fields, JsonElement values)
+    {
+        if (
+            values.ValueKind != JsonValueKind.Object
+            || values.EnumerateObject().Any(p => !fields.Any(f => f.Key == p.Name))
+        )
+            throw new ArgumentException("These values do not match the entry type.");
+        foreach (var f in fields)
+        {
+            if (!values.TryGetProperty(f.Key, out var v) || v.ValueKind == JsonValueKind.Null)
+            {
+                if (f.Required)
+                    throw new ArgumentException(f.Label + " is required.");
+                continue;
+            }
+            var str = v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+            bool valid = f.Kind switch
+            {
+                "text" => str is { Length: <= 8000 }
+                    && (!f.Required || !string.IsNullOrWhiteSpace(str)),
+                "choice" => str != null && f.Options!.Contains(str),
+                "bool" => v.ValueKind is JsonValueKind.True or JsonValueKind.False,
+                "time" => DateTimeOffset.TryParse(str, out _),
+                "date" => DateOnly.TryParseExact(str, "yyyy-MM-dd", out _),
+                "ingredients" => ValidIngredients(v),
+                _ => v.ValueKind == JsonValueKind.Number
+                    && v.TryGetDouble(out var n)
+                    && double.IsFinite(n)
+                    && !(n < f.Min || n > f.Max)
+                    && (f.Kind != "scale" || n == Math.Truncate(n)),
+            };
+            if (!valid)
+                throw new ArgumentException("Check " + f.Label.ToLowerInvariant() + ".");
+        }
+    }
+
+    static bool ValidIngredients(JsonElement v)
+    {
+        if (v.ValueKind != JsonValueKind.Array || v.GetArrayLength() > 100)
+            return false;
+        foreach (var item in v.EnumerateArray())
+        {
+            if (
+                string.IsNullOrWhiteSpace(item.String("name"))
+                || item.String("name")!.Length > 150
+                || item.Number("grams") is not (> 0 and <= 10000)
+            )
+                return false;
+            foreach (var key in new[] { "kcal", "protein", "fat", "carbs" })
+            {
+                var n = item.Child(key);
+                if (n.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
+                    continue;
+                if (
+                    n.ValueKind != JsonValueKind.Number
+                    || !n.TryGetDouble(out var amount)
+                    || amount < 0
+                    || amount > (key == "kcal" ? 1000 : 100)
+                )
+                    return false;
+            }
+        }
+        return true;
+    }
+}

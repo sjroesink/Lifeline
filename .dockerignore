@@ -1,0 +1,10 @@
+**/bin
+**/obj
+**/node_modules
+src/Host/wwwroot
+.env
+.secrets
+.local
+.git
+docs
+tests

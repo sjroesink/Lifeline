@@ -1,0 +1,274 @@
+import labels from "./locales/nl.json";
+export type Ingredient = {
+  name: string;
+  grams: number;
+  reference?: string;
+  kcal?: number;
+  protein?: number;
+  fat?: number;
+  carbs?: number;
+};
+export type Values = Record<string, string | number | boolean | Ingredient[]>;
+export type Field = {
+  key: string;
+  label: string;
+  kind: string;
+  required?: boolean;
+  min?: number;
+  max?: number;
+  options?: string[];
+  unit?: string;
+};
+export type EntryType = {
+  key: string;
+  label: string;
+  version: number;
+  fields: Field[];
+  builtIn?: boolean;
+};
+export type Entry = {
+  id: string;
+  type: string;
+  typeVersion: number;
+  observedAt: string;
+  recordedAt: string;
+  zone: string;
+  values: Values;
+  version?: number;
+};
+export type Waiting = { entry: Entry; attempted: boolean; error?: string };
+export type Favorite = { name: string; type: string; values: Values };
+export type Night = {
+  day: string;
+  startAt: string | null;
+  endAt: string | null;
+  seconds: number | null;
+  hrv: number | null;
+  restingHeart: number | null;
+  score: number | null;
+  exposure: string;
+  movingSeconds?: number | null;
+};
+export type Day = {
+  night: Night;
+  environment: {
+    id: string;
+    label: string;
+    unit: string;
+    mean: number;
+    coverage: number;
+  }[];
+  beforeSleep: Pick<Entry, "id" | "type" | "values" | "observedAt">[];
+  stages: Record<string, number>;
+  coverage: { dataset: string; count: number }[];
+};
+export class RequestError extends Error {
+  constructor(
+    public status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+export async function api<T>(
+  url: string,
+  method = "GET",
+  data?: unknown,
+  version?: number,
+): Promise<T> {
+  const response = await fetch("/api/v1" + url, {
+    method,
+    headers: {
+      "X-Life-Request": "1",
+      ...(data !== undefined ? { "Content-Type": "application/json" } : {}),
+      ...(version ? { "If-Match": '"' + version + '"' } : {}),
+    },
+    body: data === undefined ? undefined : JSON.stringify(data),
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({}));
+    const message =
+      body.error ??
+      (
+        {
+          401: labels.signInAgain,
+          403: labels.accessDenied,
+          409: labels.changedItem,
+          410: labels.removedEntry,
+          412: labels.changedElsewhere,
+        } as Record<number, string>
+      )[response.status] ??
+      labels.requestFailed + response.status + ").";
+    throw new RequestError(response.status, message);
+  }
+  const text = await response.text();
+  const result: unknown = text ? JSON.parse(text) : undefined;
+  return result as T;
+}
+let connection: Promise<IDBDatabase> | undefined;
+function database() {
+  connection ??= new Promise<IDBDatabase>((resolve, reject) => {
+    const req = indexedDB.open("daglicht-journal", 1);
+    req.onupgradeneeded = () =>
+      req.result.createObjectStore("outbox", { keyPath: "entry.id" });
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => {
+      connection = undefined;
+      reject(new Error(labels.storageUnavailable));
+    };
+  });
+  return connection;
+}
+async function transaction<T>(
+  mode: IDBTransactionMode,
+  run: (s: IDBObjectStore) => IDBRequest<T>,
+): Promise<T> {
+  const db = await database();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction("outbox", mode);
+    const req = run(tx.objectStore("outbox"));
+    tx.oncomplete = () => resolve(req.result);
+    tx.onabort = () => reject(new Error(labels.storageFull));
+  });
+}
+export const pending = () =>
+  transaction<Waiting[]>("readonly", (s) => s.getAll());
+export const put = (item: Waiting) =>
+  transaction("readwrite", (s) => s.put(item));
+export const remove = (id: string) =>
+  transaction("readwrite", (s) => s.delete(id));
+async function changePending(
+  id: string,
+  change: (current: Waiting) => Waiting | null,
+): Promise<Waiting | null> {
+  const db = await database();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction("outbox", "readwrite"),
+      store = tx.objectStore("outbox");
+    let result: Waiting | null = null,
+      problem: unknown;
+    const read = store.get(id);
+    read.onsuccess = () => {
+      if (!read.result) return;
+      try {
+        result = change(read.result);
+        if (result) store.put(result);
+        else store.delete(id);
+      } catch (error) {
+        problem = error;
+        tx.abort();
+      }
+    };
+    tx.oncomplete = () => resolve(result);
+    tx.onabort = () => reject(problem ?? new Error(labels.storageFailed));
+  });
+}
+export async function revisePending(id: string, entry: Entry | null) {
+  await changePending(id, (current) => {
+    if (current.attempted && !current.error)
+      throw new Error(labels.verifyReceipt);
+    return entry ? { entry, attempted: false } : null;
+  });
+}
+let sending: Promise<void> | undefined;
+export function flush() {
+  sending ??= (async () => {
+    for (const item of await pending()) {
+      if (item.error) continue;
+      const claimed = await changePending(item.entry.id, (current) =>
+        current.error ? current : { ...current, attempted: true },
+      );
+      if (!claimed || claimed.error) continue;
+      try {
+        await api("/entries", "POST", claimed.entry);
+        await remove(item.entry.id);
+      } catch (e) {
+        if (
+          e instanceof RequestError &&
+          [400, 409, 410, 422].includes(e.status)
+        ) {
+          await put({ ...claimed, error: e.message });
+          continue;
+        }
+        throw e;
+      }
+    }
+  })().finally(() => {
+    sending = undefined;
+  });
+  return sending;
+}
+export function localDate(d = new Date(), zone?: string) {
+  return new Intl.DateTimeFormat("sv-SE", {
+    timeZone: zone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(d);
+}
+export function time(iso: string, zone?: string) {
+  return new Date(iso).toLocaleTimeString("nl-NL", {
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: zone,
+  });
+}
+export function duration(seconds: number | null | undefined) {
+  if (seconds == null) return "—";
+  const m = Math.round(seconds / 60);
+  return (
+    Math.floor(m / 60) +
+    (" " + labels.hourAbbreviation + " ") +
+    String(m % 60).padStart(2, "0")
+  );
+}
+export function dayShift(day: string, n: number) {
+  const d = new Date(day + "T12:00:00Z");
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+export function summary(entry: Pick<Entry, "type" | "values">) {
+  const v = entry.values;
+  switch (entry.type) {
+    case "coffee":
+    case "tea":
+      return (
+        v.cups +
+        " " +
+        (v.cups === 1 ? labels.cup : labels.cups) +
+        " · " +
+        v.kind
+      );
+    case "water":
+      return v.ml + " ml";
+    case "caffeine":
+      return v.mg + " mg";
+    case "meal":
+      return String(v.name) + " · " + v.moment;
+    case "alcohol":
+      return (
+        v.glasses + " " + (v.glasses === 1 ? labels.glass : labels.glasses)
+      );
+    case "energy":
+      return v.score + " / 5";
+    case "headache":
+      return String(v.severity);
+    case "note":
+      return String(v.text);
+    case "complete":
+      return String(v.day);
+    default:
+      return Object.values(v).join(" · ");
+  }
+}
+export const initialFavorites: Favorite[] = [
+  {
+    name: labels.myCoffee,
+    type: "coffee",
+    values: { cups: 1, kind: labels.caffeinated },
+  },
+  { name: labels.alcohol, type: "alcohol", values: { glasses: 1 } },
+  { name: labels.energy, type: "energy", values: {} },
+  { name: labels.headache, type: "headache", values: {} },
+];

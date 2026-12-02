@@ -1,0 +1,69 @@
+# Personal Life Analytics
+
+A self-hosted journal for one person. The mobile app records entries offline and combines them with sleep, recovery and environmental measurements. The current Dutch interface uses the working name Daglicht. Source code, comments, tests, operational commands and diagnostics are written in English. Dutch interface strings and built-in journal labels live in localization resources.
+
+## Start with the journal
+
+On a Linux host with Docker Compose and OpenSSL, run the following from the repository root.
+
+```sh
+sh deploy/init.sh
+docker compose up --build -d
+curl --fail http://127.0.0.1:5080/health/ready
+```
+
+The initialization script creates a private `.env` containing random database and owner passwords. Keep a separate encrypted copy of that file. For a **loopback-only trial**, set `LOCAL_HTTP=true` before starting and open `http://127.0.0.1:5080`. For phone access, use the default `LOCAL_HTTP=false` and forward a private HTTPS endpoint (for example Tailscale Serve on the host) to that loopback address. Limit access to the owner's devices. HTTPS enables the secure session cookie and service worker. PostgreSQL runs on the internal Compose network.
+
+Sign in on a trusted device using `OWNER_PASSWORD`. Open the app online once to load its form definitions and offline shell. Tap **Mijn koffie** to record a cup, then check **Tijdlijn**. **Op dit toestel** shows pending records. The app retries when reopened, focused or reconnected. Changing or clearing browser storage can discard unsynchronized entries. A device can record entries offline after its first sign-in. Historical reports require the server.
+
+## Connect data sources
+
+Open **Beheer → Gegevensbronnen** and choose a source, start date and refresh interval. Source status, coverage, retries, credential rotation and a single-day resync are available on the same screen. A background worker processes days in PostgreSQL. Replaying a day uses stable source identities. Historical availability depends on the device, account and retention at the upstream service.
+
+| Source | Setup | Data |
+| --- | --- | --- |
+| Garmin Connect | Create a Personal API key in Garmin Connect, then enter it in the source form. | Nightly sleep and stages, HRV and heart rate. Additional selectable datasets cover daily summaries, weight, activities, VO₂ max, Body Battery and SpO₂ when supplied. |
+| Home Assistant | Set `HA_URL` to an address reachable from the app container, recreate the app service, then enter an access token and select an entity. | Selected entity history with hourly Recorder statistics where available. Discovery returns IDs and units. |
+| Open-Meteo | Select weather or air quality and enter approximate coordinates. | Historical weather, sunshine and pressure, or air quality, UV and pollen where available. The app sends rounded coordinates and records provider estimates. |
+
+User-defined entry types, favorites, ingredients and corrections work independently of integrations. Use **Inzichten** to explore sleep, compare late caffeine with explicitly logged unexposed periods, or plan a before-and-during sleep experiment. The local question finder lets you choose and run supported questions about caffeine, HRV and resting heart rate. Coverage and sample counts matter when interpreting these descriptive results.
+
+## Optional AI and read-only reports
+
+For a local text model, set `OLLAMA_URL` to the reachable Ollama server and `OLLAMA_MODEL` to an installed model. For optional external processing, set `GEMINI_KEY` and `GEMINI_MODEL`. Recreate the application service after editing environment settings. The input flow previews the exact payload, requests model processing, and lets the owner edit and confirm individual drafts. Journal, imports and statistical reports work with both providers disabled.
+
+The MCP adapter is a separate **stdio client process** run by the owner's agent application. Install its dependencies with `npm ci --prefix src/Mcp`. Configure the agent to invoke `node` with the absolute path to `src/Mcp/server.mjs`, and set `LIFE_BASE_URL` to the private HTTPS deployment or loopback trial URL. The adapter exposes eight read-only report tools. In **Beheer → Analyse delen met een agent**, review a bounded server result, create a one-time grant and pass that grant to the corresponding tool. Grants expire after ten minutes and can be revoked in the app. A remote model may retain results once shared.
+
+## Storage and recovery
+
+PostgreSQL stores versioned entry types, revisions, normalized observations, source windows, raw source records and the persistent sync queue. The app applies numbered SQL migrations at startup under a database lock. Npgsql and Dapper execute parameterized queries. The application stores encryption keys and a persistent erasure register in the `keys` volume. Restrict access to that volume and use encrypted disks on the host.
+
+- **Portable export.** Download a ZIP of CSV tables and a manifest in **Beheer → Mijn gegevens**. Restore it into an empty installation. The limit is 1 GiB for the request and uncompressed table data. Sources start paused and require fresh credentials. A JSON export of normalized data is also available.
+- **Operational backup.** Install restic on the host and initialize a dedicated encrypted repository for this installation. Set `RESTIC_REPOSITORY` and `RESTIC_PASSWORD_FILE` using absolute paths for local files. Run `sh deploy/backup.sh` after deployment and schedule it daily. The script archives a consistent database dump and the key volume, and applies daily, weekly and monthly retention.
+- **Restore drill.** With the same restic settings and access to the required Compose configuration, set a fresh `COMPOSE_PROJECT_NAME` and unused `LIFE_PORT`. Run `sh deploy/restore.sh SNAPSHOT_ID`. Restore merges the latest **backed-up** erasures into the selected snapshot before launching the app. Take a new backup after erasing records. If the original host contains newer deletion markers, preserve that register before relying on an older backup. Verify journal counts, a known night, deletion markers and paused sources before reopening access. Old encrypted backups can contain deleted records until their retention period expires and restic pruning reclaims the data.
+
+## Development and verification
+
+The application is an ASP.NET Core modular monolith with an in-process background worker, a React/TypeScript PWA and PostgreSQL. The stdio adapter runs only when invoked. SQL migrations are under `src/Host/Migrations`. UI copy is in `src/Web/src/locales/nl.json` and persisted built-in choice labels are in `src/Host/Locales/nl.json`. Preserve the meaning of existing journal choices when adding translations.
+
+Build the web bundle **before** building the host. Vite generates the static assets and service-worker cache in `src/Host/wwwroot`.
+
+```sh
+npm ci --prefix src/Web
+npm run build --prefix src/Web
+dotnet build src/Host/Life.csproj -c Release
+```
+
+To run the native host, provide `ConnectionStrings__Database` (an Npgsql connection string), `OWNER_PASSWORD`, a persistent `KEY_DIRECTORY` and `LIFE_ZONE`. For a private local development instance, use `ASPNETCORE_URLS=http://127.0.0.1:5080` and `LOCAL_HTTP=true`, then run `dotnet run --project src/Host`.
+
+| Check | How to run |
+| --- | --- |
+| API, imports and retention | Set `LIFE_TEST_DB` to a test PostgreSQL server where the role can create databases. Run `dotnet run --project tests/Checks -c Release`. It creates and removes a separate test database. Set `LIFE_BENCHMARK=1` for the optional five-year fixture. |
+| Mobile offline queue | On an isolated running installation set `LIFE_TEST_URL` and `LIFE_TEST_PASSWORD`. In `src/Web`, run `npx playwright install chromium` and `npx playwright test`. Set `LIFE_BROWSER_CHANNEL=msedge` to use an installed Edge browser. |
+| MCP protocol | Install `src/Mcp` dependencies. Provide the same test URL on loopback and owner password, then run `node src/Mcp/test.mjs`. |
+
+## Roadmap status
+
+The implemented vertical slice spans offline entry, correction, source ingestion, the combined day view, descriptive analysis and export. Synthetic integrations exercise error recovery, duplicate ingestion, clock changes, erasure and restoration. Release acceptance still requires comparing real account and sensor records, a seven-day phone trial, and testing encrypted restore on the target Linux host.
+
+Later work includes a Garmin account-export file reader, a community adapter if a real data gap warrants one, Home Assistant live subscriptions, speech and meal photos, richer experiment protocols and open-ended natural-language analysis. The available MCP route uses per-report stdio grants. See the [implementation plan](docs/plan/README.md) and [roadmap acceptance criteria](docs/plan/06-roadmap-en-tests.md).

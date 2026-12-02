@@ -1,0 +1,39 @@
+services:
+  db:
+    image: postgres:18.7-bookworm
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: life
+      POSTGRES_USER: life
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run deploy/init.sh}
+    volumes:
+      - database:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL","pg_isready -U life -d life"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGHOST: db
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run deploy/init.sh}
+      OWNER_PASSWORD: ${OWNER_PASSWORD:?Run deploy/init.sh}
+      LIFE_ZONE: ${LIFE_ZONE:-Europe/Amsterdam}
+      LOCAL_HTTP: ${LOCAL_HTTP:-false}
+      HA_URL: ${HA_URL:-}
+      OLLAMA_URL: ${OLLAMA_URL:-}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-}
+      GEMINI_KEY: ${GEMINI_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-}
+    volumes:
+      - keys:/state/keys
+    ports:
+      - "127.0.0.1:${LIFE_PORT:-5080}:8080"
+volumes:
+  database:
+  keys:

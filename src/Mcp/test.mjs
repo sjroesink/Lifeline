@@ -1,0 +1,58 @@
+import assert from "node:assert/strict";
+import { fileURLToPath } from "node:url";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+
+const url = process.env.LIFE_TEST_URL;
+if (!url || !process.env.LIFE_TEST_PASSWORD)
+  throw new Error(
+    "Provide LIFE_TEST_URL and LIFE_TEST_PASSWORD for an isolated test installation.",
+  );
+if (!["127.0.0.1", "localhost", "[::1]"].includes(new URL(url).hostname))
+  throw new Error("The check requires a loopback host.");
+const headers = { "Content-Type": "application/json", "X-Life-Request": "1" };
+const login = await fetch(new URL("/api/v1/login", url), {
+  method: "POST",
+  headers,
+  body: JSON.stringify({ password: process.env.LIFE_TEST_PASSWORD }),
+});
+assert.equal(login.status, 204);
+const cookie = login.headers
+  .getSetCookie()
+  .map((s) => s.split(";")[0])
+  .join("; ");
+const sample = { result: [], selection: "synthetic MCP check" };
+const approval = await fetch(new URL("/api/v1/shares", url), {
+  method: "POST",
+  headers: { ...headers, cookie },
+  body: JSON.stringify({ tool: "list_metrics", result: sample }),
+});
+assert.equal(approval.status, 200);
+const { grant } = await approval.json();
+const transport = new StdioClientTransport({
+  command: process.execPath,
+  args: [fileURLToPath(new URL("./server.mjs", import.meta.url))],
+  env: { LIFE_BASE_URL: url },
+});
+const client = new Client({ name: "integration-check", version: "1" });
+try {
+  await client.connect(transport);
+  const { tools } = await client.listTools();
+  assert.equal(tools.length, 8);
+  assert.ok(tools.every((tool) => tool.annotations?.readOnlyHint));
+  const read = await client.callTool({
+    name: "list_metrics",
+    arguments: { grant },
+  });
+  assert.deepEqual(JSON.parse(read.content[0].text), sample);
+  assert.equal(
+    (await client.callTool({ name: "list_metrics", arguments: { grant } }))
+      .isError,
+    true,
+  );
+  console.log(
+    "Eight read-only tools discovered. One-time grant redeemed and replay rejected.",
+  );
+} finally {
+  await client.close();
+}

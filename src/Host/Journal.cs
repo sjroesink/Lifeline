@@ -1,0 +1,277 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using Dapper;
+using Npgsql;
+
+namespace Life;
+
+record EntryInput(
+    Guid Id,
+    string Type,
+    int TypeVersion,
+    DateTimeOffset ObservedAt,
+    DateTimeOffset RecordedAt,
+    string Zone,
+    JsonElement Values
+);
+
+static class Journal
+{
+    internal const string Projection = """
+        id,type,type_version AS "typeVersion", observed_at AS "observedAt", recorded_at AS "recordedAt",
+        ingested_at AS "ingestedAt", zone, values_json AS values,version,input_method AS "inputMethod"
+        """;
+
+    public static void Map(RouteGroupBuilder api)
+    {
+        api.MapGet("/entry-types", (NpgsqlDataSource db) =>
+            Database.List(
+                db,
+                """SELECT key,version,label,fields,key=ANY(@keys) AS "builtIn" FROM entry_types ORDER BY key,version DESC""",
+                new { keys = Catalog.Builtins.Select(type => type.Key).ToArray() }
+            )
+        );
+        api.MapPost("/entry-types", async (EntryType input, NpgsqlDataSource db) =>
+        {
+            Catalog.ValidateType(input);
+            if (Catalog.Builtins.Any(t => t.Key == input.Key))
+                return Results.Conflict(new { error = "This is a built-in type." });
+            await using var c = await db.OpenConnectionAsync();
+            var inserted = await c.ExecuteAsync(
+                """
+                INSERT INTO entry_types(key,version,label,fields)
+                SELECT @key,@version,@label,CAST(@fields AS jsonb)
+                WHERE @version=(SELECT COALESCE(max(version),0)+1 FROM entry_types WHERE key=@key)
+                ON CONFLICT DO NOTHING
+                """,
+                new
+                {
+                    input.Key,
+                    input.Version,
+                    input.Label,
+                    fields = JsonSerializer.Serialize(input.Fields, Database.Json),
+                }
+            );
+            return inserted == 1
+                ? Results.NoContent()
+                : Results.Conflict(new { error = "Reload the current type version." });
+        });
+        api.MapGet("/entries", (DateOnly day, NpgsqlDataSource db, TimeZoneInfo zone) =>
+            Database.List(
+                db,
+                "SELECT "
+                    + Projection
+                    + " FROM entries WHERE NOT deleted AND observed_at>=@start AND observed_at<@end ORDER BY observed_at DESC,id",
+                new
+                {
+                    start = Database.Midnight(day, zone),
+                    end = Database.Midnight(day.AddDays(1), zone),
+                }
+            )
+        );
+        api.MapPost("/entries", (EntryInput input, NpgsqlDataSource db) => Save(input, db, null));
+        api.MapPost("/ai/drafts/confirm", async (EntryInput[] items, NpgsqlDataSource db) =>
+        {
+            if (
+                items.Length is < 1 or > 24
+                || items.Select(e => e.Id).Distinct().Count() != items.Length
+            )
+                throw new ArgumentException("Select 1 to 24 separate drafts.");
+            await using var c = await db.OpenConnectionAsync();
+            await using var tx = await c.BeginTransactionAsync();
+            foreach (var item in items.OrderBy(i => i.Id))
+            {
+                var result = await SaveInTransaction(item, c, tx, null, "ai-confirmed");
+                if (result is IStatusCodeHttpResult { StatusCode: >= 400 })
+                    return result;
+            }
+            await tx.CommitAsync();
+            return Results.Ok(new { count = items.Length });
+        });
+        api.MapPatch(
+            "/entries/{id:guid}",
+            (Guid id, EntryInput input, HttpRequest request, NpgsqlDataSource db) =>
+            {
+                if (id != input.Id)
+                    throw new ArgumentException("Invalid entry ID.");
+                if (!int.TryParse(request.Headers.IfMatch.ToString().Trim('"'), out var expected))
+                    return Task.FromResult(Results.StatusCode(428));
+                return Save(input, db, expected);
+            }
+        );
+        api.MapDelete(
+            "/entries/{id:guid}",
+            async (Guid id, HttpRequest request, NpgsqlDataSource db, Privacy privacy) =>
+            {
+                if (!int.TryParse(request.Headers.IfMatch.ToString().Trim('"'), out var version))
+                    return Results.StatusCode(428);
+                await using var c = await db.OpenConnectionAsync();
+                await using var tx = await c.BeginTransactionAsync();
+                await c.ExecuteAsync(
+                    "SELECT pg_advisory_xact_lock(hashtextextended(CAST(@id AS text),2))",
+                    new { id },
+                    tx
+                );
+                var found = await c.QuerySingleOrDefaultAsync<Guid?>(
+                    "SELECT id FROM entries WHERE id=@id AND version=@version FOR UPDATE",
+                    new { id, version },
+                    tx
+                );
+                if (found == null)
+                    return Results.StatusCode(412);
+                var erasure = new Erasure(id, null);
+                await privacy.Record(erasure);
+                await Privacy.Apply(c, tx, erasure);
+                await tx.CommitAsync();
+                return Results.NoContent();
+            }
+        );
+        api.MapGet("/export", Export);
+    }
+
+    static async Task<IResult> Save(EntryInput input, NpgsqlDataSource db, int? expected)
+    {
+        await using var c = await db.OpenConnectionAsync();
+        await using var tx = await c.BeginTransactionAsync();
+        var result = await SaveInTransaction(input, c, tx, expected);
+        if (result is not IStatusCodeHttpResult { StatusCode: >= 400 })
+            await tx.CommitAsync();
+        return result;
+    }
+
+    static async Task<IResult> SaveInTransaction(
+        EntryInput input,
+        NpgsqlConnection c,
+        NpgsqlTransaction tx,
+        int? expected,
+        string method = "manual"
+    )
+    {
+        if (
+            input.Id == Guid.Empty
+            || input.RecordedAt.Year < 1900
+            || input.ObservedAt.Year < 1900
+            || input.Zone is null
+            || !TimeZoneInfo.TryFindSystemTimeZoneById(input.Zone, out _)
+        )
+            throw new ArgumentException("Check the date and time zone.");
+        await c.ExecuteAsync(
+            "SELECT pg_advisory_xact_lock(hashtextextended(CAST(@id AS text),2))",
+            new { input.Id },
+            tx
+        );
+        if (
+            await c.ExecuteScalarAsync<bool>(
+                "SELECT EXISTS(SELECT FROM erased_entries WHERE id=@id)",
+                new { input.Id },
+                tx
+            )
+        )
+            return Results.StatusCode(410);
+        var schema = await c.QuerySingleOrDefaultAsync<string>(
+            "SELECT fields::text FROM entry_types WHERE key=@type AND version=@typeVersion",
+            input,
+            tx
+        );
+        if (schema == null)
+            throw new ArgumentException("Unknown type version.");
+        Catalog.ValidateValues(
+            JsonSerializer.Deserialize<Field[]>(schema, Database.Json)!,
+            input.Values
+        );
+        var values = JsonSerializer.Serialize(
+            input
+                .Values.EnumerateObject()
+                .OrderBy(p => p.Name, StringComparer.Ordinal)
+                .ToDictionary(p => p.Name, p => p.Value)
+        );
+        var payload = JsonSerializer.Serialize(
+            new
+            {
+                input.Type,
+                input.TypeVersion,
+                when = input.ObservedAt.UtcDateTime,
+                recorded = input.RecordedAt.UtcDateTime,
+                input.Zone,
+                values,
+            }
+        );
+        var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(payload)));
+        var args = new
+        {
+            input.Id,
+            input.Type,
+            input.TypeVersion,
+            observed = input.ObservedAt.UtcDateTime,
+            recorded = input.RecordedAt.UtcDateTime,
+            input.Zone,
+            values,
+            hash,
+            expected,
+            method,
+        };
+        if (expected == null)
+        {
+            var count = await c.ExecuteAsync(
+                """
+                INSERT INTO entries(id,type,type_version,observed_at,recorded_at,zone,values_json,original_hash,input_method)
+                VALUES(@id,@type,@typeVersion,@observed,@recorded,@zone,CAST(@values AS jsonb),@hash,@method) ON CONFLICT DO NOTHING
+                """,
+                args,
+                tx
+            );
+            if (count == 0)
+            {
+                var old = await c.QuerySingleAsync<(string Hash, bool Deleted)>(
+                    "SELECT original_hash,deleted FROM entries WHERE id=@id",
+                    args,
+                    tx
+                );
+                if (old.Deleted)
+                    return Results.StatusCode(410);
+                if (old.Hash != hash)
+                    return Results.Conflict(
+                        new { error = "Another entry already uses this ID with different content." }
+                    );
+            }
+        }
+        else
+        {
+            var changed = await c.ExecuteAsync(
+                """
+                INSERT INTO entry_revisions(entry_id,version,observed_at,values_json)
+                SELECT id,version,observed_at,values_json FROM entries WHERE id=@id AND NOT deleted
+                AND version=@expected AND type=@type AND type_version=@typeVersion FOR UPDATE
+                """,
+                args,
+                tx
+            );
+            if (changed == 0)
+                return Results.StatusCode(412);
+            await c.ExecuteAsync(
+                "UPDATE entries SET observed_at=@observed,zone=@zone,values_json=CAST(@values AS jsonb),version=version+1 WHERE id=@id",
+                args,
+                tx
+            );
+        }
+        return Results.Ok(new { input.Id });
+    }
+
+    static async Task<IResult> Export(NpgsqlDataSource db)
+    {
+        await using var c = await db.OpenConnectionAsync();
+        var json = await c.QuerySingleAsync<string>(
+            """
+            SELECT jsonb_build_object('format','life-export-1','exportedAt',now(),
+              'types',(SELECT coalesce(jsonb_agg(t),'[]') FROM entry_types t),
+              'entries',(SELECT coalesce(jsonb_agg(to_jsonb(e)-'original_hash'-'deleted'),'[]') FROM entries e WHERE NOT deleted),
+              'sources',(SELECT coalesce(jsonb_agg(jsonb_build_object('id',id,'kind',kind,'label',label,'entity',entity)),'[]') FROM sources),
+              'points',(SELECT coalesce(jsonb_agg(p),'[]') FROM points p),
+              'nights',(SELECT coalesce(jsonb_agg(n),'[]') FROM nights n),
+              'experiments',(SELECT coalesce(jsonb_agg(x),'[]') FROM analysis_experiments x))::text
+            """
+        );
+        return Results.File(Encoding.UTF8.GetBytes(json), "application/json", "life-export.json");
+    }
+}
