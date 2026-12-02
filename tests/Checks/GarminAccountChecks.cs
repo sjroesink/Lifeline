@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using Dapper;
 using Microsoft.AspNetCore.DataProtection;
 using Npgsql;
@@ -78,6 +79,42 @@ static class GarminAccountChecks
             throw new Exception(
                 "Key rotation must be shared, private and preserve disabled datasets."
             );
+        var first = today.AddYears(-4);
+        await sql.ExecuteAsync(
+            """
+            INSERT INTO excluded_days VALUES(@weightId,@first::date+1);
+            INSERT INTO sync_jobs(source_id,day,due_at,last_error)
+                VALUES(@weightId,@first::date+2,'infinity','Fixture backoff');
+            INSERT INTO points(source_id,dataset,day,metric,observed_at,value,unit)
+                VALUES(@weightId,'weight',@first::date+2,'weight',now(),72,'kg');
+            UPDATE sources SET next_run='infinity' WHERE id=@weightId
+            """, new { weightId, first });
+        async Task<JsonElement> Extend(DateOnly from)
+        {
+            using var response = await http.PostAsJsonAsync($"connections/{weightId}/sync",
+                new { action = "extend-history", from });
+            response.EnsureSuccessStatusCode();
+            return await response.Content.ReadFromJsonAsync<JsonElement>();
+        }
+        var extensions = await Task.WhenAll(Extend(first), Extend(first.AddDays(40)));
+        var replay = await Extend(first);
+        if (extensions.Sum(r => r.GetProperty("queued").GetInt32()) != today.DayNumber - first.DayNumber - 2
+            || replay.GetProperty("queued").GetInt32() != 0
+            || replay.GetProperty("startDay").GetDateTime().Date != first.ToDateTime(TimeOnly.MinValue)
+            || !await sql.ExecuteScalarAsync<bool>(
+                """
+                SELECT paused AND start_day=@first AND backfill_day=@today::date+1 AND next_run='infinity'
+                    AND NOT EXISTS(SELECT FROM sync_jobs WHERE source_id=@weightId AND day=@first::date+1)
+                    AND EXISTS(SELECT FROM sync_jobs WHERE source_id=@weightId AND day=@first::date+2
+                        AND due_at='infinity' AND last_error='Fixture backoff')
+                    AND EXISTS(SELECT FROM points WHERE source_id=@weightId AND day=@first::date+2 AND value=72)
+                FROM sources WHERE id=@weightId
+                """, new { weightId, first, today }))
+            throw new Exception("Extending history must preserve retries, exclusions, pause, cursor and measurements on concurrent replay.");
+        using var invalid = await http.PostAsJsonAsync($"connections/{weightId}/sync",
+            new { action = "extend-history", from = today.AddDays(1) });
+        if (invalid.StatusCode != HttpStatusCode.BadRequest)
+            throw new Exception("A future history start must be rejected.");
         (
             await http.PostAsJsonAsync($"connections/{weightId}/sync", new { action = "resume" })
         ).EnsureSuccessStatusCode();

@@ -16,11 +16,84 @@ type Source = {
   nextRun: string;
   lastError: string | null;
   oldest: string | null;
+  startDay: string;
   pending: number;
   liveEnabled: boolean;
   liveStatus: string;
   liveReceivedAt: string | null;
 };
+function EarlierHistory({
+  source,
+  reload,
+}: {
+  source: Source;
+  reload: () => Promise<void>;
+}) {
+  const [from, setFrom] = useState("");
+  const [notice, setNotice] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const days = (Date.parse(source.startDay) - Date.parse(from)) / 86400000;
+  return (
+    <details>
+      <summary>{labels.extendHistory}</summary>
+      <p>
+        {labels.currentHistoryStart} <time>{source.startDay}</time>
+      </p>
+      <form
+        onSubmit={async (event) => {
+          event.preventDefault();
+          if (!(days > 0) || busy) return;
+          setBusy(true);
+          setError("");
+          setNotice("");
+          try {
+            const result = await api<{ startDay: string; queued: number }>(
+              "/connections/" + source.id + "/sync",
+              "POST",
+              { action: "extend-history", from },
+            );
+            setNotice(
+              labels.extendedHistoryResult
+                .replace("{date}", result.startDay)
+                .replace("{count}", String(result.queued)),
+            );
+            setFrom("");
+            await reload();
+          } catch (reason) {
+            setError((reason as Error).message);
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        <label>
+          {labels.earlierStartDate}
+          <input
+            type="date"
+            min="1990-01-01"
+            max={dayShift(source.startDay, -1)}
+            required
+            value={from}
+            disabled={busy}
+            onChange={(event) => {
+              setFrom(event.target.value);
+              setNotice("");
+              setError("");
+            }}
+          />
+        </label>
+        {days > 0 && (
+          <p>{labels.earlierHistoryDays.replace("{count}", String(days))}</p>
+        )}
+        {source.paused && <p>{labels.earlierHistoryPaused}</p>}
+        <button disabled={busy || !(days > 0)}>{labels.scheduleHistory}</button>
+      </form>
+      {notice && <p role="status">{notice}</p>}
+      {error && <p role="alert">{error}</p>}
+    </details>
+  );
+}
 export function Manage({
   zone,
   types,
@@ -161,6 +234,9 @@ export function Manage({
                 today={today}
                 nextRun={s.nextRun}
               />
+            )}
+            {s.kind !== "garmin-file" && (
+              <EarlierHistory source={s} reload={load} />
             )}
             <button
               onClick={() => {

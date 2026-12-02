@@ -337,6 +337,28 @@ static class Sources
                             tx
                         );
                         break;
+                    case "extend-history":
+                        if (input.From is not DateOnly earlier || earlier.Year < 1990 ||
+                            earlier > DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, zone)))
+                            throw new ArgumentException("Select a valid historical start date.");
+                        var previous = DateOnly.ParseExact(await c.QuerySingleAsync<string>(
+                            "SELECT start_day::text FROM sources WHERE id=@id", new { id }, tx),
+                            "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+                        var added = 0;
+                        if (earlier < previous)
+                        {
+                            added = await c.ExecuteAsync(
+                                """
+                                INSERT INTO sync_jobs(source_id,day)
+                                SELECT @id,@earlier::date+n FROM generate_series(0,@previous::date-@earlier::date-1) n
+                                WHERE NOT EXISTS(SELECT FROM excluded_days x WHERE x.source_id=@id AND x.day=@earlier::date+n)
+                                ON CONFLICT(source_id,day) DO NOTHING
+                                """, new { id, earlier, previous }, tx);
+                            await c.ExecuteAsync("UPDATE sources SET start_day=@earlier WHERE id=@id",
+                                new { id, earlier }, tx);
+                        }
+                        await tx.CommitAsync();
+                        return Results.Ok(new { startDay = earlier < previous ? earlier : previous, queued = added });
                     case "sync-range":
                         if (input.From is not DateOnly from || input.To is not DateOnly to)
                             throw new ArgumentException("Select the first and last sync dates.");

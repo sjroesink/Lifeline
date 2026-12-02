@@ -38,6 +38,8 @@ If PostgreSQL is outside PATH, pass its binary directory with `-PostgresBin 'C:\
 
 Open [the local Garmin form](http://127.0.0.1:5080/#connect-garmin) on this computer and sign in with the password in `.local/personal/secrets/owner-password`. Create a key in [Garmin Connect](https://connect.garmin.com/app/settings/personalApiToken), paste it under **Garmin Connect** and select **Sleutel opslaan**. Check the datasets to synchronize. New selections default to seven days of history and a six-hour interval. Unchecking a dataset pauses it and preserves its history. After syncing your watch to Garmin Connect, check coverage for a recent completed night in **Beheer**.
 
+To extend an existing source by months or years, open its details under **Beheer → Gegevensbronnen → Eerdere historie ophalen**. Choose an earlier start date and select **Plan eerdere historie**. The worker adds eligible days before the previous start date to its normal queue. Paused sources wait until resumed. Existing jobs keep their retry schedule and erased dates stay excluded.
+
 ### Configure a source
 
 Open **Beheer → Gegevensbronnen** and choose a source, start date and refresh interval. Source status, coverage, retries, credential rotation and a single-day resync are available on the same screen. A background worker processes days in PostgreSQL. Replaying a day uses stable source identities. Historical availability depends on the device, account and retention at the upstream service.
