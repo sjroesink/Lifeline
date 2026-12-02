@@ -381,6 +381,7 @@ try
             await sql.ExecuteScalarAsync<bool>("SELECT bool_and(paused) FROM sources"),
             "restored sources are paused"
         );
+        await GarminFileChecks.Run(http, sql, garmin);
         if (Environment.GetEnvironmentVariable("LIFE_BENCHMARK") == "1")
             await Benchmark.Run(sql, http, garmin, ha, today);
         Console.WriteLine("All checks passed.");

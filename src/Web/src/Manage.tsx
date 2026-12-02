@@ -2,6 +2,7 @@ import labels from "./locales/nl.json";
 import { useEffect, useState } from "react";
 import { EntryType, Field, api, localDate } from "./data";
 import { ReportShare } from "./ReportShare";
+import { GarminFileImport } from "./GarminFiles";
 type Source = {
   id: string;
   kind: string;
@@ -117,25 +118,26 @@ export function Manage({
               />
             </label>
             <div className="actions">
-              {[s.paused ? "resume" : "pause", "sync"].map((action) => (
-                <button
-                  key={action}
-                  onClick={() =>
-                    act(() =>
-                      api("/connections/" + s.id + "/sync", "POST", {
-                        action,
-                        day: range,
-                      }),
-                    )
-                  }
-                >
-                  {action === "sync"
-                    ? labels.fetchDay
-                    : s.paused
-                      ? labels.resume
-                      : labels.pause}
-                </button>
-              ))}
+              {s.kind !== "garmin-file" &&
+                [s.paused ? "resume" : "pause", "sync"].map((action) => (
+                  <button
+                    key={action}
+                    onClick={() =>
+                      act(() =>
+                        api("/connections/" + s.id + "/sync", "POST", {
+                          action,
+                          day: range,
+                        }),
+                      )
+                    }
+                  >
+                    {action === "sync"
+                      ? labels.fetchDay
+                      : s.paused
+                        ? labels.resume
+                        : labels.pause}
+                  </button>
+                ))}
               <button
                 onClick={() =>
                   act(
@@ -170,29 +172,33 @@ export function Manage({
             >
               {labels.removeSelectedDay}
             </button>
-            <label>
-              {labels.replaceKey}
-              <input
-                type="password"
-                autoComplete="new-password"
-                value={rotation}
-                onChange={(e) => setRotation(e.target.value)}
-              />
-            </label>
-            <button
-              disabled={!rotation}
-              onClick={() =>
-                act(async () => {
-                  await api("/connections/" + s.id + "/sync", "POST", {
-                    action: "rotate",
-                    token: rotation,
-                  });
-                  setRotation("");
-                })
-              }
-            >
-              {labels.saveKey}
-            </button>
+            {s.kind !== "garmin-file" && (
+              <>
+                <label>
+                  {labels.replaceKey}
+                  <input
+                    type="password"
+                    autoComplete="new-password"
+                    value={rotation}
+                    onChange={(e) => setRotation(e.target.value)}
+                  />
+                </label>
+                <button
+                  disabled={!rotation}
+                  onClick={() =>
+                    act(async () => {
+                      await api("/connections/" + s.id + "/sync", "POST", {
+                        action: "rotate",
+                        token: rotation,
+                      });
+                      setRotation("");
+                    })
+                  }
+                >
+                  {labels.saveKey}
+                </button>
+              </>
+            )}
             {s.kind === "ha" && (
               <>
                 <label>
@@ -603,6 +609,7 @@ export function Manage({
           </label>
         </details>
       </section>
+      <GarminFileImport onImport={load} />
       <ReportShare />
     </>
   );

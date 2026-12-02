@@ -26,6 +26,7 @@ import { Edit, EntryList, JournalForm, Modal, formTime } from "./JournalForm";
 import { Manage } from "./Manage";
 import { Insights } from "./Insights";
 import { Series } from "./Series";
+import { DayActivities } from "./GarminFiles";
 import { AssistantInput } from "./AssistantInput";
 import "./style.css";
 
@@ -555,7 +556,12 @@ function App() {
             }}
           />
         )}
-        {page === "timeline" && <Series day={day} zone={zone} />}
+        {page === "timeline" && (
+          <>
+            <DayActivities day={day} zone={zone} />
+            <Series day={day} zone={zone} />
+          </>
+        )}
         {page === "insights" && (
           <Insights
             day={day}

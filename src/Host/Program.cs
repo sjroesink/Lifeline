@@ -147,6 +147,7 @@ api.MapPost("/logout", async (HttpContext ctx) =>
 });
 Journal.Map(api);
 Sources.Map(api);
+GarminFiles.Map(api);
 Analysis.Map(api);
 Statistics.Map(api);
 Privacy.Map(api);

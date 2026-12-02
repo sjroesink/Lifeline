@@ -182,7 +182,7 @@ static class PortableArchive
                     await c.ExecuteAsync(
                         $"""
                         INSERT INTO sources({columns},base_url,secret,paused) SELECT {columns},
-                        CASE kind WHEN 'ha' THEN @ha WHEN 'weather' THEN 'https://archive-api.open-meteo.com'
+                        CASE kind WHEN 'garmin-file' THEN '' WHEN 'ha' THEN @ha WHEN 'weather' THEN 'https://archive-api.open-meteo.com'
                         WHEN 'air' THEN 'https://air-quality-api.open-meteo.com'
                         ELSE 'https://personal.connectapi.garmin.com' END,'',true FROM stage
                         """,

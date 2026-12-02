@@ -286,5 +286,22 @@
   "caffeineDifference": "Verschil in mediane slaapduur",
   "selectedDay": "Gekozen dag",
   "throughDay": "Periode tot en met",
-  "calculating": "Berekenen…"
+  "calculating": "Berekenen…",
+  "fitImport": "Garmin-bestanden importeren",
+  "selectGarminFile": "Activiteit, wellnessbestand of accountarchief kiezen",
+  "fitFile": "FIT-bestand of ZIP-archief",
+  "fitPrivacy": "Je eigen server leest de bestanden. Na bevestiging bewaart hij trainingssamenvattingen en ondersteunde wellnessmetingen. GPS-routes en accountgegevens worden overgeslagen.",
+  "fitPreview": "Inhoud controleren",
+  "fitRecognized": "Bestanden met ondersteunde gegevens",
+  "fitUnsupported": "Overgeslagen bestanden",
+  "fitDuplicates": "Eerder gelezen of geïmporteerde bestanden",
+  "fitInvalid": "Beschadigde FIT-bestanden",
+  "fitEligible": "Nieuwe dagdelen per bestand",
+  "fitExcluded": "Eerder verwijderde dagdelen",
+  "fitConfirm": "Getoonde gegevens importeren",
+  "fitImported": "Import voltooid.",
+  "trainingSessions": "Trainingen",
+  "trainingSession": "Training",
+  "fitMatched": "API en bestand komen overeen op starttijd, duur en afstand.",
+  "fitReview": "Meerdere bronnen melden dezelfde starttijd. Controleer deze registraties."
 }

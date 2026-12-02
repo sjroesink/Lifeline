@@ -209,6 +209,10 @@ static class Sources
                 );
                 if (kind == null)
                     return Results.NotFound();
+                if (kind == "garmin-file")
+                    return Results.BadRequest(
+                        new { error = "File imports are managed through the archive importer." }
+                    );
                 switch (input.Action)
                 {
                     case "pause":
