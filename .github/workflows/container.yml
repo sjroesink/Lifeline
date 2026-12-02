@@ -61,6 +61,14 @@ jobs:
           (cd src/Web && npx --no-install playwright install chromium && npx --no-install playwright test)
           node src/Mcp/test.mjs
 
+      - name: Verify encrypted backup and recovery on fresh volumes
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends restic
+          source .env
+          export LIFE_TEST_PASSWORD="$OWNER_PASSWORD"
+          bash tests/restore-drill.sh
+
       - name: Publish the tested image
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
