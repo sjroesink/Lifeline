@@ -26,6 +26,14 @@ test("the owner previews a period summary and releases that exact report", async
   await panel.getByRole("button", { name: labels.previousYear }).click();
   await panel.getByRole("button", { name: labels.calculatePreview }).click();
   await expect(panel.locator("pre")).toContainText("daily-period-summary-v1");
+  const fits = await panel.locator("pre").evaluate((preview) => {
+    const box = preview.getBoundingClientRect();
+    return (
+      box.right <= document.documentElement.clientWidth &&
+      box.height <= window.innerHeight / 2
+    );
+  });
+  expect(fits).toBe(true);
   const preview = JSON.parse(await panel.locator("pre").innerText());
   expect(preview.result.selected.metrics).toHaveLength(4);
   await panel.getByRole("button", { name: labels.grantOnce }).click();

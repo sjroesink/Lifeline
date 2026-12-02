@@ -17,6 +17,7 @@ static class Statistics
     {
         Correlations.Map(api);
         PeriodReports.Map(api);
+        AnomalyReports.Map(api);
         api.MapGet(
             "/analyses/baseline",
             async (string metric, DateOnly day, NpgsqlDataSource db, TimeZoneInfo zone) =>

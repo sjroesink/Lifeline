@@ -15,7 +15,7 @@ const reports: Record<string, string> = {
   search_events: labels.dailyJournal,
   compare_periods: labels.comparePeriods,
   compute_correlation: labels.laggedCorrelation,
-  detect_anomalies: labels.personalBaseline,
+  detect_anomalies: labels.anomalyReport,
   analyze_experiment: labels.experimentResults,
   summarize_period: labels.periodSummary,
 };
@@ -97,7 +97,8 @@ export function ReportShare({
           y +
           "&lag=" +
           lag,
-        detect_anomalies: "/analyses/baseline?day=" + day + "&metric=" + x,
+        detect_anomalies:
+          "/analyses/anomalies?end=" + day + "&days=" + days + "&metric=" + x,
         analyze_experiment: studyId
           ? "/experiments/" +
             studyId +
@@ -373,7 +374,13 @@ export function ReportShare({
         </button>
         {result != null && (
           <>
-            <pre>{JSON.stringify(result, null, 2)}</pre>
+            <pre
+              className="report-preview"
+              tabIndex={0}
+              aria-label={labels.reportPreview}
+            >
+              {JSON.stringify(result, null, 2)}
+            </pre>
             <button
               disabled={!!grant}
               onClick={async () => {

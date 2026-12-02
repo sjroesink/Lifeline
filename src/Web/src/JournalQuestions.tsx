@@ -12,6 +12,7 @@ const questions = {
   energy: labels.weekdayEnergyQuestion,
   temperature: labels.temperatureQuestion,
   illness: labels.illnessQuestion,
+  anomalies: labels.anomalyQuestion,
 };
 type Topic = keyof typeof questions;
 type Answer = [string, string | number][];
@@ -48,6 +49,25 @@ export function JournalQuestions({ day, days }: { day: string; days: number }) {
     setError("");
     try {
       const range = new URLSearchParams({ end: day, days: String(days) });
+      if (topic === "anomalies") {
+        const data = await api<{
+          high: number;
+          low: number;
+          typical: number;
+          missing: number;
+          insufficient: number;
+          zeroMad: number;
+        }>("/analyses/anomalies?metric=rest&" + range);
+        setResult([
+          [labels.higherThanBaseline, data.high],
+          [labels.lowerThanBaseline, data.low],
+          [labels.withinBaseline, data.typical],
+          [labels.noUniqueReading, data.missing],
+          [labels.insufficientBaseline, data.insufficient],
+          [labels.zeroMad, data.zeroMad],
+        ]);
+        return;
+      }
       if (topic === "illness") {
         const data = await api<{
           episodes: number;
@@ -222,6 +242,7 @@ export function JournalQuestions({ day, days }: { day: string; days: number }) {
           </dl>
           {selection === "alcohol" && <p>{labels.alcoholHrvMethod}</p>}
           {selection === "illness" && <p>{labels.illnessMethod}</p>}
+          {selection === "anomalies" && <p>{labels.anomalyMethod}</p>}
         </div>
       )}
     </section>

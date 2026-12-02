@@ -20,7 +20,8 @@ const tools = {
   compare_periods:
     "Compare sleep and recovery across two calendar periods, or compare the owner's selected caffeine exposure groups.",
   compute_correlation: "Lagged Spearman rank correlation with coverage.",
-  detect_anomalies: "Personal baseline derived from preceding days.",
+  detect_anomalies:
+    "Counts of unusually high, low and typical days against the preceding 28 days from the same source, with coverage counts.",
   analyze_experiment: "Baseline and intervention phases of sleep experiments.",
   summarize_period:
     "Period-level sleep and recovery statistics, units, sample counts and missing days.",

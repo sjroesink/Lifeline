@@ -87,6 +87,37 @@ try {
     arguments: { grant: code },
   });
   assert.deepEqual(JSON.parse(delivered.content[0].text), report);
+  const anomalySelection =
+    "/analyses/anomalies?end=2018-01-31&days=30&metric=rest";
+  const anomalyResponse = await fetch(
+    new URL("/api/v1" + anomalySelection, url),
+    { headers: { cookie } },
+  );
+  assert.equal(anomalyResponse.status, 200);
+  const anomalies = {
+    tool: "detect_anomalies",
+    selection: anomalySelection,
+    result: await anomalyResponse.json(),
+  };
+  assert.equal(anomalies.result.method, "rolling-source-mad-v1");
+  assert.equal(
+    ["high", "low", "typical", "missing", "insufficient", "zeroMad"].reduce(
+      (total, key) => total + anomalies.result[key],
+      0,
+    ),
+    30,
+  );
+  const approvalForCounts = await fetch(new URL("/api/v1/shares", url), {
+    method: "POST",
+    headers: { ...headers, cookie },
+    body: JSON.stringify({ tool: anomalies.tool, result: anomalies }),
+  });
+  assert.equal(approvalForCounts.status, 200);
+  const counts = await client.callTool({
+    name: anomalies.tool,
+    arguments: { grant: (await approvalForCounts.json()).grant },
+  });
+  assert.deepEqual(JSON.parse(counts.content[0].text), anomalies);
   assert.equal(
     (await client.callTool({ name: "list_metrics", arguments: { grant } }))
       .isError,
