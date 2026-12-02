@@ -18,6 +18,9 @@ record EntryType(string Key, string Label, Field[] Fields, int Version = 1);
 
 static class Catalog
 {
+    internal static bool IsDayConfirmation(string key) =>
+        key is "complete" or "journal.food_complete" or "journal.headache_free";
+
     internal static readonly EntryType[] Builtins =
     [
         new(
@@ -186,12 +189,17 @@ static class Catalog
             JournalLabels.Get("Note"),
             [new("text", JournalLabels.Get("Text"), "text", true)]
         ),
-        new(
-            "complete",
-            JournalLabels.Get("Beverage log complete"),
-            [new("day", JournalLabels.Get("Confirmed day"), "date", true)]
-        ),
+        DayConfirmation("complete", "Beverage log complete"),
+        DayConfirmation("journal.food_complete", "Food and ingredient log complete"),
+        DayConfirmation("journal.headache_free", "Headache-free day"),
     ];
+
+    static EntryType DayConfirmation(string key, string label) =>
+        new(
+            key,
+            JournalLabels.Get(label),
+            [new("day", JournalLabels.Get("Confirmed day"), "date", true)]
+        );
 
     // Dotted keys are outside the custom type namespace, including on upgraded installations.
     static EntryType Rating(string key, string label) =>

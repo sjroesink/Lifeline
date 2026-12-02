@@ -53,7 +53,7 @@ static class DraftSchema
         };
 
     internal static readonly object Format = For(
-        Catalog.Builtins.Where(t => t.Key != "complete"),
+        Catalog.Builtins.Where(t => !Catalog.IsDayConfirmation(t.Key)),
         24
     );
     internal static readonly object MealFormat = For(

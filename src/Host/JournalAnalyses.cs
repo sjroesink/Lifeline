@@ -17,6 +17,11 @@ static class JournalAnalyses
     internal static void Map(RouteGroupBuilder api)
     {
         api.MapGet(
+            "/analyses/food-headache",
+            (DateOnly end, int days, int hours, NpgsqlDataSource db, TimeZoneInfo zone) =>
+                FoodHeadache.Report(db, zone, RangeStart(end, days), end, hours)
+        );
+        api.MapGet(
             "/analyses/rest-before-illness",
             async (DateOnly end, int days, NpgsqlDataSource db, TimeZoneInfo zone) =>
             {

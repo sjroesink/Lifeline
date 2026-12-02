@@ -110,7 +110,7 @@ static class DraftAssistant
                             );
                             if (
                                 t == null
-                                || t.Key == "complete"
+                                || Catalog.IsDayConfirmation(t.Key)
                                 || (input.Photo != null && (t.Key != "meal" || drafts.Count > 0))
                             )
                                 continue;
@@ -288,7 +288,9 @@ static class DraftAssistant
             )
             + "\nTypes: "
             + JsonSerializer.Serialize(
-                Catalog.Builtins.Where(t => image == null ? t.Key != "complete" : t.Key == "meal"),
+                Catalog.Builtins.Where(t =>
+                    image == null ? !Catalog.IsDayConfirmation(t.Key) : t.Key == "meal"
+                ),
                 Database.Json
             )
             + "\nJournal text:\n"

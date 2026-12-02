@@ -2,9 +2,11 @@ import { useEffect, useState } from "react";
 import { api } from "./data";
 import { BedroomTemperature } from "./BedroomTemperature";
 import { CorrelationExplorer } from "./CorrelationExplorer";
+import { FoodHeadache } from "./FoodHeadache";
 import labels from "./locales/nl.json";
 
 const questions = {
+  food: labels.foodHeadacheQuestion,
   caffeine: labels.caffeineQuestion,
   correlation: labels.correlationQuestion,
   heart: labels.heartQuestion,
@@ -106,6 +108,7 @@ export function JournalQuestions({ day, days }: { day: string; days: number }) {
         return;
       }
       if (
+        topic === "food" ||
         topic === "energy" ||
         topic === "temperature" ||
         topic === "correlation"
@@ -219,6 +222,7 @@ export function JournalQuestions({ day, days }: { day: string; days: number }) {
       {busy && <p role="status">{labels.calculating}</p>}
       {error && <p role="alert">{error}</p>}
       {selection === "energy" && <EnergyWeekdays day={day} days={days} />}
+      {selection === "food" && <FoodHeadache day={day} days={days} />}
       {selection === "correlation" && (
         <CorrelationExplorer day={day} days={days} />
       )}

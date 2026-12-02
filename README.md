@@ -55,6 +55,8 @@ In the correlation matrix, choose a row metric, a column metric and a lag of zer
 
 Meals can contain named ingredients before a portion weight is known. Mark weights as weighed, estimated or reported. For each ingredient, enter per-100 g values and optionally identify the packaging label or table version, or mark the values as estimates. The editor calculates energy, protein, carbohydrate and fat separately and shows the ingredient coverage behind each total. Old entries retain their original values. Weights proposed by AI start as estimates for review.
 
+To explore food and headaches, record ingredients with each meal, log headache onset, and use the entry picker to confirm complete food diaries and whole headache-free days. In **Inzichten**, choose the ingredient and headache question and a 6- or 24-hour window. The report matches each onset day with the same clock time one week earlier and shows ingredient frequencies, usable pairs and reasons for exclusion.
+
 The entry picker includes ratings for concentration, perceived stress, motivation, fatigue, pain and workload, as well as supplements and special events. Start an illness or vacation with the date it began. The timeline carries it forward until its optional last local day, inclusive. Open it from any covered day to correct or close it.
 
 The resting-heart-rate question aligns daily measurements to each logged illness onset and reports seven preceding days plus the onset day. It compares each episode with its own prior median, requires at least 14 reference readings in days −35 through −8 and counts excluded episodes. Each relative day shows the median within-episode difference in bpm and the number of comparable observations.
