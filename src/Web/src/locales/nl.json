@@ -103,6 +103,7 @@
   "year": "Jaar",
   "days": "dagen",
   "sleepDuration": "Slaapduur",
+  "noUnitSpecified": "(geen eenheid opgegeven)",
   "nightSource": "Bron voor deze nacht",
   "chooseNightSource": "Kies een bron",
   "nightSourceUnavailable": "De gekozen bron bevat geen gegevens meer voor deze nacht. De automatische bronkeuze is hersteld.",

@@ -1,6 +1,6 @@
 import labels from "./locales/nl.json";
 import { useEffect, useState } from "react";
-import { api, time } from "./data";
+import { api, seriesPath, time } from "./data";
 type Series = {
   source: string;
   label: string;
@@ -32,14 +32,7 @@ export function Series({ day, zone }: { day: string; zone: string }) {
     let active = true;
     setPoints([]);
     if (s && open)
-      api<Point[]>(
-        "/series/" +
-          s.source +
-          "/points?metric=" +
-          encodeURIComponent(s.metric) +
-          "&day=" +
-          day,
-      )
+      api<Point[]>(seriesPath(s, day))
         .then((r) => {
           if (active) setPoints(r);
         })
@@ -61,7 +54,8 @@ export function Series({ day, zone }: { day: string; zone: string }) {
             <select value={index} onChange={(e) => setIndex(+e.target.value)}>
               {series.map((s, i) => (
                 <option key={i} value={i}>
-                  {s.label} · {s.metric} {s.unit} · {s.first} – {s.last}
+                  {s.label} · {s.metric} {s.unit || labels.noUnitSpecified} ·{" "}
+                  {s.first} – {s.last}
                 </option>
               ))}
             </select>

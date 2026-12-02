@@ -81,6 +81,17 @@ export type Day = {
   stages: Record<string, number>;
   coverage: { source: string; label: string; dataset: string; count: number }[];
 };
+export function seriesPath(
+  series: { source: string; metric: string; unit: string },
+  day: string,
+) {
+  return (
+    "/series/" +
+    series.source +
+    "/points?" +
+    new URLSearchParams({ metric: series.metric, unit: series.unit, day })
+  );
+}
 export class RequestError extends Error {
   constructor(
     public status: number,

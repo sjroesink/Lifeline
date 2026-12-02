@@ -525,6 +525,7 @@ try
             "experiment erasure removes check-ins and persists intent"
         );
         await HomeLiveChecks.Run(http, sql, secret);
+        await HomeStatisticsChecks.Run(http, sql, db, keys, secret, zone);
         var catchup = Guid.NewGuid();
         await sql.ExecuteAsync(
             """

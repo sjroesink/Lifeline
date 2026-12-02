@@ -132,15 +132,21 @@ static class Analysis
         );
         api.MapGet(
             "/series/{source:guid}/points",
-            (Guid source, string metric, DateOnly day, NpgsqlDataSource db) =>
+            (Guid source, string metric, DateOnly day, HttpRequest request, NpgsqlDataSource db) =>
                 Database.List(
                     db,
-                    "SELECT observed_at AS at,value,state,unit FROM points WHERE source_id=@source AND metric=@metric AND day=@day ORDER BY observed_at LIMIT 10000",
+                    """
+                    SELECT observed_at AS at,value,state,unit FROM points WHERE source_id=@source AND metric=@metric AND day=@day
+                        AND (@unit::text IS NULL OR unit=@unit) ORDER BY observed_at,dataset LIMIT 10000
+                    """,
                     new
                     {
                         source,
                         metric,
                         day,
+                        unit = request.Query.TryGetValue("unit", out var value)
+                            ? value.ToString()
+                            : null,
                     }
                 )
         );

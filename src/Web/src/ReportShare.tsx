@@ -1,6 +1,6 @@
 import labels from "./locales/nl.json";
 import { useRef, useState } from "react";
-import { api, localDate } from "./data";
+import { api, localDate, seriesPath } from "./data";
 import { coveragePath } from "./SourceCoverage";
 import {
   PeriodFields,
@@ -74,14 +74,7 @@ export function ReportShare({
         get_coverage: coverageSource
           ? coveragePath(coverageSource, dates.from, dates.to)
           : "",
-        get_series: selected
-          ? "/series/" +
-            selected.source +
-            "/points?day=" +
-            day +
-            "&metric=" +
-            encodeURIComponent(selected.metric)
-          : "",
+        get_series: selected ? seriesPath(selected, day) : "",
         search_events: "/entries?day=" + day,
         compare_periods: compareCaffeine
           ? "/analyses/compare?end=" + day + "&days=" + days
@@ -328,7 +321,7 @@ export function ReportShare({
             >
               {series.map((s, i) => (
                 <option key={i} value={i}>
-                  {s.label} · {s.metric} {s.unit}
+                  {s.label} · {s.metric} {s.unit || labels.noUnitSpecified}
                 </option>
               ))}
             </select>
