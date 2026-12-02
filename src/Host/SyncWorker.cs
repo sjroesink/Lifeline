@@ -183,7 +183,7 @@ sealed class SyncWorker(
         }
         if (
             source.Kind is "garmin" or "garmin-extra"
-            && (batch.Points.Count > 0 || batch.Night != null)
+            && (batch.Points.Count > 0 || batch.Night != null || batch.Dataset == "activities")
         )
             await c.ExecuteAsync(
                 "DELETE FROM points WHERE source_id=@id AND dataset=@dataset AND day=@day",
@@ -228,6 +228,13 @@ sealed class SyncWorker(
             );
         if (!completeWindow)
             return;
+        var activityList = source.Kind == "garmin-extra" && batch.Dataset == "activities";
+        if (activityList)
+            await c.ExecuteAsync(
+                "DELETE FROM source_windows WHERE source_id=@id AND day=@day AND dataset='activities'",
+                args,
+                tx
+            );
         await c.ExecuteAsync(
             """
             INSERT INTO source_windows(source_id,dataset,day,record_count) VALUES(@id,@dataset,@day,@count)
@@ -236,7 +243,7 @@ sealed class SyncWorker(
             new
             {
                 source.Id,
-                batch.Dataset,
+                dataset = activityList ? GarminExtra.VerifiedActivityWindow : batch.Dataset,
                 day,
                 count = batch.Points.Count + (batch.Night == null ? 0 : 1),
             },

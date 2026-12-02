@@ -4,6 +4,8 @@ namespace Life;
 
 static class GarminExtra
 {
+    internal const string VerifiedActivityWindow = "activities-list-v2";
+
     internal static readonly string[] Datasets =
     [
         "summary",
@@ -36,8 +38,10 @@ static class GarminExtra
                 var page = await get(
                     $"/activitylist-service/activities/search/activities?startDate={date}&endDate={date}&start={list.Count}&limit={size}"
                 );
-                if (page.ValueKind == JsonValueKind.Null)
-                    break;
+                if (page.ValueKind != JsonValueKind.Array)
+                    throw new SourceProblem(
+                        "The activity page is not a list. Check the source response."
+                    );
                 list.AddRange(page.EnumerateArray());
                 if (page.GetArrayLength() < size)
                     break;
@@ -66,6 +70,7 @@ static class GarminExtra
     internal static Batch Parse(string dataset, JsonElement data, DateTime midnight)
     {
         var points = new List<Point>();
+        var activityStarts = new HashSet<DateTime>();
         IEnumerable<JsonElement> rows =
             data.ValueKind == JsonValueKind.Array ? data.EnumerateArray() : [data];
         foreach (var row in rows)
@@ -94,7 +99,13 @@ static class GarminExtra
                     break;
                 case "activities":
                     if (row.Instant("startTimeGMT") is not DateTime start)
-                        break;
+                        throw new SourceProblem(
+                            "An activity has no usable start time. Check the source response."
+                        );
+                    if (!activityStarts.Add(start))
+                        throw new SourceProblem(
+                            "Multiple activities share a start time. Check the source response."
+                        );
                     points.Add(
                         new(
                             "activity",

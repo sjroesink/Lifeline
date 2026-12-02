@@ -3,9 +3,11 @@ import { api } from "./data";
 import { BedroomTemperature } from "./BedroomTemperature";
 import { CorrelationExplorer } from "./CorrelationExplorer";
 import { FoodHeadache } from "./FoodHeadache";
+import { TrainingRecovery } from "./TrainingRecovery";
 import labels from "./locales/nl.json";
 
 const questions = {
+  training: labels.trainingRecoveryQuestion,
   food: labels.foodHeadacheQuestion,
   caffeine: labels.caffeineQuestion,
   correlation: labels.correlationQuestion,
@@ -108,6 +110,7 @@ export function JournalQuestions({ day, days }: { day: string; days: number }) {
         return;
       }
       if (
+        topic === "training" ||
         topic === "food" ||
         topic === "energy" ||
         topic === "temperature" ||
@@ -223,6 +226,7 @@ export function JournalQuestions({ day, days }: { day: string; days: number }) {
       {error && <p role="alert">{error}</p>}
       {selection === "energy" && <EnergyWeekdays day={day} days={days} />}
       {selection === "food" && <FoodHeadache day={day} days={days} />}
+      {selection === "training" && <TrainingRecovery day={day} days={days} />}
       {selection === "correlation" && (
         <CorrelationExplorer day={day} days={days} />
       )}
