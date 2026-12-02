@@ -68,7 +68,8 @@ export type Night = {
   movingSeconds?: number | null;
 };
 export type Day = {
-  night: Night;
+  night: Night & { sourceId: string | null };
+  sources: { id: string; label: string }[];
   environment: {
     id: string;
     label: string;
@@ -78,7 +79,7 @@ export type Day = {
   }[];
   beforeSleep: Pick<Entry, "id" | "type" | "values" | "observedAt">[];
   stages: Record<string, number>;
-  coverage: { dataset: string; count: number }[];
+  coverage: { source: string; label: string; dataset: string; count: number }[];
 };
 export class RequestError extends Error {
   constructor(

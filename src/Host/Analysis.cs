@@ -5,18 +5,36 @@ namespace Life;
 
 static class Analysis
 {
-    internal static DynamicParameters Parameters(object range)
+    internal static DynamicParameters Parameters(object range, Guid? preferredSource = null)
     {
         var parameters = new DynamicParameters(range);
         parameters.Add("caffeinated", JournalLabels.Get("Caffeinated"));
         parameters.Add("unknownKind", JournalLabels.Get("Unknown"));
+        parameters.Add("preferredSource", preferredSource, System.Data.DbType.Guid);
         return parameters;
     }
 
     internal const string Daily = """
-        SELECT d.day::date AS day,n.start_at AS "startAt",n.end_at AS "endAt",n.seconds,n.score,
-           (SELECT max(value) FROM points p WHERE p.metric='hrv.night' AND p.day=d.day::date) hrv,
-           (SELECT max(value) FROM points p WHERE p.metric='heart.rest' AND p.day=d.day::date) AS "restingHeart",
+        WITH readings AS (
+            SELECT day,source_id,
+                CASE WHEN count(*) FILTER(WHERE metric='hrv.night')=1
+                    THEN max(value) FILTER(WHERE metric='hrv.night') END hrv,
+                CASE WHEN count(*) FILTER(WHERE metric='heart.rest')=1
+                    THEN max(value) FILTER(WHERE metric='heart.rest') END rest
+            FROM points WHERE day BETWEEN @from AND @to AND value IS NOT NULL
+                AND metric IN ('hrv.night','heart.rest')
+                AND ((metric='hrv.night' AND unit='ms') OR (metric='heart.rest' AND unit='bpm'))
+            GROUP BY day,source_id
+        ), facts AS (
+            SELECT day,source_id,n.day IS NOT NULL AS has_night,n.start_at,n.end_at,n.seconds,n.score,r.hrv,r.rest
+            FROM (SELECT * FROM nights WHERE day BETWEEN @from AND @to) n
+            FULL JOIN readings r USING(day,source_id)
+        ), candidates AS (
+            SELECT day,array_agg(source_id ORDER BY source_id) ids,
+                array_agg(source_id) FILTER(WHERE has_night) night_ids FROM facts GROUP BY day
+        )
+        SELECT d.day::date AS day,choice.id AS "sourceId",c.ids AS "candidateIds",
+           n.start_at AS "startAt",n.end_at AS "endAt",n.seconds,n.score,n.hrv,n.rest AS "restingHeart",
            CASE WHEN n.start_at IS NULL THEN 'unknown'
              WHEN EXISTS(SELECT FROM entries e WHERE NOT deleted AND type IN ('coffee','tea','caffeine') AND observed_at>cutoff AND observed_at<n.start_at
                   AND (type='caffeine' OR values_json->>'kind'=@caffeinated)) THEN 'late'
@@ -28,7 +46,12 @@ static class Analysis
                      AND values_json->>'day'=to_char(checkday,'YYYY-MM-DD'))) THEN 'without'
              ELSE 'unknown' END exposure
         FROM generate_series(CAST(@from AS date)::timestamp,CAST(@to AS date)::timestamp,interval '1 day') d(day)
-        LEFT JOIN nights n ON n.day=d.day::date
+        LEFT JOIN candidates c ON c.day=d.day::date
+        CROSS JOIN LATERAL (SELECT CASE WHEN @preferredSource IS NOT NULL
+            THEN CASE WHEN @preferredSource=ANY(c.ids) THEN @preferredSource END
+            WHEN cardinality(c.night_ids)=1 THEN c.night_ids[1]
+            WHEN cardinality(c.ids)=1 THEN c.ids[1] END AS id) choice
+        LEFT JOIN facts n ON n.day=d.day::date AND n.source_id=choice.id
         CROSS JOIN LATERAL (SELECT n.start_at AT TIME ZONE @zone AS local_start) l
         CROSS JOIN LATERAL (SELECT ((l.local_start::date - CASE WHEN l.local_start::time <= time '14:00' THEN 1 ELSE 0 END)
              + time '14:00') AT TIME ZONE @zone AS cutoff) bounds
@@ -42,7 +65,7 @@ static class Analysis
                 throw new ArgumentException("Select between 1 and 366 days.");
             return Database.List(
                 db,
-                "SELECT * FROM (SELECT daily.*,round(avg(seconds) OVER (ORDER BY day ROWS BETWEEN 6 PRECEDING AND CURRENT ROW)) AS \"movingSeconds\" FROM ("
+                "SELECT * FROM (SELECT day,\"startAt\",\"endAt\",seconds,score,hrv,\"restingHeart\",exposure,round(avg(seconds) OVER (ORDER BY day ROWS BETWEEN 6 PRECEDING AND CURRENT ROW)) AS \"movingSeconds\" FROM ("
                     + Daily
                     + ") daily) r WHERE day>=@displayStart ORDER BY day",
                 Analysis.Parameters(
@@ -56,40 +79,51 @@ static class Analysis
                 )
             );
         });
-        api.MapGet("/days/{day}", async (DateOnly day, NpgsqlDataSource db, TimeZoneInfo zone) =>
-        {
-            await using var c = await db.OpenConnectionAsync();
-            var args = Analysis.Parameters(
-                new
-                {
-                    from = day,
-                    to = day,
-                    day,
-                    zone = zone.Id,
-                }
-            );
-            var json = await c.QuerySingleAsync<string>(
-                """
-                SELECT jsonb_build_object('night',to_jsonb(daily),
-                  'environment',coalesce((SELECT jsonb_agg(to_jsonb(env)) FROM (
-                    SELECT id,label,unit,round((weighted_sum/covered_seconds)::numeric,2) mean,
-                        round((covered_seconds/extract(epoch FROM daily."endAt"-daily."startAt"))::numeric,3) coverage
-                    FROM night_environment(daily."startAt",daily."endAt",@zone)
-                  ) env),'[]'::jsonb),
-                  'beforeSleep',coalesce((SELECT jsonb_agg(to_jsonb(e) ORDER BY e."observedAt") FROM (
-                    SELECT id,type,observed_at AS "observedAt",values_json AS values FROM entries
-                    WHERE NOT deleted AND type IN ('coffee','alcohol','headache') AND observed_at>=daily."startAt"-interval '12 hours'
-                      AND observed_at<daily."startAt") e),'[]'::jsonb),
-                  'stages',coalesce((SELECT jsonb_object_agg(metric,value) FROM points WHERE dataset='sleep' AND day=@day),'{}'::jsonb),
-                  'coverage',coalesce((SELECT jsonb_agg(jsonb_build_object('dataset',dataset,'count',record_count)) FROM source_windows WHERE day=@day),'[]'::jsonb)
-                )::text FROM (
-                """
-                    + Daily
-                    + ") daily",
-                args
-            );
-            return Results.Text(json, "application/json");
-        });
+        api.MapGet(
+            "/days/{day}",
+            async (DateOnly day, Guid? source, NpgsqlDataSource db, TimeZoneInfo zone) =>
+            {
+                await using var c = await db.OpenConnectionAsync();
+                var args = Analysis.Parameters(
+                    new
+                    {
+                        from = day,
+                        to = day,
+                        day,
+                        zone = zone.Id,
+                    },
+                    source
+                );
+                var json = await c.QuerySingleAsync<string>(
+                    """
+                    SELECT jsonb_build_object('night',to_jsonb(daily)-'candidateIds',
+                      'sources',coalesce((SELECT jsonb_agg(jsonb_build_object('id',id,'label',label) ORDER BY label,id)
+                        FROM sources WHERE id=ANY(daily."candidateIds")),'[]'::jsonb),
+                      'environment',coalesce((SELECT jsonb_agg(to_jsonb(env)) FROM (
+                        SELECT id,label,unit,round((weighted_sum/covered_seconds)::numeric,2) mean,
+                            round((covered_seconds/extract(epoch FROM daily."endAt"-daily."startAt"))::numeric,3) coverage
+                        FROM night_environment(daily."startAt",daily."endAt",@zone)
+                      ) env),'[]'::jsonb),
+                      'beforeSleep',coalesce((SELECT jsonb_agg(to_jsonb(e) ORDER BY e."observedAt") FROM (
+                        SELECT id,type,observed_at AS "observedAt",values_json AS values FROM entries
+                        WHERE NOT deleted AND type IN ('coffee','alcohol','headache') AND observed_at>=daily."startAt"-interval '12 hours'
+                          AND observed_at<daily."startAt") e),'[]'::jsonb),
+                      'stages',coalesce((SELECT jsonb_object_agg(metric,value) FROM (
+                          SELECT metric,max(value) value FROM points WHERE source_id=daily."sourceId"
+                              AND dataset='sleep' AND day=@day AND unit='s' AND value IS NOT NULL
+                          GROUP BY metric HAVING count(*)=1) stages),'{}'::jsonb),
+                      'coverage',coalesce((SELECT jsonb_agg(jsonb_build_object('source',s.id,'label',s.label,
+                        'dataset',w.dataset,'count',w.record_count) ORDER BY s.label,s.id,w.dataset)
+                        FROM source_windows w JOIN sources s ON s.id=w.source_id WHERE w.day=@day),'[]'::jsonb)
+                    )::text FROM (
+                    """
+                        + Daily
+                        + ") daily",
+                    args
+                );
+                return Results.Text(json, "application/json");
+            }
+        );
         api.MapGet("/metrics", (NpgsqlDataSource db) =>
             Database.List(
                 db,
@@ -143,7 +177,7 @@ static class Analysis
                     {
                         groups = rows,
                         differenceMinutes = difference,
-                        method = "sleep-caffeine-v1",
+                        method = "sleep-caffeine-v2",
                         zone = zone.Id,
                     }
                 );
@@ -153,11 +187,15 @@ static class Analysis
             Database.List(
                 db,
                 """
-                SELECT e.*, (SELECT max(version) FROM experiment_protocols p WHERE p.experiment_id=e.id) version, (SELECT count(seconds) FROM nights WHERE day>=e.baseline_start AND day<e.change_start) baseline_n,
-                 (SELECT avg(seconds)/60 FROM nights WHERE day>=e.baseline_start AND day<e.change_start) baseline_minutes,
-                 (SELECT count(seconds) FROM nights WHERE day>=e.change_start AND day<=e.end_day) change_n,
-                 (SELECT avg(seconds)/60 FROM nights WHERE day>=e.change_start AND day<=e.end_day) change_minutes
-                FROM analysis_experiments e ORDER BY baseline_start DESC
+                SELECT e.*, (SELECT max(version) FROM experiment_protocols p WHERE p.experiment_id=e.id) version, summary.*
+                FROM analysis_experiments e CROSS JOIN LATERAL (
+                    SELECT count(seconds) FILTER(WHERE day<e.change_start) baseline_n,
+                        avg(seconds) FILTER(WHERE day<e.change_start)/60 baseline_minutes,
+                        count(seconds) FILTER(WHERE day>=e.change_start) change_n,
+                        avg(seconds) FILTER(WHERE day>=e.change_start)/60 change_minutes
+                    FROM (SELECT day,max(seconds) seconds FROM nights WHERE day BETWEEN e.baseline_start AND e.end_day
+                        GROUP BY day HAVING count(*)=1) unique_nights
+                ) summary ORDER BY baseline_start DESC
                 """
             )
         );

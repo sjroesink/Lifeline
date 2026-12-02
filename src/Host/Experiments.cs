@@ -430,7 +430,7 @@ static class Experiments
                     difference = Difference(cleanA, cleanB),
                 },
                 uncertainty,
-                method = "phase-mean-block7-v1",
+                method = "phase-mean-block7-v2",
             }
         );
     }

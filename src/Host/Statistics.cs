@@ -59,7 +59,7 @@ static class Statistics
                         mad,
                         value = values[^1],
                         robustZ = z,
-                        method = "prior-28d-mad-v1",
+                        method = "prior-28d-mad-v2",
                     }
                 );
             }

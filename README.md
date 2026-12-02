@@ -42,6 +42,8 @@ Open [the local Garmin form](http://127.0.0.1:5080/#connect-garmin) on this comp
 
 Open **Beheer → Gegevensbronnen** and choose a source, start date and refresh interval. Source status, coverage, retries, credential rotation and a single-day resync are available on the same screen. A background worker processes days in PostgreSQL. Replaying a day uses stable source identities. Historical availability depends on the device, account and retention at the upstream service.
 
+On **Vandaag**, **Bron voor deze nacht** lets you inspect each source separately when more than one has recovery data for that date. Sleep stages, HRV and resting heart rate come from the displayed source. The day view uses a sole sleep record by default. When two sources report sleep, choose one to inspect it. This choice applies only to the day view. The trend, caffeine comparison, personal baseline and experiment summaries omit unresolved nights.
+
 In the source coverage view, select up to 366 past or current calendar days and choose **Plan import voor deze periode** to fetch that period again. This also works for dates before the initial import. The queue skips erased days and honors existing retry delays and pauses. After downtime, the worker fills intervening days even if a more recent day has already been queued.
 
 | Source | Setup | Data |
@@ -139,7 +141,7 @@ To run the native host, provide `ConnectionStrings__Database` (an Npgsql connect
 
 ## Roadmap status
 
-The optional five-year benchmark seeds 20 independent five-minute sensor histories and runs the normal synchronization worker against a loopback Home Assistant fixture. It checks the report payloads, counts committed imports during each measurement and enforces the two-second day and three-second year targets. On the local Windows test host on 2026-12-02, 10,519,652 points occupied 3,339,329,536 bytes including indexes. Warm HTTP p95 was 20.3 ms for the day overview and 10.5 ms for the 365-day trend, with 20 timed requests and five newly committed import days per route. These timings cover API responses on loopback. Phone rendering, cold caches and the eventual deployment host require separate measurements.
+The optional five-year benchmark seeds 20 independent five-minute sensor histories and runs the normal synchronization worker against a loopback Home Assistant fixture. It checks the report payloads, counts committed imports during each measurement and enforces the two-second day and three-second year targets. On the local Windows test host on 2026-12-02, 10,519,800 points occupied 3,342,876,672 bytes including indexes. Warm HTTP p95 was 20.7 ms for the day overview and 19.1 ms for the 365-day trend, with 20 timed requests and five newly committed import days per route. These timings cover API responses on loopback. Phone rendering, cold caches and the eventual deployment host require separate measurements.
 
 The implemented vertical slice spans offline entry, correction, source ingestion, the combined day view, descriptive analysis and export. Synthetic integrations exercise error recovery, duplicate ingestion, clock changes, erasure and restoration. Release acceptance still requires comparing real account and sensor records, a seven-day phone trial, and testing encrypted restore on the target Linux host.
 

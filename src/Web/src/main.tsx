@@ -61,6 +61,7 @@ function App() {
     ),
     [zone, setZone] = useState(saved("zone", "Europe/Amsterdam"));
   const [day, setDay] = useState(localDate(new Date(), zone)),
+    [nightSource, setNightSource] = useState(""),
     [data, setData] = useState<Day | null>(null),
     [entries, setEntries] = useState<Entry[]>([]),
     [types, setTypes] = useState<EntryType[]>(saved("types", []));
@@ -92,11 +93,22 @@ function App() {
     try {
       await flush();
       const [d, j] = await Promise.all([
-        api<Day>("/days/" + day),
+        api<Day>(
+          "/days/" +
+            day +
+            (nightSource ? "?source=" + encodeURIComponent(nightSource) : ""),
+        ),
         api<Entry[]>("/entries?includeOngoing=true&day=" + day),
       ]);
       if (request === counter.current) {
         setData(d);
+        if (
+          nightSource &&
+          !d.sources?.some((source) => source.id === nightSource)
+        ) {
+          setNightSource("");
+          setMessage(labels.nightSourceUnavailable);
+        }
         setEntries(j);
         setSourceError("");
         setOnline(true);
@@ -113,7 +125,7 @@ function App() {
     } finally {
       if (request === counter.current) setOutbox(await pending());
     }
-  }, [day]);
+  }, [day, nightSource]);
   useEffect(() => {
     api<{ zone: string }>("/session")
       .then((s) => {
@@ -166,6 +178,7 @@ function App() {
   function pickDay(d: string) {
     if (!d || d === day) return;
     setDay(d);
+    setNightSource("");
     setData(null);
     setEntries([]);
   }
@@ -281,6 +294,7 @@ function App() {
       localStorage.removeItem("daglicht." + k);
     setEntries([]);
     setData(null);
+    setNightSource("");
     setTypes([]);
     setFavorites(initialFavorites);
     setLast(null);
@@ -389,6 +403,10 @@ function App() {
       </main>
     );
   const n = data?.night;
+  const recoverySources = data?.sources ?? [];
+  const recoverySource = recoverySources.find(
+    (source) => source.id === n?.sourceId,
+  );
   return (
     <div className="app">
       <aside>
@@ -477,6 +495,22 @@ function App() {
               <div className="night-body">
                 <p className="dateline">{labels.sleepAndRecovery}</p>
                 <h2>{labels.lastNight}</h2>
+                {recoverySources.length > 1 && (
+                  <label>
+                    {labels.nightSource}
+                    <select
+                      value={n?.sourceId ?? ""}
+                      onChange={(event) => setNightSource(event.target.value)}
+                    >
+                      <option value="">{labels.chooseNightSource}</option>
+                      {recoverySources.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
                 <p>
                   {n?.startAt && n.endAt
                     ? time(n.startAt, zone) + " – " + time(n.endAt, zone)
@@ -650,6 +684,7 @@ function App() {
         <Modal title={labels.nightDetails} onClose={() => setNight(false)}>
           <p>
             {day} · {zone}
+            {recoverySource && " · " + recoverySource.label}
           </p>
           <div className="stats">
             <div>
@@ -706,7 +741,11 @@ function App() {
           <p>
             {data?.coverage.length
               ? data.coverage
-                  .map((c) => c.dataset + " (" + c.count + ")")
+                  .map((c) =>
+                    [c.label, c.dataset + " (" + c.count + ")"]
+                      .filter(Boolean)
+                      .join(" · "),
+                  )
                   .join(" · ")
               : labels.dayNotFetched}
           </p>
