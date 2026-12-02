@@ -19,6 +19,7 @@ import {
   pending,
   put,
   revisePending,
+  repeatValues,
   summary,
   time,
 } from "./data";
@@ -89,7 +90,7 @@ function App() {
       await flush();
       const [d, j] = await Promise.all([
         api<Day>("/days/" + day),
-        api<Entry[]>("/entries?day=" + day),
+        api<Entry[]>("/entries?includeOngoing=true&day=" + day),
       ]);
       if (request === counter.current) {
         setData(d);
@@ -146,7 +147,7 @@ function App() {
     };
   }, [auth, load, refreshTypes]);
   function pickDay(d: string) {
-    if (!d) return;
+    if (!d || d === day) return;
     setDay(d);
     setData(null);
     setEntries([]);
@@ -209,7 +210,7 @@ function App() {
         zone,
         type: fav.type,
         typeVersion: type.version,
-        values: { ...fav.values },
+        values: repeatValues(fav.type, fav.values),
       });
     } catch (e) {
       setMessage((e as Error).message);
@@ -271,7 +272,11 @@ function App() {
       zone={zone}
       onOpen={openEntry}
       onRepeat={(e) =>
-        setEditing({ type: e.type, values: { ...e.values }, at: formTime() })
+        setEditing({
+          type: e.type,
+          values: repeatValues(e.type, e.values),
+          at: formTime(),
+        })
       }
     />
   );

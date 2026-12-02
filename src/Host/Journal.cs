@@ -57,18 +57,26 @@ static class Journal
                 ? Results.NoContent()
                 : Results.Conflict(new { error = "Reload the current type version." });
         });
-        api.MapGet("/entries", (DateOnly day, NpgsqlDataSource db, TimeZoneInfo zone) =>
-            Database.List(
-                db,
-                "SELECT "
-                    + Projection
-                    + " FROM entries WHERE NOT deleted AND observed_at>=@start AND observed_at<@end ORDER BY observed_at DESC,id",
-                new
-                {
-                    start = Database.Midnight(day, zone),
-                    end = Database.Midnight(day.AddDays(1), zone),
-                }
-            )
+        api.MapGet(
+            "/entries",
+            (DateOnly day, bool? includeOngoing, NpgsqlDataSource db, TimeZoneInfo zone) =>
+                Database.List(
+                    db,
+                    $"""
+                    SELECT {Projection} FROM entries WHERE NOT deleted AND (
+                        (observed_at>=@start AND observed_at<@end) OR
+                        (@ongoing AND observed_at<@start AND type IN ('journal.illness','journal.vacation') AND
+                         CASE WHEN type IN ('journal.illness','journal.vacation') AND values_json->>'last_day' IS NOT NULL
+                           THEN ((values_json->>'last_day')::date+1)::timestamp AT TIME ZONE zone > @start ELSE true END))
+                    ORDER BY observed_at DESC,id
+                    """,
+                    new
+                    {
+                        start = Database.Midnight(day, zone),
+                        end = Database.Midnight(day.AddDays(1), zone),
+                        ongoing = includeOngoing ?? false,
+                    }
+                )
         );
         api.MapPost("/entries", (EntryInput input, NpgsqlDataSource db) => Save(input, db, null));
         api.MapPost("/ai/drafts/confirm", async (EntryInput[] items, NpgsqlDataSource db) =>
@@ -153,9 +161,14 @@ static class Journal
             || input.RecordedAt.Year < 1900
             || input.ObservedAt.Year < 1900
             || input.Zone is null
-            || !TimeZoneInfo.TryFindSystemTimeZoneById(input.Zone, out _)
+            || !TimeZoneInfo.TryFindSystemTimeZoneById(input.Zone, out var entryZone)
         )
             throw new ArgumentException("Check the date and time zone.");
+        if (
+            input.Type is "journal.illness" or "journal.vacation"
+            && TimeZoneInfo.TryConvertWindowsIdToIanaId(input.Zone, out var ianaZone)
+        )
+            input = input with { Zone = ianaZone };
         await c.ExecuteAsync(
             "SELECT pg_advisory_xact_lock(hashtextextended(CAST(@id AS text),2))",
             new { input.Id },
@@ -180,6 +193,19 @@ static class Journal
             JsonSerializer.Deserialize<Field[]>(schema, Database.Json)!,
             input.Values
         );
+        if (
+            input.Type is "journal.illness" or "journal.vacation"
+            && input.Values.String("last_day") is string lastDay
+        )
+        {
+            var startDay = DateOnly.FromDateTime(
+                TimeZoneInfo.ConvertTime(input.ObservedAt, entryZone).DateTime
+            );
+            if (DateOnly.ParseExact(lastDay, "yyyy-MM-dd") < startDay)
+                throw new ArgumentException(
+                    "The last day must be on or after the local start day."
+                );
+        }
         var values = JsonSerializer.Serialize(
             input
                 .Values.EnumerateObject()

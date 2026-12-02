@@ -55,6 +55,8 @@ In the correlation matrix, choose a row metric, a column metric and a lag of zer
 
 Meals can contain named ingredients before a portion weight is known. Mark weights as weighed, estimated or reported. For each ingredient, enter per-100 g values and optionally identify the packaging label or table version, or mark the values as estimates. The editor calculates energy, protein, carbohydrate and fat separately and shows the ingredient coverage behind each total. Old entries retain their original values. Weights proposed by AI start as estimates for review.
 
+The entry picker includes ratings for concentration, perceived stress, motivation, fatigue, pain and workload, as well as supplements and special events. Start an illness or vacation with the date it began. The timeline carries it forward until its optional last local day, inclusive. Open it from any covered day to correct or close it.
+
 ## Optional AI and read-only reports
 
 For a local text model, set `OLLAMA_URL` to the reachable Ollama server and `OLLAMA_MODEL` to an installed model. For optional external processing, set `GEMINI_KEY` and `GEMINI_MODEL`. Recreate the application service after editing environment settings. The input flow previews the exact payload, requests model processing, and lets the owner edit and confirm individual drafts. Journal, imports and statistical reports work with both providers disabled.

@@ -536,6 +536,7 @@ try
             "downtime schedules all missed days except erased days"
         );
         await JournalAnalysisChecks.Run(http, sql, garmin, ha);
+        await JournalPeriodChecks.Run(http);
         await CorrelationChecks.Run(http, sql, garmin, ha);
         if (Environment.GetEnvironmentVariable("LIFE_BENCHMARK") == "1")
             await Benchmark.Run(sql, http, garmin, secret, today);

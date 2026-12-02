@@ -160,6 +160,27 @@ static class Catalog
             JournalLabels.Get("Energy"),
             [new("score", JournalLabels.Get("Energy"), "scale", true, 1, 5)]
         ),
+        Rating("journal.concentration", "Concentration"),
+        Rating("journal.stress", "Perceived stress"),
+        Rating("journal.motivation", "Motivation"),
+        Rating("journal.fatigue", "Fatigue"),
+        Rating("journal.pain", "Pain"),
+        Rating("journal.workload", "Workload"),
+        Period("journal.illness", "Illness"),
+        Period("journal.vacation", "Vacation"),
+        new(
+            "journal.supplement",
+            JournalLabels.Get("Supplement"),
+            [
+                new("name", JournalLabels.Get("Name"), "text", true),
+                new("dose", JournalLabels.Get("Dose and unit"), "text"),
+            ]
+        ),
+        new(
+            "journal.event",
+            JournalLabels.Get("Special event"),
+            [new("name", JournalLabels.Get("Description"), "text", true)]
+        ),
         new(
             "note",
             JournalLabels.Get("Note"),
@@ -171,6 +192,24 @@ static class Catalog
             [new("day", JournalLabels.Get("Confirmed day"), "date", true)]
         ),
     ];
+
+    // Dotted keys are outside the custom type namespace, including on upgraded installations.
+    static EntryType Rating(string key, string label) =>
+        new(
+            key,
+            JournalLabels.Get(label),
+            [new("score", JournalLabels.Get("Rating (1 low to 5 high)"), "scale", true, 1, 5)]
+        );
+
+    static EntryType Period(string key, string label) =>
+        new(
+            key,
+            JournalLabels.Get(label),
+            [
+                new("name", JournalLabels.Get("Description"), "text"),
+                new("last_day", JournalLabels.Get("Last day (inclusive)"), "date"),
+            ]
+        );
 
     public static void ValidateType(EntryType type)
     {

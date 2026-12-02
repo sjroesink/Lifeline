@@ -7,6 +7,8 @@ import {
   Ingredient,
   Values,
   localDate,
+  isPeriod,
+  repeatValues,
   summary,
   time,
 } from "./data";
@@ -102,6 +104,14 @@ export function JournalForm({
       values,
       version: initial.entry?.version,
     };
+    if (
+      isPeriod(key) &&
+      typeof values.last_day === "string" &&
+      values.last_day < localDate(new Date(entry.observedAt), entry.zone)
+    ) {
+      setError(labels.periodEndBeforeStart);
+      return;
+    }
     setBusy(true);
     setError("");
     try {
@@ -172,7 +182,11 @@ export function JournalForm({
             type="button"
             disabled={!fav.trim()}
             onClick={() => {
-              onFavorite({ name: fav.trim(), type: key, values });
+              onFavorite({
+                name: fav.trim(),
+                type: key,
+                values: repeatValues(key, values),
+              });
               setFav("");
             }}
           >
@@ -239,7 +253,18 @@ export function EntryList({
                 (t) => t.key === e.type && t.version === e.typeVersion,
               )?.label ?? e.type}
             </b>
-            <span>{summary(e)}</span>
+            <span>
+              {isPeriod(e.type)
+                ? [
+                    e.values.name,
+                    localDate(new Date(e.observedAt), e.zone) +
+                      " – " +
+                      (e.values.last_day || labels.periodOpen),
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")
+                : summary(e)}
+            </span>
           </button>
           {pendingIds.has(e.id) && <small>{labels.onDevice}</small>}
           <button className="subtle" onClick={() => onRepeat(e)}>

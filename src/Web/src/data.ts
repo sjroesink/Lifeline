@@ -40,6 +40,13 @@ export type Entry = {
 };
 export type Waiting = { entry: Entry; attempted: boolean; error?: string };
 export type Favorite = { name: string; type: string; values: Values };
+export const isPeriod = (type: string) =>
+  type === "journal.illness" || type === "journal.vacation";
+export function repeatValues(type: string, values: Values) {
+  const copy = { ...values };
+  if (isPeriod(type)) delete copy.last_day;
+  return copy;
+}
 export type Night = {
   day: string;
   startAt: string | null;

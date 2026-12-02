@@ -43,6 +43,8 @@
   "caffeinated": "Cafeïnehoudend",
   "alcohol": "Alcohol",
   "energy": "Energie",
+  "periodOpen": "einde nog open",
+  "periodEndBeforeStart": "De laatste dag moet op of na de lokale begindag vallen.",
   "headache": "Hoofdpijn",
   "ingredients": "Ingrediënten",
   "ingredient": "Ingrediënt",
