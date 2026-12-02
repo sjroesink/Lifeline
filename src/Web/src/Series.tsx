@@ -1,6 +1,7 @@
 import labels from "./locales/nl.json";
 import { useEffect, useState } from "react";
-import { api, seriesPath, time } from "./data";
+import { api, seriesPath } from "./data";
+import { SeriesDay } from "./SeriesDay";
 import { SeriesHistory } from "./SeriesHistory";
 const metricLabels: Record<string, string> = {
   "sleep.respiration": labels.sleepRespiration,
@@ -18,24 +19,17 @@ type Series = {
   first: string;
   last: string;
 };
-type Point = {
-  at: string;
-  value: number | null;
-  state: string | null;
-  unit: string;
-};
 export function Series({ day, zone }: { day: string; zone: string }) {
   const [open, setOpen] = useState(false),
     [series, setSeries] = useState<Series[]>([]),
     [index, setIndex] = useState(0),
     [days, setDays] = useState(1),
-    [points, setPoints] = useState<Point[]>([]),
     [error, setError] = useState("");
   useEffect(() => {
     let active = true;
     if (open) {
       setError("");
-      api<Series[]>("/metrics?byDataset=true")
+      api<Series[]>("/series")
         .then((rows) => {
           if (active) setSeries(rows);
         })
@@ -47,24 +41,6 @@ export function Series({ day, zone }: { day: string; zone: string }) {
       active = false;
     };
   }, [open, day]);
-  useEffect(() => {
-    const s = series[index];
-    let active = true;
-    setPoints([]);
-    if (s && open && days === 1) {
-      setError("");
-      api<Point[]>(seriesPath(s, day))
-        .then((r) => {
-          if (active) setPoints(r);
-        })
-        .catch((e) => {
-          if (active) setError(e.message);
-        });
-    }
-    return () => {
-      active = false;
-    };
-  }, [series, index, day, open, days]);
   return (
     <section className="panel">
       <details onToggle={(e) => setOpen(e.currentTarget.open)}>
@@ -112,22 +88,13 @@ export function Series({ day, zone }: { day: string; zone: string }) {
         {open && series[index] && days > 1 && (
           <SeriesHistory series={series[index]} end={day} days={days} />
         )}
-        {series[index] && days === 1 && (
-          <>
-            <p>
-              {points.length} {labels.pointsOn} {day}
-            </p>
-            <div className="measurements">
-              {points.map((p, i) => (
-                <div className="section-head" key={i}>
-                  <time>{time(p.at, zone)}</time>
-                  <span>
-                    {p.value ?? p.state ?? labels.unknown} {p.unit}
-                  </span>
-                </div>
-              ))}
-            </div>
-          </>
+        {open && series[index] && days === 1 && (
+          <SeriesDay
+            key={seriesPath(series[index], day)}
+            path={seriesPath(series[index], day)}
+            day={day}
+            zone={zone}
+          />
         )}
       </details>
     </section>

@@ -5,7 +5,7 @@ test("the selected series opens a bounded daily chart and exposes gaps in its ta
   page,
 }) => {
   const source = "00000000-0000-4000-8000-000000000001";
-  await page.route("**/api/v1/metrics?byDataset=true", (route) =>
+  await page.route("**/api/v1/series", (route) =>
     route.fulfill({
       json: [
         {
@@ -40,13 +40,44 @@ test("the selected series opens a bounded daily chart and exposes gaps in its ta
       })),
     });
   });
+  await page.route("**/api/v1/series/*/points?*", (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    expect(query.get("pageSize")).toBe("100");
+    expect(query.get("dataset")).toBe("history");
+    const next = query.has("cursor");
+    if (next) expect(query.get("cursor")).toBe("next-fixture");
+    return route.fulfill({
+      json: {
+        points: [
+          {
+            at: next ? "2024-10-27T01:15:00Z" : "2024-10-27T00:15:00Z",
+            dataset: "history",
+            value: next ? 20 : 18,
+            state: null,
+            unit: "°C",
+          },
+        ],
+        nextCursor: next ? null : "next-fixture",
+      },
+    });
+  });
   await page.goto("/");
   await page
     .getByRole("button", { name: labels.timeline, exact: true })
     .click();
   await page.getByLabel(labels.timelineDate).fill("2024-10-27");
   await page.getByText(labels.viewSeries, { exact: true }).click();
-  await page.getByRole("combobox", { name: labels.period, exact: true }).selectOption("7");
+  await expect(page.getByText("18 °C", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: labels.nextMeasurements }).click();
+  await expect(page.getByText("20 °C", { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: labels.nextMeasurements }),
+  ).toHaveCount(0);
+  await page.getByRole("button", { name: labels.previousMeasurements }).click();
+  await expect(page.getByText("18 °C", { exact: true })).toBeVisible();
+  await page
+    .getByRole("combobox", { name: labels.period, exact: true })
+    .selectOption("7");
   await expect(
     page.getByRole("img", { name: labels.seriesHistoryLegend }),
   ).toBeVisible();

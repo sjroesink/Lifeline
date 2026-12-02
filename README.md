@@ -54,6 +54,8 @@ Open the night details on **Vandaag** to see how much time Garmin assigned to ea
 
 Under **Tijdlijn → Meetreeksen bekijken**, select a source series and a period of 7, 30 or 365 days. Each plotted day shows the median and range of its numeric readings in the selected unit. The daily table gives record and numeric counts, including days with state changes only. Gaps remain visible. For sensors that report on change, each reported reading has equal weight in the median.
 
+The single-day view shows up to 100 readings per page. Use **Volgende meetpunten** to continue through the day. Local times include the UTC offset during clock changes. The MCP preview for a series uses the same pages. A grant releases the page visible in the preview.
+
 For the source trial, check a known recent night, a historical month and the earliest period you want to retain. You can enter the values shown in Connect and download the period as a CSV. Sleep comparisons use whole minutes, and the CSV also contains the original seconds. Reference values stay in the open comparison on this device. Download the file before closing the comparison or changing periods. The export contains personal health data.
 
 To compare the installation against fresh responses from the official Garmin API, run the following command on the host. Choose an inclusive range of up to 31 days. It uses the saved key for the enabled sleep and recovery source, reads a local database snapshot and skips excluded dates. It reports match, mismatch, ambiguity and missing counts for each metric, plus the first date in the range with a Garmin value. The optional flag also requests the local date of the oldest recorded activity. An activity may have been entered manually or recorded after the watch was first worn.

@@ -127,38 +127,20 @@ static class Analysis
                 return Results.Text(json, "application/json");
             }
         );
-        api.MapGet("/metrics", (bool? byDataset, NpgsqlDataSource db) =>
+        static Task<IResult> Catalog(NpgsqlDataSource db, bool byDataset)
         {
-            var group = byDataset == true ? ",p.dataset" : "";
+            var group = byDataset ? ",p.dataset" : "";
             return Database.List(db, $"""
                 SELECT p.source_id AS source,s.label,p.metric,p.unit{group},min(p.day) AS first,max(p.day) AS last
                 FROM points p JOIN sources s ON s.id=p.source_id
+                WHERE NOT EXISTS(SELECT FROM excluded_days x WHERE x.source_id=p.source_id AND x.day=p.day)
                 GROUP BY p.source_id,s.label,p.metric,p.unit{group}
                 ORDER BY s.label,p.metric,p.unit{group},p.source_id
                 """);
-        });
-        api.MapGet(
-            "/series/{source:guid}/points",
-            (Guid source, string metric, DateOnly day, string? dataset, HttpRequest request, NpgsqlDataSource db) =>
-                Database.List(
-                    db,
-                    """
-                    SELECT observed_at AS at,value,state,unit FROM points WHERE source_id=@source AND metric=@metric AND day=@day
-                        AND (@unit::text IS NULL OR unit=@unit) AND (@dataset::text IS NULL OR dataset=@dataset)
-                        ORDER BY observed_at,dataset LIMIT 10000
-                    """,
-                    new
-                    {
-                        source,
-                        metric,
-                        day,
-                        dataset,
-                        unit = request.Query.TryGetValue("unit", out var value)
-                            ? value.ToString()
-                            : null,
-                    }
-                )
-        );
+        }
+        api.MapGet("/metrics", (bool? byDataset, NpgsqlDataSource db) => Catalog(db, byDataset == true));
+        api.MapGet("/series", (NpgsqlDataSource db) => Catalog(db, true));
+        api.MapGet("/series/{source:guid}/points", SeriesPoints.Read);
         api.MapGet("/series/{source:guid}/daily", (Guid source, string metric, string dataset,
             DateOnly from, DateOnly to, HttpRequest request, NpgsqlDataSource db) =>
         {

@@ -1,6 +1,6 @@
 import labels from "./locales/nl.json";
 import { useRef, useState } from "react";
-import { api, localDate, seriesPath } from "./data";
+import { api, localDate, seriesPath, readMeasurementPage } from "./data";
 import { coveragePath } from "./SourceCoverage";
 import {
   PeriodFields,
@@ -34,7 +34,13 @@ export function ReportShare({
     [y, setY] = useState("hrv"),
     [lag, setLag] = useState(0);
   const [series, setSeries] = useState<
-      { source: string; label: string; metric: string; unit: string }[]
+      {
+        source: string;
+        label: string;
+        metric: string;
+        unit: string;
+        dataset: string;
+      }[]
     >([]),
     [index, setIndex] = useState(0);
   const [dates, setDates] = useState(() =>
@@ -46,15 +52,21 @@ export function ReportShare({
     kind === "summarize_period" ||
     (kind === "compare_periods" && !compareCaffeine);
   const revision = useRef(0);
+  const [pointPage, setPointPage] = useState<{
+    cursors: (string | null)[];
+    next: string | null;
+  } | null>(null);
   const [result, setResult] = useState<{
       tool: string;
       selection: string;
+      page?: number;
       result: unknown;
     } | null>(null),
     [grant, setGrant] = useState(""),
     [error, setError] = useState("");
   const reset = () => {
     revision.current++;
+    setPointPage(null);
     setResult(null);
     setGrant("");
     setError("");
@@ -63,7 +75,7 @@ export function ReportShare({
     { id: string; name: string; version: number }[]
   >([]);
   const [studyId, setStudyId] = useState("");
-  async function preview() {
+  async function preview(cursors: (string | null)[] = [null]) {
     reset();
     const current = revision.current;
     try {
@@ -101,7 +113,18 @@ export function ReportShare({
         summarize_period: periodPath(dates, false),
       };
       if (!query[kind]) throw new Error(labels.selectAvailableSeries);
-      let data = await api(query[kind]);
+      let data: unknown;
+      if (kind === "get_series") {
+        const page = await readMeasurementPage(
+          query[kind],
+          cursors[cursors.length - 1],
+        );
+        if (current !== revision.current) return;
+        setPointPage({ cursors, next: page.nextCursor });
+        data = page.points;
+      } else {
+        data = await api(query[kind]);
+      }
       if (kind === "analyze_experiment") {
         const {
           id,
@@ -127,7 +150,12 @@ export function ReportShare({
         };
       }
       if (current === revision.current)
-        setResult({ tool: kind, selection: query[kind], result: data });
+        setResult({
+          tool: kind,
+          selection: query[kind],
+          ...(kind === "get_series" && { page: cursors.length }),
+          result: data,
+        });
     } catch (e) {
       if (current === revision.current) setError((e as Error).message);
     }
@@ -204,7 +232,7 @@ export function ReportShare({
               }
               if (e.target.value === "get_series")
                 try {
-                  setSeries(await api("/metrics"));
+                  setSeries(await api("/series"));
                 } catch (err) {
                   setError((err as Error).message);
                 }
@@ -321,7 +349,8 @@ export function ReportShare({
             >
               {series.map((s, i) => (
                 <option key={i} value={i}>
-                  {s.label} · {s.metric} {s.unit || labels.noUnitSpecified}
+                  {s.label} · {s.metric} {s.unit || labels.noUnitSpecified} ·{" "}
+                  {s.dataset}
                 </option>
               ))}
             </select>
@@ -361,10 +390,30 @@ export function ReportShare({
             (kind === "get_coverage" &&
               !sources.some((s) => s.id === coverageSource))
           }
-          onClick={preview}
+          onClick={() => void preview()}
         >
           {labels.calculatePreview}
         </button>
+        {pointPage && (
+          <div className="actions">
+            {pointPage.cursors.length > 1 && (
+              <button
+                onClick={() => void preview(pointPage.cursors.slice(0, -1))}
+              >
+                {labels.previousMeasurements}
+              </button>
+            )}
+            {pointPage.next && (
+              <button
+                onClick={() =>
+                  void preview([...pointPage.cursors, pointPage.next])
+                }
+              >
+                {labels.nextMeasurements}
+              </button>
+            )}
+          </div>
+        )}
         {result != null && (
           <>
             <pre

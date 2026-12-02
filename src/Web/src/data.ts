@@ -95,6 +95,21 @@ export function seriesPath(
   if (series.dataset) query.set("dataset", series.dataset);
   return "/series/" + series.source + "/points?" + query;
 }
+export type MeasurementPage = {
+  points: {
+    at: string;
+    dataset: string;
+    value: number | null;
+    state: string | null;
+    unit: string;
+  }[];
+  nextCursor: string | null;
+};
+export function readMeasurementPage(path: string, cursor: string | null) {
+  const query = new URLSearchParams({ pageSize: "100" });
+  if (cursor) query.set("cursor", cursor);
+  return api<MeasurementPage>(path + "&" + query);
+}
 export class RequestError extends Error {
   constructor(
     public status: number,

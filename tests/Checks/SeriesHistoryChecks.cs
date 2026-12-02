@@ -9,6 +9,7 @@ static class SeriesHistoryChecks
 {
     internal static async Task Run(HttpClient api, NpgsqlConnection sql, Guid source)
     {
+        await CheckPages(api, sql, source);
         await sql.ExecuteAsync("""
             INSERT INTO points(source_id,dataset,day,metric,observed_at,value,state,unit) VALUES
                 (@source,'history','2018-10-28','fixture.history','2018-10-28T00:15Z',18,NULL,'°C'),
@@ -33,7 +34,9 @@ static class SeriesHistoryChecks
             || (await api.GetAsync(path)).StatusCode != HttpStatusCode.BadRequest
             || (await api.GetAsync(path.Replace("2018-10-30", "2020-10-30") + "&unit=")).StatusCode != HttpStatusCode.BadRequest)
             throw new Exception("Series history must support unitless zeroes and enforce the unit and range.");
-        var catalog = await api.GetFromJsonAsync<JsonElement>("metrics?byDataset=true");
+        var catalog = await api.GetFromJsonAsync<JsonElement>("series");
+        if (catalog.GetRawText() != (await api.GetFromJsonAsync<JsonElement>("metrics?byDataset=true")).GetRawText())
+            throw new Exception("The explicit series catalog must match the existing dataset-specific catalog.");
         if (catalog.EnumerateArray().Count(r => r.String("metric") == "fixture.history" && r.String("unit") == "°C") != 2)
             throw new Exception("Each resolution must be independently selectable.");
         await sql.ExecuteAsync("""
@@ -41,5 +44,50 @@ static class SeriesHistoryChecks
             DELETE FROM excluded_days WHERE source_id=@source AND day='2018-10-30';
             """, new { source });
         Console.WriteLine("OK calendar series history, repeated clock hours, units, distinct resolutions, missing values and erasures");
+    }
+
+    static async Task CheckPages(HttpClient api, NpgsqlConnection sql, Guid source)
+    {
+        await sql.ExecuteAsync("""
+            INSERT INTO points(source_id,dataset,day,metric,observed_at,value,unit)
+            SELECT @source,dataset,'2018-10-28','fixture.dense',
+                timestamptz '2018-10-28T01:15Z' + i * interval '1 microsecond',
+                i*2+offset_value,'' FROM generate_series(0,5000) i
+                CROSS JOIN (VALUES('a',0),('b',1)) v(dataset,offset_value)
+            """, new { source });
+        var path = $"series/{source}/points?metric=fixture.dense&day=2018-10-28&unit=";
+        var legacy = await api.GetFromJsonAsync<JsonElement>(path);
+        if (legacy.GetArrayLength() != 10000 || legacy[0].TryGetProperty("dataset", out _))
+            throw new Exception("Unpaged point requests must retain their original array contract.");
+        var expected = 0;
+        string? cursor = null;
+        do
+        {
+            var page = await api.GetFromJsonAsync<JsonElement>(path + "&pageSize=999" +
+                (cursor == null ? "" : "&cursor=" + cursor));
+            var points = page.GetProperty("points");
+            if (points.GetArrayLength() is 0 or > 999)
+                throw new Exception("The server must enforce the page size.");
+            foreach (var point in points.EnumerateArray())
+                if (point.Number("value") != expected++)
+                    throw new Exception("Keyset pages must retain every dataset at the same instant, in order.");
+            cursor = page.String("nextCursor");
+            if (expected == 999)
+            {
+                if (cursor == null || (await api.GetAsync(path + "&dataset=a&cursor=" + cursor)).StatusCode != HttpStatusCode.BadRequest)
+                    throw new Exception("A cursor must remain bound to its original selection.");
+                await sql.ExecuteAsync("""
+                    INSERT INTO points(source_id,dataset,day,metric,observed_at,value,unit)
+                    VALUES(@source,'a','2018-10-28','fixture.dense','2018-10-28T01:14Z',-1,'')
+                    """, new { source });
+            }
+        } while (cursor != null && expected <= 10002);
+        if (expected != 10002 || cursor != null)
+            throw new Exception("The final short page must end the sequence beyond 10,000 readings.");
+        foreach (var invalid in new[] { "pageSize=0", "pageSize=1001", "cursor=%%%", "cursor=bnVsbA" })
+            if ((await api.GetAsync(path + "&" + invalid)).StatusCode != HttpStatusCode.BadRequest)
+                throw new Exception("Malformed cursors and unsupported page sizes must be rejected.");
+        await sql.ExecuteAsync("DELETE FROM points WHERE source_id=@source AND metric='fixture.dense'", new { source });
+        Console.WriteLine("OK precise, bounded series pagination beyond 10,000 readings across overlapping datasets");
     }
 }
