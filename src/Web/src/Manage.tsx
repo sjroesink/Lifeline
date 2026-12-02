@@ -2,6 +2,7 @@ import labels from "./locales/nl.json";
 import { useEffect, useState } from "react";
 import { EntryType, Field, api, localDate } from "./data";
 import { ReportShare } from "./ReportShare";
+import { GarminAccount } from "./GarminAccount";
 import { GarminFileImport } from "./GarminFiles";
 type Source = {
   id: string;
@@ -29,15 +30,15 @@ export function Manage({
 }) {
   const [sources, setSources] = useState<Source[]>([]),
     [message, setMessage] = useState(""),
-    [kind, setKind] = useState("garmin"),
+    [kind, setKind] = useState("ha"),
     [token, setToken] = useState(""),
-    [label, setLabel] = useState("Garmin Connect"),
+    [label, setLabel] = useState<string>(labels.roomSensor),
     [entity, setEntity] = useState(""),
     [entities, setEntities] = useState<{ id: string; unit: string }[]>([]),
     [start, setStart] = useState(
       localDate(new Date(Date.now() - 6 * 86400000)),
     ),
-    [interval, setInterval] = useState(360);
+    [interval, setInterval] = useState(5);
   const [name, setName] = useState(""),
     [fields, setFields] = useState<Field[]>([
       {
@@ -90,6 +91,7 @@ export function Manage({
       )}
       <section className="panel">
         <h2>{labels.dataSources}</h2>
+        <GarminAccount sources={sources} reload={load} />
         {!sources.length && <p className="muted">{labels.connectionHint}</p>}
         {sources.map((s) => (
           <details key={s.id}>
@@ -175,7 +177,7 @@ export function Manage({
             >
               {labels.removeSelectedDay}
             </button>
-            {s.kind !== "garmin-file" && (
+            {s.kind === "ha" && (
               <>
                 <label>
                   {labels.replaceKey}
@@ -275,22 +277,8 @@ export function Manage({
             </ul>
           </details>
         )}
-        <details
-          open={location.hash === "#connect-garmin" || undefined}
-          id="connect-garmin"
-        >
-          <summary>{labels.connectSource}</summary>
-          {kind.startsWith("garmin") && (
-            <p>
-              <a
-                href="https://connect.garmin.com/app/settings/personalApiToken"
-                target="_blank"
-                rel="noreferrer"
-              >
-                {labels.createGarminKey}
-              </a>
-            </p>
-          )}
+        <details>
+          <summary>{labels.connectOtherSource}</summary>
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -315,7 +303,7 @@ export function Manage({
                   const k = e.target.value;
                   setKind(k);
                   setToken("");
-                  setEntity(k === "garmin-extra" ? "summary" : "");
+                  setEntity("");
                   setEntities([]);
                   setLabel(
                     (
@@ -323,15 +311,12 @@ export function Manage({
                         ha: labels.roomSensor,
                         weather: labels.weather,
                         air: labels.airQuality,
-                        "garmin-extra": labels.extraGarmin,
                       } as Record<string, string>
-                    )[k] ?? "Garmin Connect",
+                    )[k] ?? labels.roomSensor,
                   );
                   setInterval(k === "ha" ? 5 : 360);
                 }}
               >
-                <option value="garmin">{labels.garminRecovery}</option>
-                <option value="garmin-extra">{labels.garminAdditional}</option>
                 <option value="ha">{labels.homeAssistant}</option>
                 <option value="weather">{labels.historicalWeather}</option>
                 <option value="air">{labels.pollenAndAir}</option>
@@ -367,28 +352,6 @@ export function Manage({
                   onChange={(e) => setEntity(e.target.value)}
                 />
                 <small>{labels.locationDisclosure}</small>
-              </label>
-            )}
-            {kind === "garmin-extra" && (
-              <label>
-                {labels.dataset}
-                <select
-                  value={entity}
-                  onChange={(e) => setEntity(e.target.value)}
-                >
-                  {Object.entries({
-                    summary: labels.dailyStepsStress,
-                    weight: labels.weight,
-                    vo2: labels.vo2max,
-                    activities: labels.activitiesAndLoad,
-                    battery: labels.bodyBattery,
-                    spo2: labels.spo2,
-                  }).map(([v, n]) => (
-                    <option key={v} value={v}>
-                      {n}
-                    </option>
-                  ))}
-                </select>
               </label>
             )}
             {kind === "ha" && (

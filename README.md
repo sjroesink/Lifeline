@@ -34,7 +34,7 @@ pwsh -File deploy/start-local.ps1
 
 If PostgreSQL is outside PATH, pass its binary directory with `-PostgresBin 'C:\path\to\PostgreSQL\bin'`. The launcher starts a dedicated loopback-only database and app. It keeps records, encryption keys and random passwords in the git-ignored `.local/personal` directory. Run the last command again after a reboot.
 
-Open [the local Garmin form](http://127.0.0.1:5080/#connect-garmin) on this computer and sign in with the password in `.local/personal/secrets/owner-password`. Create a key in [Garmin Connect](https://connect.garmin.com/app/settings/personalApiToken), paste it into the form, review the start date and select **Verbinden**. After syncing your watch to Garmin Connect, check the last successful sync and coverage for a recent completed night in **Beheer**.
+Open [the local Garmin form](http://127.0.0.1:5080/#connect-garmin) on this computer and sign in with the password in `.local/personal/secrets/owner-password`. Create a key in [Garmin Connect](https://connect.garmin.com/app/settings/personalApiToken), paste it under **Garmin Connect** and select **Sleutel opslaan**. Check the datasets to synchronize. New selections default to seven days of history and a six-hour interval. Unchecking a dataset pauses it and preserves its history. After syncing your watch to Garmin Connect, check coverage for a recent completed night in **Beheer**.
 
 ### Configure a source
 
@@ -42,7 +42,7 @@ Open **Beheer → Gegevensbronnen** and choose a source, start date and refresh 
 
 | Source | Setup | Data |
 | --- | --- | --- |
-| Garmin Connect | Create a Personal API key in Garmin Connect, then enter it in the source form. | Nightly sleep and stages, HRV and heart rate. Additional selectable datasets cover daily summaries, weight, activities, VO₂ max, Body Battery and SpO₂ when supplied. |
+| Garmin Connect | Store one Personal API key per installation. Select datasets under **Beheer → Garmin Connect**. Replace an expired key here and reselect any paused datasets you want to resume. On upgrade, the owner's most recently successful Garmin source supplies the shared key. | Nightly sleep and stages, HRV and heart rate form one selection. Daily summaries, weight, activities, VO₂ max, Body Battery and SpO₂ can each be selected separately when available. |
 | Garmin file export | In **Beheer → Garmin-bestanden importeren**, preview a FIT file or a ZIP, including an account export containing nested uploaded-files ZIPs. Confirm the preview to import. | The official Garmin FIT SDK reads session summaries, timestamped wellness heart rate and available walking/running step counters. The timeline groups matching file/API workouts by start, duration and distance. Conflicting candidates remain visible. |
 | Home Assistant | Set `HA_URL` to an address reachable from the app container, recreate the app service, then enter an access token and select an entity. Enable live updates per entity in **Beheer**. | A filtered WebSocket subscription captures state changes. Reconnects and polling share the same point identities. Selected entity history with hourly Recorder statistics where available. Discovery returns IDs and units. |
 | Open-Meteo | Select weather or air quality and enter approximate coordinates. | Historical weather, sunshine and pressure, or air quality, UV and pollen where available. The app sends rounded coordinates and records provider estimates. |

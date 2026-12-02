@@ -163,12 +163,12 @@ static class PortableArchive
             await using var c = await db.OpenConnectionAsync(ct);
             await using var tx = await c.BeginTransactionAsync(ct);
             await c.ExecuteAsync(
-                "LOCK TABLE sources,entry_types,entries,analysis_experiments IN ACCESS EXCLUSIVE MODE",
+                "LOCK TABLE garmin_account,sources,entry_types,entries,analysis_experiments IN ACCESS EXCLUSIVE MODE",
                 transaction: tx
             );
             if (
                 await c.ExecuteScalarAsync<bool>(
-                    "SELECT EXISTS(SELECT FROM entries) OR EXISTS(SELECT FROM sources) OR EXISTS(SELECT FROM analysis_experiments) OR EXISTS(SELECT FROM entry_types WHERE NOT (key=ANY(@keys)))",
+                    "SELECT EXISTS(SELECT FROM entries) OR EXISTS(SELECT FROM sources) OR EXISTS(SELECT FROM garmin_account) OR EXISTS(SELECT FROM analysis_experiments) OR EXISTS(SELECT FROM entry_types WHERE NOT (key=ANY(@keys)))",
                     new { keys = Catalog.Builtins.Select(t => t.Key).ToArray() },
                     tx
                 )

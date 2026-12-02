@@ -55,7 +55,9 @@ sealed class SyncWorker(
         );
         var s = await c.QuerySingleOrDefaultAsync<SourceRow>(
             """
-            SELECT id,kind,base_url AS BaseUrl,secret,entity,interval_minutes AS IntervalMinutes,failures
+            SELECT id,kind,base_url AS BaseUrl,
+              CASE WHEN kind IN ('garmin','garmin-extra') THEN (SELECT secret FROM garmin_account) ELSE secret END AS secret,
+              entity,interval_minutes AS IntervalMinutes,failures
             FROM sources s WHERE NOT paused AND next_run<=now()
               AND EXISTS(SELECT FROM sync_jobs j WHERE j.source_id=s.id AND j.due_at<=now())
             ORDER BY last_success NULLS FIRST FOR UPDATE SKIP LOCKED LIMIT 1

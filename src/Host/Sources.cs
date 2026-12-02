@@ -11,7 +11,7 @@ namespace Life;
 record SourceInput(
     string Kind,
     string Label,
-    string Token,
+    string? Token,
     string Entity,
     DateOnly StartDay,
     int IntervalMinutes
@@ -38,6 +38,20 @@ record SourceRow(
 
 static class Sources
 {
+    static bool UsesGarminAccount(string kind) => kind is "garmin" or "garmin-extra";
+
+    static string ProtectKey(IDataProtectionProvider keys, string? token)
+    {
+        if (string.IsNullOrWhiteSpace(token) || token.Length > 8192)
+            throw new ArgumentException("Enter a valid credential.");
+        return keys.CreateProtector("source-credentials").Protect(token.Trim());
+    }
+
+    const string SaveGarminKey = """
+        INSERT INTO garmin_account(secret) VALUES(@secret)
+        ON CONFLICT(singleton) DO UPDATE SET secret=EXCLUDED.secret
+        """;
+
     internal static string HomeUrl(IConfiguration cfg)
     {
         if (
@@ -57,6 +71,26 @@ static class Sources
 
     public static void Map(RouteGroupBuilder api)
     {
+        api.MapGet("/garmin/account", async (NpgsqlDataSource db) =>
+        {
+            await using var c = await db.OpenConnectionAsync();
+            return new
+            {
+                configured = await c.ExecuteScalarAsync<bool>(
+                    "SELECT EXISTS(SELECT FROM garmin_account)"
+                ),
+            };
+        });
+        api.MapPut(
+            "/garmin/account",
+            async (DiscoverInput input, NpgsqlDataSource db, IDataProtectionProvider keys) =>
+            {
+                var secret = ProtectKey(keys, input.Token);
+                await using var c = await db.OpenConnectionAsync();
+                await c.ExecuteAsync(SaveGarminKey, new { secret });
+                return Results.NoContent();
+            }
+        );
         api.MapGet("/connections", (NpgsqlDataSource db) =>
             Database.List(
                 db,
@@ -125,7 +159,7 @@ static class Sources
                 var environment = input.Kind is "weather" or "air";
                 if (
                     input.Kind is not ("garmin" or "garmin-extra" or "ha" or "weather" or "air")
-                    || (!environment && string.IsNullOrWhiteSpace(input.Token))
+                    || (input.Kind == "ha" && string.IsNullOrWhiteSpace(input.Token))
                     || string.IsNullOrWhiteSpace(input.Label)
                     || input.Label.Length > 100
                     || input.StartDay.Year < 1990
@@ -147,11 +181,45 @@ static class Sources
                 if (input.Kind == "garmin-extra" && !GarminExtra.Datasets.Contains(input.Entity))
                     throw new ArgumentException("Select a Garmin dataset.");
                 var id = Guid.NewGuid();
-                var secret = environment
-                    ? ""
-                    : keys.CreateProtector("source-credentials").Protect(input.Token.Trim());
+                var secret = input.Kind == "ha" ? ProtectKey(keys, input.Token) : "";
                 await using var c = await db.OpenConnectionAsync();
                 await using var tx = await c.BeginTransactionAsync();
+                if (UsesGarminAccount(input.Kind))
+                {
+                    // Older clients submit a key with the first source.
+                    if (!string.IsNullOrWhiteSpace(input.Token))
+                        await c.ExecuteAsync(
+                            "INSERT INTO garmin_account(secret) VALUES(@credential) ON CONFLICT DO NOTHING",
+                            new { credential = ProtectKey(keys, input.Token) },
+                            tx
+                        );
+                    var credential = await c.QuerySingleOrDefaultAsync<string>(
+                        "SELECT secret FROM garmin_account FOR UPDATE",
+                        transaction: tx
+                    );
+                    if (credential == null)
+                        return Results.Conflict(
+                            new { error = "Save the Garmin account key first." }
+                        );
+                    if (
+                        !string.IsNullOrWhiteSpace(input.Token)
+                        && keys.CreateProtector("source-credentials").Unprotect(credential)
+                            != input.Token.Trim()
+                    )
+                        return Results.Conflict(
+                            new { error = "Use account settings to replace the Garmin key." }
+                        );
+                    if (
+                        await c.ExecuteScalarAsync<bool>(
+                            "SELECT EXISTS(SELECT FROM sources WHERE kind=@kind AND (kind='garmin' OR entity=@entity))",
+                            new { input.Kind, input.Entity },
+                            tx
+                        )
+                    )
+                        return Results.Conflict(
+                            new { error = "This Garmin dataset is already configured." }
+                        );
+                }
                 var ok = await c.ExecuteAsync(
                     """
                     INSERT INTO sources(id,kind,label,base_url,secret,entity,interval_minutes,start_day,backfill_day)
@@ -242,10 +310,12 @@ static class Sources
                         );
                         break;
                     case "rotate":
-                        if (string.IsNullOrWhiteSpace(input.Token))
-                            throw new ArgumentException("Enter the new credential.");
-                        var secret = keys.CreateProtector("source-credentials")
-                            .Protect(input.Token.Trim());
+                        var secret = ProtectKey(keys, input.Token);
+                        if (UsesGarminAccount(kind))
+                        {
+                            await c.ExecuteAsync(SaveGarminKey, new { secret }, tx);
+                            secret = "";
+                        }
                         await c.ExecuteAsync(
                             "UPDATE sources SET secret=@secret,paused=false,failures=0,last_error=NULL,next_run=now() WHERE id=@id",
                             new { id, secret },
@@ -291,6 +361,16 @@ static class Sources
                         );
                         goto case "resume";
                     case "resume":
+                        if (
+                            UsesGarminAccount(kind)
+                            && !await c.ExecuteScalarAsync<bool>(
+                                "SELECT EXISTS(SELECT FROM garmin_account)",
+                                transaction: tx
+                            )
+                        )
+                            return Results.Conflict(
+                                new { error = "Save the Garmin account key first." }
+                            );
                         await c.ExecuteAsync(
                             "UPDATE sources SET paused=false,next_run=now(),failures=0 WHERE id=@id",
                             new { id },

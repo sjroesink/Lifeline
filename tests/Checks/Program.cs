@@ -61,6 +61,19 @@ try
                 today,
             }
         );
+    // Recreate the previous schema state in this disposable database and run the real upgrade.
+    await sql.ExecuteAsync(
+        "DROP TABLE garmin_account; DELETE FROM migrations WHERE name LIKE '%.011.sql'"
+    );
+    await Database.Initialize(db);
+    Check(
+        await sql.ExecuteScalarAsync<string>("SELECT secret FROM garmin_account") == secret
+            && await sql.ExecuteScalarAsync<string>(
+                "SELECT secret FROM sources WHERE id=@garmin",
+                new { garmin }
+            ) == "",
+        "upgrade reuses the protected Garmin key and preserves the source identity"
+    );
     var fixture = new Fixture(today, zone);
     var reader = new SourceReader(fixture, keys, zone);
     var worker = new SyncWorker(db, reader, zone, NullLogger<SyncWorker>.Instance);
@@ -118,6 +131,8 @@ try
     start.Environment["OWNER_PASSWORD"] = password;
     start.Environment["LOCAL_HTTP"] = "true";
     start.Environment["KEY_DIRECTORY"] = keyPath.FullName;
+    start.Environment["HTTPS_PROXY"] = "http://127.0.0.1:1";
+    start.Environment["NO_PROXY"] = "localhost,127.0.0.1";
     using var process = Process.Start(start)!;
     var childErrors = new StringBuilder();
     process.OutputDataReceived += (_, _) => { };
@@ -355,7 +370,9 @@ try
             "excluded source period"
         );
         // Only this test's newly created, randomly named database is cleared.
-        await sql.ExecuteAsync("TRUNCATE sources,entries,analysis_experiments CASCADE");
+        await sql.ExecuteAsync(
+            "TRUNCATE garmin_account,sources,entries,analysis_experiments CASCADE"
+        );
         using var zip = new ByteArrayContent(archive);
         zip.Headers.ContentType = new("application/zip");
         var imported = await http.PostAsync("archive/import", zip);
@@ -425,6 +442,7 @@ try
         );
         if (Environment.GetEnvironmentVariable("LIFE_BENCHMARK") == "1")
             await Benchmark.Run(sql, http, garmin, ha, today);
+        await GarminAccountChecks.Run(http, sql, keys, today);
         Console.WriteLine("All checks passed.");
     }
     finally
