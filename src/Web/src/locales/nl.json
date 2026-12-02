@@ -188,6 +188,7 @@
   "datasetCoverage": "Dekking per dataset",
   "measurementsLower": "metingen",
   "connectSource": "Bron koppelen",
+  "createGarminKey": "Persoonlijke API-sleutel aanmaken in Garmin Connect ↗",
   "sourceScheduled": "Bron ingepland.",
   "source": "Bron",
   "roomSensor": "Kamersensor",

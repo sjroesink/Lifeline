@@ -53,7 +53,9 @@ function Brand() {
 }
 function App() {
   const [auth, setAuth] = useState<"wait" | "login" | "owner">("wait"),
-    [page, setPage] = useState<Page>("today"),
+    [page, setPage] = useState<Page>(() =>
+      location.hash === "#connect-garmin" ? "settings" : "today",
+    ),
     [zone, setZone] = useState(saved("zone", "Europe/Amsterdam"));
   const [day, setDay] = useState(localDate(new Date(), zone)),
     [data, setData] = useState<Day | null>(null),

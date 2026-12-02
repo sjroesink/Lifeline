@@ -21,6 +21,23 @@ Sign in on a trusted device using `OWNER_PASSWORD`. Open the app online once to 
 
 ## Connect data sources
 
+### Test Garmin locally on Windows
+
+Use PowerShell 7.4 or newer, the .NET 10 SDK, Node.js and a PostgreSQL installation with `pg_ctl.exe` on PATH. From the repository root, run:
+
+```powershell
+npm ci --prefix src/Web
+npm run build --prefix src/Web
+dotnet publish src/Host/Life.csproj -c Release -o .local/personal/app
+pwsh -File deploy/start-local.ps1
+```
+
+If PostgreSQL is outside PATH, pass its binary directory with `-PostgresBin 'C:\path\to\PostgreSQL\bin'`. The launcher starts a dedicated loopback-only database and app. It keeps records, encryption keys and random passwords in the git-ignored `.local/personal` directory. Run the last command again after a reboot.
+
+Open [the local Garmin form](http://127.0.0.1:5080/#connect-garmin) on this computer and sign in with the password in `.local/personal/secrets/owner-password`. Create a key in [Garmin Connect](https://connect.garmin.com/app/settings/personalApiToken), paste it into the form, review the start date and select **Verbinden**. After syncing your watch to Garmin Connect, check the last successful sync and coverage for a recent completed night in **Beheer**.
+
+### Configure a source
+
 Open **Beheer → Gegevensbronnen** and choose a source, start date and refresh interval. Source status, coverage, retries, credential rotation and a single-day resync are available on the same screen. A background worker processes days in PostgreSQL. Replaying a day uses stable source identities. Historical availability depends on the device, account and retention at the upstream service.
 
 | Source | Setup | Data |

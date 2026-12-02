@@ -275,8 +275,22 @@ export function Manage({
             </ul>
           </details>
         )}
-        <details>
+        <details
+          open={location.hash === "#connect-garmin" || undefined}
+          id="connect-garmin"
+        >
           <summary>{labels.connectSource}</summary>
+          {kind.startsWith("garmin") && (
+            <p>
+              <a
+                href="https://connect.garmin.com/app/settings/personalApiToken"
+                target="_blank"
+                rel="noreferrer"
+              >
+                {labels.createGarminKey}
+              </a>
+            </p>
+          )}
           <form
             onSubmit={(e) => {
               e.preventDefault();
