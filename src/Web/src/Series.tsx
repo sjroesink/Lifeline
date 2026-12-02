@@ -10,10 +10,21 @@ const metricLabels: Record<string, string> = {
   "spo2.hourly": labels.oxygenHourly,
   "spo2.sleep": labels.oxygenSleep,
 };
+const seriesKey = (s: SeriesDescriptor) =>
+  JSON.stringify([s.source, s.dataset, s.metric, s.unit]);
+const seriesLabel = (s: SeriesDescriptor) =>
+  [
+    s.label,
+    metricLabels[s.metric] ?? s.metric,
+    s.unit || labels.noUnitSpecified,
+    s.dataset,
+  ].join(" · ");
+
 export function Series({ day, zone }: { day: string; zone: string }) {
   const [open, setOpen] = useState(false),
     [series, setSeries] = useState<SeriesDescriptor[]>([]),
-    [index, setIndex] = useState(0),
+    [primaryKey, setPrimaryKey] = useState(""),
+    [secondaryKey, setSecondaryKey] = useState(""),
     [days, setDays] = useState(1),
     [error, setError] = useState("");
   useEffect(() => {
@@ -22,7 +33,16 @@ export function Series({ day, zone }: { day: string; zone: string }) {
       setError("");
       listSeries()
         .then((rows) => {
-          if (active) setSeries(rows);
+          if (active) {
+            setSeries(rows);
+            setPrimaryKey((current) =>
+              rows.some((s) => seriesKey(s) === current)
+                ? current
+                : rows[0]
+                  ? seriesKey(rows[0])
+                  : "",
+            );
+          }
         })
         .catch((e) => {
           if (active) setError(e.message);
@@ -32,6 +52,18 @@ export function Series({ day, zone }: { day: string; zone: string }) {
       active = false;
     };
   }, [open, day]);
+  const primary = series.find((s) => seriesKey(s) === primaryKey) ?? series[0];
+  const secondary = series.find(
+    (s) => seriesKey(s) === secondaryKey && s !== primary,
+  );
+  function option(s: SeriesDescriptor) {
+    return (
+      <option key={seriesKey(s)} value={seriesKey(s)}>
+        {seriesLabel(s)} · {s.first} – {s.last}
+      </option>
+    );
+  }
+
   return (
     <section className="panel">
       <details onToggle={(e) => setOpen(e.currentTarget.open)}>
@@ -40,27 +72,20 @@ export function Series({ day, zone }: { day: string; zone: string }) {
         {series.length ? (
           <label>
             {labels.series}
-            <select value={index} onChange={(e) => setIndex(+e.target.value)}>
-              {series.map((s, i) => (
-                <option key={i} value={i}>
-                  {s.label} · {metricLabels[s.metric] ?? s.metric}{" "}
-                  {s.unit || labels.noUnitSpecified} ·{" "}
-                  {series.some(
-                    (other) =>
-                      other.source === s.source &&
-                      other.metric === s.metric &&
-                      other.unit === s.unit &&
-                      other.dataset !== s.dataset,
-                  ) && s.dataset + " · "}
-                  {s.first} – {s.last}
-                </option>
-              ))}
+            <select
+              value={primary && seriesKey(primary)}
+              onChange={(e) => {
+                setPrimaryKey(e.target.value);
+                if (e.target.value === secondaryKey) setSecondaryKey("");
+              }}
+            >
+              {series.map(option)}
             </select>
           </label>
         ) : (
           <p>{labels.noSeries}</p>
         )}
-        {series[index] && (
+        {primary && (
           <label>
             {labels.period}
             <select
@@ -76,13 +101,32 @@ export function Series({ day, zone }: { day: string; zone: string }) {
             </select>
           </label>
         )}
-        {open && series[index] && days > 1 && (
-          <SeriesHistory series={series[index]} end={day} days={days} />
+        {days > 1 && series.length > 1 && (
+          <label>
+            {labels.compareWithSeries}
+            <select
+              value={secondary ? seriesKey(secondary) : ""}
+              onChange={(e) => setSecondaryKey(e.target.value)}
+            >
+              <option value="">{labels.singleSeries}</option>
+              {series.filter((s) => s !== primary).map(option)}
+            </select>
+          </label>
         )}
-        {open && series[index] && days === 1 && (
+        {open && primary && days > 1 && (
+          <SeriesHistory
+            series={primary}
+            comparison={secondary}
+            title={seriesLabel(primary)}
+            comparisonTitle={secondary ? seriesLabel(secondary) : ""}
+            end={day}
+            days={days}
+          />
+        )}
+        {open && primary && days === 1 && (
           <SeriesDay
-            key={seriesPath(series[index], day)}
-            series={series[index]}
+            key={seriesPath(primary, day)}
+            series={primary}
             day={day}
             zone={zone}
           />

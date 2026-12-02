@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ownerApi, requireData, dayShift } from "./data";
+import { ownerApi, requireData, dayShift, type SeriesDescriptor } from "./data";
 import labels from "./locales/nl.json";
 
 import type { components } from "./owner-api";
@@ -9,17 +9,12 @@ const number = new Intl.NumberFormat("nl-NL", { maximumSignificantDigits: 5 });
 const display = (value: number | null) =>
   value == null ? "—" : number.format(value);
 
-export function SeriesHistory({
-  series,
-  end,
-  days,
-}: {
-  series: { source: string; dataset: string; metric: string; unit: string };
-  end: string;
-  days: number;
-}) {
-  const { source, dataset, metric, unit } = series;
-  const from = dayShift(end, 1 - days);
+function useDailySeries(
+  series: SeriesDescriptor | undefined,
+  from: string,
+  end: string,
+) {
+  const { source, dataset, metric, unit } = series ?? {};
   const path = JSON.stringify([source, dataset, metric, unit, from, end]);
   const [report, setReport] = useState<{
     path: string;
@@ -27,6 +22,8 @@ export function SeriesHistory({
     error?: string;
   }>();
   useEffect(() => {
+    if (source == null || dataset == null || metric == null || unit == null)
+      return;
     let active = true;
     ownerApi
       .GET("/api/v1/series/{source}/daily", {
@@ -46,9 +43,24 @@ export function SeriesHistory({
       active = false;
     };
   }, [path, source, dataset, metric, unit, from, end]);
-  if (report?.path !== path) return <p role="status">{labels.calculating}</p>;
-  if (report.error) return <p role="alert">{report.error}</p>;
-  const rows = report.rows;
+  return report?.path === path ? report : undefined;
+}
+
+function HistoryChart({
+  rows,
+  title,
+  days,
+  from,
+  end,
+  unit,
+}: {
+  rows: Summary[];
+  title: string;
+  days: number;
+  from: string;
+  end: string;
+  unit: string;
+}) {
   const measured = rows.filter((r) => r.minimum != null && r.maximum != null);
   const low = Math.min(...measured.map((r) => r.minimum!));
   const high = Math.max(...measured.map((r) => r.maximum!));
@@ -56,6 +68,7 @@ export function SeriesHistory({
     high === low ? 52 : 100 - 96 * ((v - low) / (high - low));
   return (
     <div>
+      <h3>{title}</h3>
       <p>
         {from} – {end} · {rows.filter((r) => r.records > 0).length} / {days}{" "}
         {labels.daysWithRecords}
@@ -69,7 +82,7 @@ export function SeriesHistory({
           <svg
             viewBox="0 -6 500 129"
             role="img"
-            aria-label={labels.seriesHistoryLegend}
+            aria-label={title + " · " + labels.seriesHistoryLegend}
           >
             <text x="0" y={y(high) + 4}>
               {display(high)}
@@ -85,10 +98,13 @@ export function SeriesHistory({
             <text x="496" y="120" textAnchor="end">
               {end}
             </text>
-            {rows.map((r, i) => {
+            {rows.map((r) => {
               if (r.median == null || r.minimum == null || r.maximum == null)
                 return null;
-              const x = 62 + (434 * i) / (days - 1);
+              const x =
+                62 +
+                (434 * ((Date.parse(r.day) - Date.parse(from)) / 86400000)) /
+                  (days - 1);
               return (
                 <g key={r.day}>
                   <title>
@@ -103,21 +119,109 @@ export function SeriesHistory({
           </svg>
         </figure>
       )}
-      <details>
-        <summary>{labels.seriesDailyTable}</summary>
+    </div>
+  );
+}
+
+export function SeriesHistory({
+  series,
+  comparison,
+  title,
+  comparisonTitle,
+  end,
+  days,
+}: {
+  series: SeriesDescriptor;
+  comparison?: SeriesDescriptor;
+  title: string;
+  comparisonTitle: string;
+  end: string;
+  days: number;
+}) {
+  const from = dayShift(end, 1 - days);
+  const primary = useDailySeries(series, from, end);
+  const secondary = useDailySeries(comparison, from, end);
+  const rows = primary?.rows ?? [];
+  const comparing = !!comparison && !!secondary && !secondary.error;
+  const byDay = new Map(secondary?.rows.map((r) => [r.day, r]));
+  const pairedDays = rows.filter(
+    (r) => r.median != null && byDay.get(r.day)?.median != null,
+  ).length;
+  const groupHeaders = [
+    labels.recordCount,
+    labels.numericValues,
+    labels.medianValue,
+  ];
+  const headers = comparing
+    ? [...groupHeaders, ...groupHeaders]
+    : [
+        labels.date,
+        labels.recordCount,
+        labels.numericValues,
+        labels.minimum,
+        labels.medianValue,
+        labels.maximum,
+      ];
+  return (
+    <div>
+      {!primary && <p role="status">{labels.calculating}</p>}
+      {primary?.error && <p role="alert">{primary.error}</p>}
+      {primary && !primary.error && (
+        <HistoryChart
+          rows={rows}
+          title={title}
+          unit={series.unit}
+          from={from}
+          end={end}
+          days={days}
+        />
+      )}
+      {comparison && !secondary && <p role="status">{labels.calculating}</p>}
+      {secondary?.error && <p role="alert">{secondary.error}</p>}
+      {comparison && secondary && comparing && (
+        <>
+          <HistoryChart
+            rows={secondary.rows}
+            title={comparisonTitle}
+            unit={comparison.unit}
+            from={from}
+            end={end}
+            days={days}
+          />
+          {primary && !primary.error && (
+            <p>
+              {labels.pairedSeriesDays
+                .replace("{paired}", String(pairedDays))
+                .replace("{days}", String(days))}
+            </p>
+          )}
+        </>
+      )}
+      <details
+        hidden={!primary || !!primary.error || (!!comparison && !secondary)}
+      >
+        <summary>
+          {comparing ? labels.compareSeriesTable : labels.seriesDailyTable}
+        </summary>
         <div className="series-days">
           <table className="analysis-table">
             <thead>
+              {comparing && (
+                <tr>
+                  <th rowSpan={2} scope="col">
+                    {labels.date}
+                  </th>
+                  <th scope="colgroup" colSpan={3}>
+                    {title}
+                  </th>
+                  <th scope="colgroup" colSpan={3}>
+                    {comparisonTitle}
+                  </th>
+                </tr>
+              )}
               <tr>
-                {[
-                  labels.date,
-                  labels.recordCount,
-                  labels.numericValues,
-                  labels.minimum,
-                  labels.medianValue,
-                  labels.maximum,
-                ].map((heading) => (
-                  <th key={heading} scope="col">
+                {headers.map((heading, i) => (
+                  <th key={i} scope="col">
                     {heading}
                   </th>
                 ))}
@@ -129,9 +233,17 @@ export function SeriesHistory({
                   <th scope="row">{r.day}</th>
                   <td>{r.records}</td>
                   <td>{r.numeric}</td>
-                  <td>{display(r.minimum)}</td>
+                  {!comparing && <td>{display(r.minimum)}</td>}
                   <td>{display(r.median)}</td>
-                  <td>{display(r.maximum)}</td>
+                  {comparing ? (
+                    <>
+                      <td>{byDay.get(r.day)?.records ?? "—"}</td>
+                      <td>{byDay.get(r.day)?.numeric ?? "—"}</td>
+                      <td>{display(byDay.get(r.day)?.median ?? null)}</td>
+                    </>
+                  ) : (
+                    <td>{display(r.maximum)}</td>
+                  )}
                 </tr>
               ))}
             </tbody>

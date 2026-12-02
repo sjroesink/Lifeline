@@ -1,6 +1,122 @@
 import { expect, test } from "./owner";
 import labels from "../src/locales/nl.json" with { type: "json" };
 
+test("two sources align by calendar day and retain their units, gaps and selections", async ({
+  page,
+}) => {
+  const first = {
+    source: "00000000-0000-4000-8000-000000000011",
+    label: "Fixture watch",
+    metric: "hrv.night",
+    dataset: "hrv",
+    unit: "ms",
+    first: "2024-10-21",
+    last: "2024-10-28",
+  };
+  const second = {
+    ...first,
+    source: "00000000-0000-4000-8000-000000000012",
+    label: "Fixture room",
+    metric: "environment",
+    dataset: "history",
+    unit: "°C",
+  };
+  let requests = 0;
+  await page.route("**/api/v1/series", (route) =>
+    route.fulfill({
+      json: ++requests === 1 ? [first, second] : [second, first],
+    }),
+  );
+  await page.route("**/api/v1/series/*/points?*", (route) =>
+    route.fulfill({ json: { points: [], nextCursor: null } }),
+  );
+  await page.route("**/api/v1/series/*/daily?*", (route) => {
+    const url = new URL(route.request().url());
+    const room = url.pathname.includes(second.source);
+    const series = room ? second : first;
+    for (const key of ["dataset", "metric", "unit"] as const)
+      expect(url.searchParams.get(key)).toBe(series[key]);
+    const from = Date.parse(url.searchParams.get("from")!);
+    const rows = Array.from({ length: 7 }, (_, i) => {
+      const day = new Date(from + i * 86400000).toISOString().slice(0, 10);
+      const value = room
+        ? i === 6
+          ? 0
+          : i === 4
+            ? 18
+            : null
+        : i === 6
+          ? 52
+          : i === 5
+            ? 54
+            : null;
+      return {
+        day,
+        records: value !== null || (i === 5 && room) ? 1 : 0,
+        numeric: value !== null ? 1 : 0,
+        median: value,
+        minimum: value,
+        maximum: value,
+      };
+    });
+    return route.fulfill({ json: room ? rows.reverse() : rows });
+  });
+  await page.goto("/");
+  await page
+    .getByRole("button", { name: labels.timeline, exact: true })
+    .click();
+  await page.getByLabel(labels.timelineDate).fill("2024-10-27");
+  await page.getByText(labels.viewSeries, { exact: true }).click();
+  await page
+    .getByRole("combobox", { name: labels.period, exact: true })
+    .selectOption("7");
+  const compare = page.getByRole("combobox", {
+    name: labels.compareWithSeries,
+    exact: true,
+  });
+  await compare.selectOption({ index: 1 });
+  await expect(
+    page.getByText(
+      labels.pairedSeriesDays.replace("{paired}", "1").replace("{days}", "7"),
+    ),
+  ).toBeVisible();
+  const charts = page.locator("figure.series-history");
+  await expect(charts).toHaveCount(2);
+  await expect(charts.first().locator("figcaption")).toContainText("ms");
+  await expect(charts.last().locator("figcaption")).toContainText("°C");
+  const x = await charts
+    .first()
+    .locator("g")
+    .filter({ hasText: "2024-10-27" })
+    .locator("circle")
+    .getAttribute("cx");
+  await expect(
+    charts
+      .last()
+      .locator("g")
+      .filter({ hasText: "2024-10-27" })
+      .locator("circle"),
+  ).toHaveAttribute("cx", x!);
+  await page.getByText(labels.compareSeriesTable, { exact: true }).click();
+  const table = page.getByRole("table").filter({ hasText: second.label });
+  await expect(
+    table.getByRole("row", { name: /2024-10-26/ }).getByRole("cell"),
+  ).toHaveText(["1", "1", "54", "1", "0", "—"]);
+  await expect(
+    table.getByRole("row", { name: /2024-10-27/ }).getByRole("cell"),
+  ).toHaveText(["1", "1", "52", "1", "1", "0"]);
+  await page.getByLabel(labels.timelineDate).fill("2024-10-28");
+  await expect(
+    table.getByRole("row", { name: /2024-10-28/ }).getByRole("cell"),
+  ).toHaveText(["1", "1", "52", "1", "1", "0"]);
+  expect(requests).toBeGreaterThan(1);
+  await compare.selectOption("");
+  await expect(charts).toHaveCount(1);
+  await expect(
+    page.getByText(labels.seriesDailyTable, { exact: true }),
+  ).toBeVisible();
+});
+
 test("the selected series opens a bounded daily chart and exposes gaps in its table", async ({
   page,
 }) => {
