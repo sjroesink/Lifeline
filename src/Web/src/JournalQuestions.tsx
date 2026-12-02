@@ -4,6 +4,7 @@ import { BedroomTemperature } from "./BedroomTemperature";
 import { CorrelationExplorer } from "./CorrelationExplorer";
 import { FoodHeadache } from "./FoodHeadache";
 import { TrainingRecovery } from "./TrainingRecovery";
+import { questionRange } from "./questionRange";
 import labels from "./locales/nl.json";
 
 const questions = {
@@ -24,7 +25,13 @@ const normalize = (text: string) =>
   text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 const topics = Object.keys(questions) as Topic[];
 
-export function JournalQuestions({ day, days }: { day: string; days: number }) {
+export function JournalQuestions({
+  day: anchor,
+  days: defaultDays,
+}: {
+  day: string;
+  days: number;
+}) {
   const [query, setQuery] = useState("");
   const [selection, setSelection] = useState<Topic | null>(null);
   const [result, setResult] = useState<Answer>([]);
@@ -32,12 +39,18 @@ export function JournalQuestions({ day, days }: { day: string; days: number }) {
   const [error, setError] = useState("");
 
   // Free text stays on the device. Only the selected, parameterized report goes to the server.
-  const tokens = normalize(query)
+  const period = questionRange(query, anchor, defaultDays);
+  const { to: day, days } = period;
+  const tokens = normalize(period.search)
     .split(/\W+/)
-    .filter((word) => word.length >= 3);
+    .filter(
+      (word) => word.length >= 3 && !labels.questionStopWords.includes(word),
+    );
   const matches = topics
     .map((topic) => {
-      const words = normalize(questions[topic]).split(/\W+/);
+      const words = normalize(
+        questions[topic] + " " + labels.questionKeywords[topic],
+      ).split(/\W+/);
       const score = tokens.filter((token) =>
         words.some((word) => word.startsWith(token)),
       ).length;
@@ -206,14 +219,38 @@ export function JournalQuestions({ day, days }: { day: string; days: number }) {
           setError("");
         }}
       />
-      <p>
-        {matches.length ? labels.chooseQuestion : labels.noMatchingQuestion}
-      </p>
+      {period.valid ? (
+        <p>
+          {labels.questionPeriod} · <time>{period.from}</time> –{" "}
+          <time>{period.to}</time>
+          {period.explicit && (
+            <>
+              {" "}
+              · {labels.questionAnchor} {anchor}
+            </>
+          )}
+          {!query && (
+            <>
+              <br />
+              {labels.questionRangeTip}
+            </>
+          )}
+        </p>
+      ) : (
+        <p role="status">{labels.questionRangeHelp}</p>
+      )}
+      {period.valid && (
+        <p>
+          {matches.length ? labels.chooseQuestion : labels.noMatchingQuestion}
+        </p>
+      )}
       <div className="actions">
         {matches.map(({ topic }) => (
           <button
             type="button"
-            disabled={busy}
+            disabled={
+              busy || !period.valid || (topic === "correlation" && days < 7)
+            }
             key={topic}
             aria-pressed={selection === topic}
             onClick={() => answer(topic)}
@@ -222,6 +259,14 @@ export function JournalQuestions({ day, days }: { day: string; days: number }) {
           </button>
         ))}
       </div>
+      {period.valid &&
+        days < 7 &&
+        matches.some((m) => m.topic === "correlation") && (
+          <small>{labels.questionCorrelationMinimum}</small>
+        )}
+      {period.valid &&
+        matches.some((m) => m.topic === "heart") &&
+        period.explicit && <small>{labels.questionBaselineWindow}</small>}
       {busy && <p role="status">{labels.calculating}</p>}
       {error && <p role="alert">{error}</p>}
       {selection === "energy" && <EnergyWeekdays day={day} days={days} />}
