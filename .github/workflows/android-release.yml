@@ -1,0 +1,73 @@
+name: Publish Android APK
+
+on:
+  push:
+    tags: ['android-v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    environment: android-release
+    timeout-minutes: 25
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Build the tagged release
+        working-directory: src/Android
+        run: |
+          set -euo pipefail
+          version=${GITHUB_REF_NAME#android-v}
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          if [[ ! -x "$ANDROID_HOME/build-tools/35.0.0/apksigner" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'build-tools;35.0.0'
+          fi
+          ORG_GRADLE_PROJECT_lifelineVersion="$version" JAVA_HOME="$JAVA_HOME_17_X64" \
+            ./gradlew --no-daemon :app:assembleRelease :app:lintRelease
+          package=$("$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging app/build/outputs/apk/release/app-release-unsigned.apk | sed -n '1p')
+          [[ "$package" == *"name='ink.roes.lifeline'"* && "$package" == *"versionName='$version'"* ]]
+      - name: Sign and verify the APK
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          KEY_ALIAS: ${{ vars.ANDROID_KEY_ALIAS }}
+          CERT_SHA256: ${{ vars.ANDROID_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          : "${KEYSTORE_BASE64:?Missing signing keystore}" "${STORE_PASSWORD:?Missing store password}"
+          : "${KEY_PASSWORD:?Missing key password}" "${KEY_ALIAS:?Missing key alias}" "${CERT_SHA256:?Missing certificate fingerprint}"
+          keyfile=$(mktemp "$RUNNER_TEMP/lifeline-signing-XXXXXX")
+          trap 'rm -f -- "$keyfile"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$keyfile"
+          unset KEYSTORE_BASE64
+          version=${GITHUB_REF_NAME#android-v}
+          output="lifeline-$version.apk"
+          signer="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          "$signer" sign --ks "$keyfile" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD \
+            --key-pass env:KEY_PASSWORD --out "$output" src/Android/app/build/outputs/apk/release/app-release-unsigned.apk
+          unset STORE_PASSWORD KEY_PASSWORD
+          certificate=$("$signer" verify --print-certs "$output" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
+          expected=${CERT_SHA256//:/}
+          [[ ${expected,,} =~ ^[0-9a-f]{64}$ && ${certificate,,} == ${expected,,} ]]
+          sha256sum "$output" > "$output.sha256"
+      - name: Publish the verified APK and checksum
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=${GITHUB_REF_NAME#android-v}
+          output="lifeline-$version.apk"
+          sha256sum --check "$output.sha256"
+          gh release create "$GITHUB_REF_NAME" "$output" "$output.sha256" --verify-tag \
+            --title "Lifeline for Android $version" --generate-notes

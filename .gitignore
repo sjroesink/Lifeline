@@ -10,5 +10,8 @@ src/Host/wwwroot/
 *.log
 *.dump
 **/keys/
+*.jks
+*.keystore
+*.p12
 test-results/
 **/__pycache__/

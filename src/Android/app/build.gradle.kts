@@ -6,6 +6,13 @@ plugins {
     id("com.google.devtools.ksp") version "2.1.21-2.0.2"
 }
 
+val releaseVersion = providers.gradleProperty("lifelineVersion").orElse("0.1.0").get()
+val parts = Regex("""(0|[1-9]\d{0,3})\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})""")
+    .matchEntire(releaseVersion)?.destructured ?: error("Use a numeric major.minor.patch Android version.")
+val (major, minor, patch) = parts
+val releaseCode = major.toLong() * 1_000_000 + minor.toInt() * 1_000 + patch.toInt()
+require(releaseCode in 1..2_100_000_000L) { "Android version code is outside the supported range." }
+
 android {
     namespace = "ink.roes.lifeline"
     compileSdk = 35
@@ -17,8 +24,8 @@ android {
         applicationId = "ink.roes.lifeline"
         minSdk = 31
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = releaseCode.toInt()
+        versionName = releaseVersion
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildTypes {

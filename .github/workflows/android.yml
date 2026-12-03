@@ -3,9 +3,9 @@ name: Build Android client
 on:
   push:
     branches: [main]
-    paths: ['src/Android/**', '.github/workflows/android.yml']
+    paths: ['src/Android/**', '.github/workflows/android*.yml']
   pull_request:
-    paths: ['src/Android/**', '.github/workflows/android.yml']
+    paths: ['src/Android/**', '.github/workflows/android*.yml']
 
 permissions:
   contents: read
@@ -22,4 +22,4 @@ jobs:
         with:
           persist-credentials: false
       - name: Compile the app and device tests
-        run: JAVA_HOME="$JAVA_HOME_17_X64" ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest
+        run: JAVA_HOME="$JAVA_HOME_17_X64" ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease
