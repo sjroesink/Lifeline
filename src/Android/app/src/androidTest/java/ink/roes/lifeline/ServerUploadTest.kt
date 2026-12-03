@@ -43,9 +43,17 @@ class ServerUploadTest {
         try {
             HttpsURLConnection.setDefaultSSLSocketFactory(tls.socketFactory)
             runBlocking {
-                val entry = PendingEntry.coffee(app)
+                val entry = Favorites(app).list().single { it.type.key == "coffee" }.entry()
                 queue.insert(entry)
                 phone.pair(origin, requireNotNull(code))
+                val favorites = Favorites(app)
+                favorites.refreshTypes()
+                val headache = favorites.types().single { it.key == "headache" }
+                val severity = headache.fields.single { it.key == "severity" }.options!!.first()
+                favorites.replace(null, "Test headache", headache, mapOf("severity" to severity), false)
+                val configured = Favorites(app).list().single { it.type.key == "headache" }.entry()
+                assertEquals(severity, JSONObject(configured.valuesJson).getString("severity"))
+                assertFalse(JSONObject(configured.valuesJson).has("end"))
                 val encrypted = requireNotNull(phone.preferences.getString("credential", null))
                 val token = phone.readToken(encrypted)
                 assertFalse(encrypted.contains(token))

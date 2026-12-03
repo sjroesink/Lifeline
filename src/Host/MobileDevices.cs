@@ -35,6 +35,7 @@ static class MobileDevices
 
         var mobile = app.MapGroup("/api/mobile/v1");
         mobile.MapPost("/pair", Redeem).RequireRateLimiting("device-pairing");
+        mobile.MapGet("/entry-types", Definitions);
         mobile.MapPost("/entries", Upload).WithMetadata(new RequestSizeLimitAttribute(65536));
     }
 
@@ -71,16 +72,33 @@ static class MobileDevices
         return Results.Ok(new DeviceCredential(id, token));
     }
 
-    static async Task<IResult> Upload(HttpContext context, EntryInput input, NpgsqlDataSource db, Privacy privacy)
+    static async Task<bool> IsPaired(HttpContext context, NpgsqlConnection c, NpgsqlTransaction tx)
     {
         var bearer = context.Request.Headers.Authorization.ToString();
         if (bearer.Length != 71 || !bearer.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
-            return Results.Unauthorized();
+            return false;
+        return await c.QuerySingleOrDefaultAsync<Guid?>(
+            "SELECT id FROM mobile_devices WHERE token_hash=@hash FOR SHARE", new { hash = Hash(bearer[7..]) }, tx) != null;
+    }
+
+    static async Task<IResult> Definitions(HttpContext context, NpgsqlDataSource db)
+    {
         await using var c = await db.OpenConnectionAsync();
         await using var tx = await c.BeginTransactionAsync();
-        var device = await c.QuerySingleOrDefaultAsync<Guid?>(
-            "SELECT id FROM mobile_devices WHERE token_hash=@hash FOR SHARE", new { hash = Hash(bearer[7..]) }, tx);
-        if (device == null) return Results.Unauthorized();
+        if (!await IsPaired(context, c, tx)) return Results.Unauthorized();
+        var catalog = await c.QuerySingleAsync<string>("""
+            SELECT jsonb_build_object('types',coalesce(jsonb_agg(to_jsonb(t) ORDER BY t.label,t.key),'[]'))::text
+            FROM (SELECT DISTINCT ON (key) key, version, label, fields FROM entry_types ORDER BY key,version DESC) t
+            """, transaction: tx);
+        await tx.CommitAsync();
+        return Results.Text(catalog, "application/json");
+    }
+
+    static async Task<IResult> Upload(HttpContext context, EntryInput input, NpgsqlDataSource db, Privacy privacy)
+    {
+        await using var c = await db.OpenConnectionAsync();
+        await using var tx = await c.BeginTransactionAsync();
+        if (!await IsPaired(context, c, tx)) return Results.Unauthorized();
         if (input.Photo != null || input.RemovePhoto)
             throw new ArgumentException("Mobile quick entries do not support photo changes.");
         var result = await Journal.SaveInTransaction(input, c, tx, null, privacy);

@@ -40,6 +40,23 @@ static class MobileDeviceChecks
         Expect((await phone.PostAsJsonAsync(upload, entry)).StatusCode == HttpStatusCode.Unauthorized,
             "Phone uploads require a device credential.");
         phone.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", device.Token);
+        const string customKey = "mobile_test_rating";
+        foreach (var version in new[] { 1, 2 })
+        {
+            var type = new EntryType(customKey, "Synthetic rating", [new Field("rating", "Rating", "scale", true, 1, 5)], version);
+            (await owner.PostAsJsonAsync("entry-types", type)).EnsureSuccessStatusCode();
+        }
+        const string definitions = "/api/mobile/v1/entry-types";
+        var catalog = await phone.GetFromJsonAsync<System.Text.Json.JsonElement>(definitions);
+        var coffee = catalog.GetProperty("types").EnumerateArray().Single(t => t.String("key") == "coffee");
+        var current = catalog.GetProperty("types").EnumerateArray().Single(t => t.String("key") == customKey);
+        Expect(current.GetProperty("version").GetInt32() == 2, "New favorites use the latest custom definition.");
+        var oldFavorite = new { id = Guid.NewGuid(), type = customKey, typeVersion = 1, entry.zone,
+            entry.observedAt, entry.recordedAt, values = new { rating = 4 } };
+        (await phone.PostAsJsonAsync(upload, oldFavorite)).EnsureSuccessStatusCode();
+        Expect(coffee.GetProperty("version").GetInt32() == 1 && coffee.GetProperty("fields").EnumerateArray()
+            .Single(f => f.String("key") == "kind").GetProperty("options").EnumerateArray()
+            .Any(o => o.GetString() == JournalLabels.Get("Caffeinated")), "Phone templates use original versioned choices.");
         Expect((await phone.GetAsync("mobile-devices")).StatusCode == HttpStatusCode.Unauthorized,
             "A paired phone cannot access owner management.");
         foreach (var response in await Task.WhenAll(phone.PostAsJsonAsync(upload, entry), phone.PostAsJsonAsync(upload, entry)))
@@ -49,8 +66,12 @@ static class MobileDeviceChecks
         var devices = await owner.GetFromJsonAsync<List<PairedDevice>>("mobile-devices");
         Expect(devices!.Single().Id == device.Id, "The owner can identify the paired phone.");
         (await owner.DeleteAsync("mobile-devices/" + device.Id)).EnsureSuccessStatusCode();
+        Expect((await phone.GetAsync(definitions)).StatusCode == HttpStatusCode.Unauthorized,
+            "Revoked devices cannot fetch the journal definitions.");
         Expect((await phone.PostAsJsonAsync(upload, entry)).StatusCode == HttpStatusCode.Unauthorized,
             "Revoked credentials cannot submit entries.");
         await sql.ExecuteAsync("DELETE FROM entries WHERE id=@id", new { entry.id });
+        await sql.ExecuteAsync("DELETE FROM entries WHERE id=@id", new { oldFavorite.id });
+        await sql.ExecuteAsync("DELETE FROM entry_types WHERE key=@customKey", new { customKey });
     }
 }

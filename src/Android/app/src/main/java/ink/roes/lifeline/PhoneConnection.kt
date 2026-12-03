@@ -71,29 +71,37 @@ internal object MobileApi {
     data class Reply(val status: Int, val body: JSONObject)
 
     fun post(origin: String, path: String, data: JSONObject, token: String? = null): Reply {
+        return request(origin, path, data, token, 2048)
+    }
+
+    fun definitions(origin: String, token: String) = request(origin, "entry-types", null, token, 2 * 1024 * 1024)
+
+    private fun request(origin: String, path: String, data: JSONObject?, token: String?, limit: Int): Reply {
         val connection = URL("$origin/api/mobile/v1/$path").openConnection() as HttpsURLConnection
         try {
             connection.instanceFollowRedirects = false
             connection.useCaches = false
             connection.connectTimeout = 10000
             connection.readTimeout = 20000
-            connection.requestMethod = "POST"
-            connection.doOutput = true
-            connection.setRequestProperty("Content-Type", "application/json")
-            connection.setRequestProperty("X-Life-Request", "1")
             if (token != null) connection.setRequestProperty("Authorization", "Bearer $token")
-            connection.outputStream.use { it.write(data.toString().toByteArray()) }
+            if (data != null) {
+                connection.requestMethod = "POST"
+                connection.doOutput = true
+                connection.setRequestProperty("Content-Type", "application/json")
+                connection.setRequestProperty("X-Life-Request", "1")
+                connection.outputStream.use { it.write(data.toString().toByteArray()) }
+            }
             val status = connection.responseCode
             val body = if (status == 200) connection.inputStream.bufferedReader().use {
-                val buffer = CharArray(2049)
-                var used = 0
-                while (used < buffer.size) {
-                    val read = it.read(buffer, used, buffer.size - used)
+                val text = StringBuilder()
+                val buffer = CharArray(2048)
+                while (true) {
+                    val read = it.read(buffer)
                     if (read < 0) break
-                    used += read
+                    if (text.length + read > limit) throw IOException("Oversized mobile API response.")
+                    text.append(buffer, 0, read)
                 }
-                if (used == buffer.size) throw IOException("Oversized mobile API response.")
-                JSONObject(String(buffer, 0, used))
+                JSONObject(text.toString())
             } else JSONObject()
             return Reply(status, body)
         } finally {

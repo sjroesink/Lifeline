@@ -16,7 +16,6 @@ import java.time.Instant
 import java.time.ZoneId
 import java.util.UUID
 import kotlinx.coroutines.flow.Flow
-import org.json.JSONObject
 
 @Entity(tableName = "pending_entries")
 data class PendingEntry(
@@ -30,11 +29,9 @@ data class PendingEntry(
     @ColumnInfo(defaultValue = "'pending'") val syncState: String = "pending",
 ) {
     companion object {
-        fun coffee(context: Context): PendingEntry {
+        fun create(type: String, version: Int, values: String): PendingEntry {
             val now = Instant.ofEpochMilli(System.currentTimeMillis()).toString()
-            val values = JSONObject().put("cups", 1).put("kind", context.getString(R.string.coffee_choice))
-            return PendingEntry(UUID.randomUUID().toString(), "coffee", 1, now, now,
-                ZoneId.systemDefault().id, values.toString())
+            return PendingEntry(UUID.randomUUID().toString(), type, version, now, now, ZoneId.systemDefault().id, values)
         }
     }
 }
@@ -61,6 +58,9 @@ interface JournalQueue {
 
     @Query("SELECT * FROM pending_entries ORDER BY rowid DESC LIMIT 1")
     fun latest(): Flow<PendingEntry?>
+
+    @Query("SELECT * FROM pending_entries ORDER BY rowid DESC LIMIT 10")
+    fun recent(): Flow<List<PendingEntry>>
 }
 
 @Database(entities = [PendingEntry::class], version = 2)
