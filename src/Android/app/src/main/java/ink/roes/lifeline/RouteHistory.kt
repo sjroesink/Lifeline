@@ -46,11 +46,30 @@ data class RoutePoint(
 data class RouteExclusion(@PrimaryKey val id: String, val startMs: Long, val endMs: Long)
 
 data class MapFix(val latitude: Double, val longitude: Double, val startsSegment: Boolean,
-    val observedAt: Long, val elapsedNanos: Long, val accuracyMeters: Float?, val intervalSeconds: Int)
+    val observedAt: Long, val elapsedNanos: Long, val accuracyMeters: Float?, val intervalSeconds: Int,
+    val id: String, val correctedMode: String?)
 
 @Entity(tableName = "named_places")
 data class NamedPlace(@PrimaryKey val id: String, val name: String, val latitude: Double, val longitude: Double,
     val radiusMeters: Int)
+
+@Entity(tableName = "travel_corrections", primaryKeys = ["fromId", "toId"],
+    foreignKeys = [ForeignKey(entity = RoutePoint::class, parentColumns = ["id"], childColumns = ["fromId"],
+        onDelete = ForeignKey.CASCADE), ForeignKey(entity = RoutePoint::class, parentColumns = ["id"],
+        childColumns = ["toId"], onDelete = ForeignKey.CASCADE)], indices = [Index("toId")])
+data class TravelCorrection(val fromId: String, val toId: String, val mode: String, val editedAt: Long)
+
+private const val ROUTE_FIX_QUERY = """WITH fixes AS (
+        SELECT id, sessionId, elapsedNanos, latitude, longitude, observedAt, gapBefore, accuracyMeters, intervalSeconds,
+               lag(id) OVER (PARTITION BY sessionId ORDER BY elapsedNanos) AS previousId,
+               lag(observedAt) OVER (PARTITION BY sessionId ORDER BY elapsedNanos) AS previousTime
+        FROM route_points WHERE observedAt>=:start AND observedAt<:end)
+        SELECT id, latitude, longitude, observedAt, elapsedNanos, accuracyMeters, intervalSeconds, mode AS correctedMode,
+        (previousTime IS NULL OR gapBefore OR EXISTS (
+            SELECT 1 FROM route_exclusions
+            WHERE startMs<max(previousTime,observedAt) AND endMs>min(previousTime,observedAt)
+        )) AS startsSegment FROM fixes LEFT JOIN travel_corrections ON fromId=previousId AND toId=id
+        ORDER BY sessionId, elapsedNanos"""
 
 @Dao
 interface RouteHistory {
@@ -88,16 +107,20 @@ interface RouteHistory {
     @Query("SELECT * FROM route_sessions ORDER BY rowid DESC LIMIT 10")
     fun recent(): Flow<List<RouteSession>>
 
-    @Query("""WITH fixes AS (
-        SELECT sessionId, elapsedNanos, latitude, longitude, observedAt, gapBefore, accuracyMeters, intervalSeconds,
-               lag(observedAt) OVER (PARTITION BY sessionId ORDER BY elapsedNanos) AS previousTime
-        FROM route_points WHERE observedAt>=:start AND observedAt<:end)
-        SELECT latitude, longitude, observedAt, elapsedNanos, accuracyMeters, intervalSeconds,
-        (previousTime IS NULL OR gapBefore OR EXISTS (
-            SELECT 1 FROM route_exclusions
-            WHERE startMs<max(previousTime,observedAt) AND endMs>min(previousTime,observedAt)
-        )) AS startsSegment FROM fixes ORDER BY sessionId, elapsedNanos""")
+    @Query(ROUTE_FIX_QUERY)
+    suspend fun routeSnapshot(start: Long, end: Long): List<MapFix>
+
+    @Query(ROUTE_FIX_QUERY)
     fun mapFixes(start: Long, end: Long): Flow<List<MapFix>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun saveTravelCorrections(items: List<TravelCorrection>)
+    @Query("DELETE FROM travel_corrections WHERE fromId=:from AND toId=:to")
+    suspend fun removeTravelCorrection(from: String, to: String)
+
+    @Query("""DELETE FROM travel_corrections WHERE EXISTS (
+        SELECT 1 FROM route_points a, route_points b WHERE a.id=fromId AND b.id=toId
+        AND :start<max(a.observedAt,b.observedAt) AND :end>min(a.observedAt,b.observedAt))""")
+    suspend fun clearCrossingCorrections(start: Long, end: Long)
 
     @Query("DELETE FROM route_sessions WHERE endedAt IS NOT NULL")
     suspend fun eraseFinished()
@@ -136,6 +159,7 @@ interface RouteHistory {
     @Transaction suspend fun exclude(period: RouteExclusion) {
         if (addExclusion(period) == -1L) return
         val sessions = affected(period.startMs, period.endMs)
+        clearCrossingCorrections(period.startMs, period.endMs)
         erasePeriod(period.startMs, period.endMs)
         sessions.forEach { recount(it) }
         eraseEmpty(period.startMs, period.endMs)

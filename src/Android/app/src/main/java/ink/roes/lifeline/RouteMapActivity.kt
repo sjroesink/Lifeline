@@ -82,7 +82,7 @@ class RouteMapActivity : ComponentActivity() {
                         }, day.year, day.monthValue - 1, day.dayOfMonth).show()
                     }) { Text(day.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))) }
                     TextButton(onClick = { visits = !visits; picking = false }) {
-                        Text(stringResource(if (visits) R.string.place_show_map else R.string.place_visits))
+                        Text(stringResource(if (visits) R.string.place_show_map else R.string.route_insights))
                     }
                 }
                 if (visits) {

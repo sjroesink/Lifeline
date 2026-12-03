@@ -15,7 +15,7 @@ import org.junit.runner.RunWith
 class PlaceVisitTest {
     private val marker = NamedPlace("marker", "Test marker", 0.0, 0.0, 100)
     private fun fix(ms: Long, longitude: Double = 0.0, accuracy: Float? = 4f, gap: Boolean = false) =
-        MapFix(0.0, longitude, gap, ms, ms * 1_000_000, accuracy, 60)
+        MapFix(0.0, longitude, gap, ms, ms * 1_000_000, accuracy, 60, "fix-$ms", null)
 
     @Test
     fun midnightSplitsDwellTimeAndPreservesOnlyObservedTransitionWindows() {

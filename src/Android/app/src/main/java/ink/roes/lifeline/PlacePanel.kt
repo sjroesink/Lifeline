@@ -21,21 +21,32 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
 
+internal fun routeTime(ms: Long, start: Long, end: Long, zone: ZoneId): String {
+    val local = Instant.ofEpochMilli(ms).atZone(zone)
+    val formatter = if (ms in start until end) DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)
+        else DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT)
+    val time = formatter.format(local)
+    return if (zone.rules.getValidOffsets(local.toLocalDateTime()).size > 1) "$time ${local.offset}" else time
+}
+
 @Composable
 internal fun PlacePanel(history: RouteHistory, places: List<NamedPlace>, start: Long, end: Long,
     zone: ZoneId, add: () -> Unit, edit: (NamedPlace) -> Unit) {
+    var travel by rememberSaveable { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+        FilterChip(selected = !travel, onClick = { travel = false }, label = { Text(stringResource(R.string.place_visits)) })
+        FilterChip(selected = travel, onClick = { travel = true }, label = { Text(stringResource(R.string.travel_trips)) })
+    }
+    if (travel) { TravelPanel(history, start, end, zone); return }
     val day by remember(start, end, history) {
         combine(history.mapFixes(start - VISIT_MARGIN_MS, end + VISIT_MARGIN_MS), history.places()) { fixes, definitions ->
             deriveVisits(fixes, definitions, start, end)
         }.flowOn(Dispatchers.Default)
     }.collectAsState(initial = null)
-    val time = remember(zone) { DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withZone(zone) }
-    val dateTime = remember(zone) { DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT).withZone(zone) }
-    fun format(ms: Long) = (if (ms in start until end) time else dateTime).format(Instant.ofEpochMilli(ms))
+    fun format(ms: Long) = routeTime(ms, start, end, zone)
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
-            Text(stringResource(R.string.place_visits), style = MaterialTheme.typography.titleLarge)
             Text(stringResource(R.string.visit_help), style = MaterialTheme.typography.bodySmall)
         }
         val result = day

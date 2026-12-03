@@ -80,9 +80,9 @@ interface JournalQueue {
     fun recent(): Flow<List<PendingEntry>>
 }
 
-@Database(entities = [PendingEntry::class, RouteSession::class, RoutePoint::class, RouteExclusion::class, NamedPlace::class],
-    version = 6, autoMigrations = [AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5),
-        AutoMigration(from = 5, to = 6)])
+@Database(entities = [PendingEntry::class, RouteSession::class, RoutePoint::class, RouteExclusion::class, NamedPlace::class,
+    TravelCorrection::class], version = 7, autoMigrations = [AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5),
+        AutoMigration(from = 5, to = 6), AutoMigration(from = 6, to = 7)])
 abstract class JournalDatabase : RoomDatabase() {
     abstract fun queue(): JournalQueue
     abstract fun routes(): RouteHistory

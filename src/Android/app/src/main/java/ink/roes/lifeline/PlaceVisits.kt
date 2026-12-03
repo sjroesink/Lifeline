@@ -26,7 +26,7 @@ private fun matchPlace(fix: MapFix, places: List<NamedPlace>): PlaceMatch {
     return PlaceMatch(match)
 }
 
-private fun consecutive(previous: MapFix, next: MapFix): Boolean {
+internal fun consecutive(previous: MapFix, next: MapFix): Boolean {
     val elapsed = (next.elapsedNanos - previous.elapsedNanos) / 1_000_000L
     val clock = next.observedAt - previous.observedAt
     val maxGap = (2L * maxOf(previous.intervalSeconds, next.intervalSeconds) + 30) * 1000
