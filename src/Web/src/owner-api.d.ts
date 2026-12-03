@@ -370,6 +370,68 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
+                    content: {
+                        "application/json": components["schemas"]["AnomalySummary"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Owner sign-in required. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/analyses/anomalies/days": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query: {
+                    days: number | string;
+                    end: string;
+                    metric: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AnomalyReport"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
                     content?: never;
                 };
                 /** @description Owner sign-in required. */
@@ -3756,6 +3818,46 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        AnomalyReference: {
+            /** Format: date */
+            day: string;
+            /** Format: double */
+            value: number | string;
+        };
+        AnomalyReport: {
+            flagged: components["schemas"]["FlaggedDay"][];
+            summary: components["schemas"]["AnomalySummary"];
+            unit: string;
+        };
+        AnomalySummary: {
+            /** Format: int32 */
+            days: number | string;
+            /** Format: date */
+            end: string;
+            /** Format: date */
+            from: string;
+            /** Format: int32 */
+            high: number | string;
+            /** Format: int32 */
+            insufficient: number | string;
+            /** Format: int32 */
+            lookback: number | string;
+            /** Format: int32 */
+            low: number | string;
+            method: string;
+            metric: string;
+            /** Format: int32 */
+            minimumReference: number | string;
+            /** Format: int32 */
+            missing: number | string;
+            /** Format: double */
+            threshold: number | string;
+            /** Format: int32 */
+            typical: number | string;
+            /** Format: int32 */
+            zeroMad: number | string;
+            zone: string;
+        };
         AnonymousTypeOfbooleanAndbooleanAndbooleanAndbooleanAndboolean: {
             external: boolean;
             externalVision: boolean;
@@ -3910,6 +4012,21 @@ export interface components {
             /** @default false */
             required?: boolean;
             unit?: null | string;
+        };
+        FlaggedDay: {
+            /** Format: date */
+            day: string;
+            high: boolean;
+            label: string;
+            /** Format: double */
+            mad: number | string;
+            /** Format: double */
+            median: number | string;
+            references: components["schemas"]["AnomalyReference"][];
+            /** Format: uuid */
+            source: string;
+            /** Format: double */
+            value: number | string;
         };
         GarminAccountStatus: {
             configured: boolean;

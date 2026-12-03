@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "./data";
+import { AnomalyDays } from "./AnomalyDays";
 import { BedroomTemperature } from "./BedroomTemperature";
 import { CorrelationExplorer } from "./CorrelationExplorer";
 import { FoodHeadache } from "./FoodHeadache";
@@ -77,25 +78,6 @@ export function JournalQuestions({
     setError("");
     try {
       const range = new URLSearchParams({ end: day, days: String(days) });
-      if (topic === "anomalies") {
-        const data = await api<{
-          high: number;
-          low: number;
-          typical: number;
-          missing: number;
-          insufficient: number;
-          zeroMad: number;
-        }>("/analyses/anomalies?metric=rest&" + range);
-        setResult([
-          [labels.higherThanBaseline, data.high],
-          [labels.lowerThanBaseline, data.low],
-          [labels.withinBaseline, data.typical],
-          [labels.noUniqueReading, data.missing],
-          [labels.insufficientBaseline, data.insufficient],
-          [labels.zeroMad, data.zeroMad],
-        ]);
-        return;
-      }
       if (topic === "illness") {
         const data = await api<{
           episodes: number;
@@ -134,6 +116,7 @@ export function JournalQuestions({
         return;
       }
       if (
+        topic === "anomalies" ||
         topic === "training" ||
         topic === "food" ||
         topic === "nutrition" ||
@@ -285,6 +268,7 @@ export function JournalQuestions({
         period.explicit && <small>{labels.questionBaselineWindow}</small>}
       {busy && <p role="status">{labels.calculating}</p>}
       {error && <p role="alert">{error}</p>}
+      {selection === "anomalies" && <AnomalyDays end={day} days={days} onDay={onDay} />}
       {selection === "energy" && <EnergyWeekdays day={day} days={days} />}
       {selection === "food" && <FoodHeadache day={day} days={days} />}
       {selection === "nutrition" && <MealNutrition end={day} days={days} query={period.search} onDay={onDay} />}
@@ -312,7 +296,6 @@ export function JournalQuestions({
           </dl>
           {selection === "alcohol" && <p>{labels.alcoholHrvMethod}</p>}
           {selection === "illness" && <p>{labels.illnessMethod}</p>}
-          {selection === "anomalies" && <p>{labels.anomalyMethod}</p>}
         </div>
       )}
     </section>

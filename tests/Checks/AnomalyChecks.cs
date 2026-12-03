@@ -61,6 +61,24 @@ static class AnomalyChecks
             throw new Exception(
                 "A flat reference has no standardized score and unknown metrics are rejected."
             );
+        var detailed = await api.GetFromJsonAsync<JsonElement>(range.Replace("anomalies?", "anomalies/days?") + "rest");
+        var flags = detailed.GetProperty("flagged");
+        var first = flags[0];
+        var reference = first.GetProperty("references");
+        if (detailed.GetProperty("summary").GetRawText() != result.GetRawText()
+            || detailed.GetProperty("unit").GetString() != "bpm" || flags.GetArrayLength() != 2
+            || first.GetProperty("source").GetGuid() != garmin || !first.GetProperty("high").GetBoolean()
+            || first.GetProperty("day").GetString() != "2011-03-29" || first.GetProperty("value").GetDouble() != 85
+            || first.GetProperty("median").GetDouble() != 60 || first.GetProperty("mad").GetDouble() != 1
+            || reference.GetArrayLength() != 28 || reference[0].GetProperty("day").GetString() != "2011-03-01"
+            || reference[27].GetProperty("day").GetString() != "2011-03-28"
+            || reference[27].GetProperty("value").GetDouble() != 61 || flags[1].GetProperty("high").GetBoolean())
+            throw new Exception("Flagged days must reproduce the aggregate and expose the exact preceding reference dates and values.");
+        await sql.ExecuteAsync("INSERT INTO excluded_days VALUES(@garmin,'2011-03-11'),(@garmin,'2011-03-12')", new { garmin });
+        var revised = await api.GetFromJsonAsync<JsonElement>("analyses/anomalies/days?end=2011-03-29&days=1&metric=rest");
+        var refs = revised.GetProperty("flagged")[0].GetProperty("references").EnumerateArray().ToArray();
+        if (refs.Length != 26 || refs.Any(r => r.GetProperty("day").GetString() is "2011-03-11" or "2011-03-12"))
+            throw new Exception("An excluded reference day must disappear from the calculation and drill-down.");
         Console.WriteLine(
             "OK aggregate anomaly counts across a clock change, both tails, source switches, missing days and zero dispersion"
         );
