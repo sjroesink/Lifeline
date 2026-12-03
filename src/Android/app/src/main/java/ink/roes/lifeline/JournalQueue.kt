@@ -9,6 +9,9 @@ import androidx.room.Entity
 import androidx.room.Insert
 import androidx.room.PrimaryKey
 import androidx.room.Query
+import androidx.room.Index
+import androidx.room.Transaction
+import androidx.room.migration.AutoMigrationSpec
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
@@ -18,7 +21,7 @@ import java.time.ZoneId
 import java.util.UUID
 import kotlinx.coroutines.flow.Flow
 
-@Entity(tableName = "pending_entries")
+@Entity(tableName = "pending_entries", indices = [Index("type")])
 data class PendingEntry(
     @PrimaryKey val id: String,
     val type: String,
@@ -33,6 +36,7 @@ data class PendingEntry(
     val editedAt: String? = null,
     val editedValues: String? = null,
     @ColumnInfo(defaultValue = "'none'") val correctionState: String = "none",
+    val episodeUntilMs: Long? = null,
 ) {
     companion object {
         fun create(type: String, version: Int, values: String): PendingEntry {
@@ -59,9 +63,27 @@ interface JournalQueue {
     @Query("UPDATE pending_entries SET syncState = :state WHERE id = :id AND syncState = 'pending'")
     suspend fun finish(id: String, state: String)
 
-    @Query("""UPDATE pending_entries SET editedAt=:observedAt, editedValues=:valuesJson, correctionState='pending'
+    @Query("SELECT * FROM pending_entries WHERE id=:id") suspend fun byId(id: String): PendingEntry?
+
+    @Query("""SELECT * FROM pending_entries WHERE type IN ('energy','mood','headache')
+        AND julianday(coalesce(editedAt,observedAt))<julianday(:untilMs/1000.0,'unixepoch')
+        AND (julianday(coalesce(editedAt,observedAt))>=julianday(:fromMs/1000.0,'unixepoch')
+            OR (episodeUntilMs>:fromMs AND (episodeUntilMs<>$OPEN_EPISODE OR :fromMs<=strftime('%s','now')*1000)))
+        ORDER BY julianday(coalesce(editedAt,observedAt)),rowid""")
+    fun checkIns(fromMs: Long, untilMs: Long): Flow<List<PendingEntry>>
+
+    @Query("""UPDATE pending_entries SET editedAt=:observedAt, editedValues=:valuesJson, correctionState='pending',
+        episodeUntilMs=:until
         WHERE id=:id AND serverVersion=:version AND syncState!='rejected' AND correctionState IN ('none','sent','invalid')""")
-    suspend fun correct(id: String, version: Int, observedAt: String, valuesJson: String): Int
+    suspend fun updateCorrection(id: String, version: Int, observedAt: String, valuesJson: String, until: Long?): Int
+
+    @Transaction suspend fun correct(id: String, version: Int, observedAt: String, valuesJson: String): Int {
+        val current = byId(id) ?: return 0
+        val until = if (current.type in listOf("headache", "energy", "mood")) episodeUntil(org.json.JSONObject(valuesJson), current.zone,
+            current.type == "headache" && current.episodeUntilMs != null) else null
+        if (until != null && until <= Instant.parse(observedAt).toEpochMilli()) return 0
+        return updateCorrection(id, version, observedAt, valuesJson, until)
+    }
 
     @Query("SELECT * FROM pending_entries WHERE syncState='sent' AND correctionState='pending' ORDER BY rowid LIMIT 20")
     suspend fun corrections(): List<PendingEntry>
@@ -81,11 +103,23 @@ interface JournalQueue {
 }
 
 @Database(entities = [PendingEntry::class, RouteSession::class, RoutePoint::class, RouteExclusion::class, NamedPlace::class,
-    TravelCorrection::class], version = 7, autoMigrations = [AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5),
-        AutoMigration(from = 5, to = 6), AutoMigration(from = 6, to = 7)])
+    TravelCorrection::class], version = 8, autoMigrations = [AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5),
+        AutoMigration(from = 5, to = 6), AutoMigration(from = 6, to = 7), AutoMigration(from = 7, to = 8,
+            spec = JournalDatabase.CheckInMigration::class)])
 abstract class JournalDatabase : RoomDatabase() {
     abstract fun queue(): JournalQueue
     abstract fun routes(): RouteHistory
+
+    class CheckInMigration : AutoMigrationSpec {
+        override fun onPostMigrate(db: SupportSQLiteDatabase) {
+            db.query("SELECT id,zone,coalesce(editedValues,valuesJson) FROM pending_entries WHERE type='headache'").use { rows ->
+                while (rows.moveToNext()) {
+                    val until = runCatching { episodeUntil(org.json.JSONObject(rows.getString(2)), rows.getString(1), false) }.getOrNull()
+                    if (until != null) db.execSQL("UPDATE pending_entries SET episodeUntilMs=? WHERE id=?", arrayOf(until, rows.getString(0)))
+                }
+            }
+        }
+    }
 
     companion object {
         @Volatile private var instance: JournalDatabase? = null

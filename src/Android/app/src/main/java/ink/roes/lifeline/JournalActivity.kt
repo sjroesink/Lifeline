@@ -1,5 +1,6 @@
 package ink.roes.lifeline
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.collectAsState
@@ -57,6 +59,9 @@ class JournalActivity : ComponentActivity() {
                             }
                         }
                         if (notice != 0) Text(stringResource(notice))
+                        OutlinedButton(onClick = {
+                            startActivity(Intent(this@JournalActivity, CheckInActivity::class.java))
+                        }) { Text(stringResource(R.string.checkin_day)) }
                         RoutePanel()
                         Text(stringResource(R.string.pending_entries, count))
                         if (rejected > 0) Text(stringResource(R.string.rejected_entries, rejected))

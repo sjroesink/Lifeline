@@ -154,4 +154,26 @@
     <string name="travel_reset">Schatting herstellen</string>
     <string name="travel_changed">Deze rit is intussen gewijzigd. Bekijk de bijgewerkte meetpunten en kies de rit opnieuw.</string>
     <string name="travel_correction_range">Kies het vervoer voor de meetpunten van %1$s tot %2$s. Een traject tussen twee metingen over middernacht krijgt op beide dagen dezelfde keuze.</string>
+    <string name="checkin_day">Mijn dagoverzicht</string>
+    <string name="checkin_energy">Energie</string>
+    <string name="checkin_mood">Stemming</string>
+    <string name="checkin_headache">Hoofdpijn</string>
+    <string name="checkin_severity">Ernst</string>
+    <string name="checkin_mild">Licht</string>
+    <string name="checkin_moderate">Matig</string>
+    <string name="checkin_severe">Ernstig</string>
+    <string name="checkin_local">Registraties op dit toestel · %1$s</string>
+    <string name="checkin_empty">Geen check-ins op deze dag.</string>
+    <string name="checkin_start">Begintijd aanpassen</string>
+    <string name="checkin_known_end">Eindtijd invoeren</string>
+    <string name="checkin_end">Eindtijd</string>
+    <string name="checkin_end_order">Kies een eindtijd na de begintijd.</string>
+    <string name="checkin_finish">Eindtijd toevoegen</string>
+    <string name="checkin_change_end">Eindtijd wijzigen</string>
+    <string name="checkin_clear_end">Eindtijd verwijderen</string>
+    <string name="checkin_legacy_end">%1$s · eerder ingevoerde eindtijd: %2$s</string>
+    <string name="checkin_score">%1$d van 5</string>
+    <string name="checkin_open">Begonnen op %1$s · eindtijd nog onbekend</string>
+    <string name="checkin_span">%1$s – %2$s · totaal %3$d min</string>
+    <string name="checkin_save">Registratie opslaan</string>
 </resources>

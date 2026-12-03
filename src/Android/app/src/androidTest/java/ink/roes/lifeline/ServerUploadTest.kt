@@ -98,6 +98,21 @@ class ServerUploadTest {
                 assertEquals(earlier, confirmed.editedAt)
                 assertEquals(entry.recordedAt, confirmed.recordedAt)
                 assertEquals(0, queue.rejectedCount().first())
+                val zone = java.time.ZoneId.of("Europe/Amsterdam")
+                val onset = java.time.Instant.parse("2024-10-26T21:55:00Z")
+                val finish = onset.plusSeconds(1800)
+                val episode = newCheckIn(headache, severity, onset, null, zone)
+                queue.insert(episode)
+                val ended = JSONObject(episode.valuesJson).put("end", finish.toString()).toString()
+                assertEquals(1, queue.correct(episode.id, 1, onset.toString(), ended))
+                val energy = newCheckIn(favorites.types().single { it.key == "energy" }, "4", onset, finish, zone)
+                queue.insert(energy)
+                JournalUpload.schedule(app)
+                withTimeout(60000) { queue.count().first { it == 0 } }
+                assertEquals("sent", queue.byId(energy.id)?.syncState)
+                assertEquals("sent", queue.byId(episode.id)?.correctionState)
+                assertEquals(2, queue.byId(episode.id)?.serverVersion)
+                assertEquals(0, queue.rejectedCount().first())
             }
         } finally {
             RouteUpload.setEnabled(app, false)

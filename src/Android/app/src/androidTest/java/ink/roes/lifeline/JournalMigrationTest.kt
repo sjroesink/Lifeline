@@ -28,12 +28,20 @@ class JournalMigrationTest {
                 db.execSQL(sql.replace("${'$'}{TABLE_NAME}", "pending_entries"))
                 db.execSQL("INSERT INTO pending_entries VALUES (?,?,?,?,?,?,?)", arrayOf<Any>(
                     entry.id, entry.type, entry.typeVersion, entry.observedAt, entry.recordedAt, entry.zone, entry.valuesJson))
+                db.execSQL("INSERT INTO pending_entries VALUES (?,?,?,?,?,?,?)", arrayOf<Any>("old-episode",
+                    "headache", 1, "2024-10-26T21:55:00Z", "2024-10-26T21:58:00Z", "Europe/Amsterdam",
+                    JSONObject().put("end", "2024-10-27T02:15:00").toString()))
                 db.version = 1
             }
             val upgraded = Room.databaseBuilder(app, JournalDatabase::class.java, file)
                 .addMigrations(JournalDatabase.addSyncState, JournalDatabase.addCorrections).build()
             try {
-                assertEquals(entry, runBlocking { upgraded.queue().pending().single() })
+                runBlocking {
+                    assertEquals(entry, upgraded.queue().byId(entry.id))
+                    val episode = requireNotNull(upgraded.queue().byId("old-episode"))
+                    assertEquals(java.time.Instant.parse("2024-10-27T01:15:00Z").toEpochMilli(), episode.episodeUntilMs)
+                    assertEquals("2024-10-27T02:15:00", JSONObject(episode.valuesJson).getString("end"))
+                }
             } finally {
                 upgraded.close()
             }

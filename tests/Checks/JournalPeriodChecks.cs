@@ -105,6 +105,22 @@ static class JournalPeriodChecks
             ).StatusCode != HttpStatusCode.BadRequest
         )
             throw new Exception("Ratings must stay inside the template's subjective scale.");
+        foreach (var key in new[] { "energy", "mood" })
+        {
+            var old = open with { id = Guid.NewGuid(), type = key, values = JsonSerializer.SerializeToElement(new { score = 3 }) };
+            (await api.PostAsJsonAsync("entries", old)).EnsureSuccessStatusCode();
+            var timed = old with { id = Guid.NewGuid(), typeVersion = 2,
+                values = JsonSerializer.SerializeToElement(new { score = 4, end = "2014-03-31T00:01:00+02:00" }) };
+            (await api.PostAsJsonAsync("entries", timed)).EnsureSuccessStatusCode();
+            var next = await api.GetFromJsonAsync<JsonElement>("entries?day=2014-03-31&includeOngoing=true");
+            if (!next.EnumerateArray().Any(e => e.GetProperty("id").GetGuid() == timed.id)
+                || next.EnumerateArray().Any(e => e.GetProperty("id").GetGuid() == old.id))
+                throw new Exception("Only the timed check-in should continue into the following day.");
+            var invalid = timed with { id = Guid.NewGuid(), values = JsonSerializer.SerializeToElement(new { score = 2, end = old.observedAt }) };
+            if ((await api.PostAsJsonAsync("entries", invalid)).StatusCode != HttpStatusCode.BadRequest
+                || (await api.PostAsJsonAsync("entries", timed with { typeVersion = 1, id = Guid.NewGuid() })).StatusCode != HttpStatusCode.BadRequest)
+                throw new Exception("Check-in end times must follow their start and use a supporting type version.");
+        }
         Console.WriteLine(
             "OK subjective and event templates, open and corrected local-day periods across DST"
         );

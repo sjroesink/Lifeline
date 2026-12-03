@@ -68,12 +68,16 @@ static class Journal
             (DateOnly day, bool? includeOngoing, NpgsqlDataSource db, TimeZoneInfo zone) =>
                 Database.List(
                     db,
-                    $"""
-                    SELECT {Projection} FROM entries WHERE NOT deleted AND (
+                    $$"""
+                    SELECT {{Projection}} FROM entries WHERE NOT deleted AND (
                         (observed_at>=@start AND observed_at<@end) OR
                         (@ongoing AND observed_at<@start AND type IN ('journal.illness','journal.vacation') AND
                          CASE WHEN type IN ('journal.illness','journal.vacation') AND values_json->>'last_day' IS NOT NULL
-                           THEN ((values_json->>'last_day')::date+1)::timestamp AT TIME ZONE zone > @start ELSE true END))
+                           THEN ((values_json->>'last_day')::date+1)::timestamp AT TIME ZONE zone > @start ELSE true END) OR
+                        (@ongoing AND observed_at<@start AND type IN ('headache','mood','energy') AND
+                         CASE WHEN values_json->>'end' ~ '(Z|[+-][0-9]{2}:[0-9]{2})$'
+                              AND pg_input_is_valid(values_json->>'end','timestamptz')
+                              THEN (values_json->>'end')::timestamptz > @start ELSE false END))
                     ORDER BY observed_at DESC,id
                     """,
                     new
@@ -248,6 +252,14 @@ static class Journal
             JsonSerializer.Deserialize<Field[]>(schema, Database.Json)!,
             input.Values
         );
+        if (input.TypeVersion == 2 && input.Type is ("energy" or "mood")
+            && input.Values.String("end") is string finish)
+        {
+            if (!DateTime.TryParse(finish, System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.RoundtripKind, out var end)
+                || end.Kind == DateTimeKind.Unspecified || end.ToUniversalTime() <= input.ObservedAt.UtcDateTime)
+                throw new ArgumentException("Choose an end with a UTC offset after the start.");
+        }
         if (
             input.Type is "journal.illness" or "journal.vacation"
             && input.Values.String("last_day") is string lastDay

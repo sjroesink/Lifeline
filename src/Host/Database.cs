@@ -33,12 +33,13 @@ static class Database
             await c.ExecuteAsync(await reader.ReadToEndAsync(), transaction: tx);
             await c.ExecuteAsync("INSERT INTO migrations VALUES (@name)", new { name }, tx);
         }
-        foreach (var type in Catalog.Builtins)
+        foreach (var type in Catalog.StoredVersions)
             await c.ExecuteAsync(
-                "INSERT INTO entry_types VALUES (@key,1,@label,CAST(@fields AS jsonb)) ON CONFLICT DO NOTHING",
+                "INSERT INTO entry_types VALUES (@key,@version,@label,CAST(@fields AS jsonb)) ON CONFLICT DO NOTHING",
                 new
                 {
                     type.Key,
+                    type.Version,
                     type.Label,
                     fields = JsonSerializer.Serialize(type.Fields, Json),
                 },

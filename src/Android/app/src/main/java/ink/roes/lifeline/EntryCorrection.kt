@@ -16,7 +16,8 @@ import java.time.format.FormatStyle
 import org.json.JSONObject
 
 @Composable
-internal fun RecentEntry(entry: PendingEntry, type: FavoriteType?, onCorrect: (String, String) -> Unit) {
+internal fun RecentEntry(entry: PendingEntry, type: FavoriteType?, summary: (@Composable () -> Unit)? = null,
+    onCorrect: (String, String) -> Unit) {
     val observed = entry.editedAt ?: entry.observedAt
     val local = Instant.parse(observed).atZone(ZoneId.of(entry.zone))
     val values = remember(entry) { JSONObject(entry.editedValues ?: entry.valuesJson) }
@@ -32,8 +33,9 @@ internal fun RecentEntry(entry: PendingEntry, type: FavoriteType?, onCorrect: (S
         entry.syncState == "sent" -> R.string.entry_sent
         else -> R.string.entry_pending
     }
-    Text(listOf(DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT).format(local), type?.label ?: entry.type,
+    if (summary == null) Text(listOf(DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT).format(local), type?.label ?: entry.type,
         detail, stringResource(state)).filter { it.isNotBlank() }.joinToString(" · "))
+    else { summary(); Text(stringResource(state), style = MaterialTheme.typography.bodySmall) }
     if (entry.syncState == "rejected" || entry.correctionState in listOf("pending", "conflict")) return
     if (type == null) {
         Text(stringResource(R.string.correction_unknown_schema))
@@ -44,9 +46,24 @@ internal fun RecentEntry(entry: PendingEntry, type: FavoriteType?, onCorrect: (S
         TextButton(onClick = { editing = true }) { Text(stringResource(R.string.edit_entry)) }
         return
     }
-    val context = LocalContext.current
     var inputs by rememberSaveable { mutableStateOf(HashMap(values.keys().asSequence().associateWith { values.get(it).toString() })) }
     JournalFields(type, inputs) { key, value -> inputs = HashMap(inputs).apply { put(key, value) } }
+    val instant = JournalMoment(local)
+    val updated = type.values(inputs)?.apply {
+        for (field in type.fields.filterNot { it.repeatable }) if (values.has(field.key)) put(field.key, values.get(field.key))
+    }
+    val endFits = entry.episodeUntilMs?.let { end -> instant != null && Instant.parse(instant).toEpochMilli() < end } ?: true
+    if (instant != null && !endFits) Text(stringResource(R.string.checkin_end_order))
+    Button(enabled = updated != null && instant != null && endFits, onClick = {
+        onCorrect(requireNotNull(instant), requireNotNull(updated).toString())
+        editing = false
+    }) { Text(stringResource(R.string.save_correction)) }
+    OutlinedButton(onClick = { editing = false }) { Text(stringResource(R.string.cancel)) }
+}
+
+@Composable
+internal fun JournalMoment(local: java.time.ZonedDateTime): String? {
+    val context = LocalContext.current
     var day by rememberSaveable { mutableStateOf(local.toLocalDate().toEpochDay()) }
     var minute by rememberSaveable { mutableIntStateOf(local.hour * 60 + local.minute) }
     val date = LocalDate.ofEpochDay(day)
@@ -57,7 +74,7 @@ internal fun RecentEntry(entry: PendingEntry, type: FavoriteType?, onCorrect: (S
     }) { Text(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).format(date)) }
     OutlinedButton(onClick = {
         TimePickerDialog(context, { _, hour, m -> minute = hour * 60 + m }, time.hour, time.minute, true).show()
-    }) { Text(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).format(time) + " · " + entry.zone) }
+    }) { Text(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).format(time) + " · " + local.zone.id) }
     val localTime = date.atTime(time)
     val offsets = local.zone.rules.getValidOffsets(localTime)
     var offset by rememberSaveable(day, minute) {
@@ -71,12 +88,6 @@ internal fun RecentEntry(entry: PendingEntry, type: FavoriteType?, onCorrect: (S
             label = { Text("UTC" + choice.id) })
     }
     val selected = offsets.find { it.id == offset }
-    val instant = if (localTime == local.toLocalDateTime().withSecond(0).withNano(0) && selected == local.offset)
-        observed else selected?.let { localTime.toInstant(it).toString() }
-    val updated = type.values(inputs)
-    Button(enabled = updated != null && instant != null, onClick = {
-        onCorrect(requireNotNull(instant), requireNotNull(updated).toString())
-        editing = false
-    }) { Text(stringResource(R.string.save_correction)) }
-    OutlinedButton(onClick = { editing = false }) { Text(stringResource(R.string.cancel)) }
+    return if (localTime == local.toLocalDateTime().withSecond(0).withNano(0) && selected == local.offset)
+        local.toInstant().toString() else selected?.let { localTime.toInstant(it).toString() }
 }

@@ -59,7 +59,15 @@ internal class Favorites(private val context: Context) {
                 options = listOf(R.string.coffee_choice, R.string.decaf_choice, R.string.unknown_choice).map(context::getString))))
         val water = FavoriteType("water", 1, context.getString(R.string.water), listOf(
             FavoriteField("ml", context.getString(R.string.amount), "number", true, 1.0, 10000.0, unit = "ml")))
-        return listOf(coffee, water)
+        val ratings = listOf("energy" to R.string.checkin_energy, "mood" to R.string.checkin_mood).map { (key, label) ->
+            FavoriteType(key, 2, context.getString(label), listOf(FavoriteField("score", context.getString(label), "scale", true, 1.0, 5.0),
+                FavoriteField("end", context.getString(R.string.checkin_end), "time")))
+        }
+        val headache = FavoriteType("headache", 1, context.getString(R.string.checkin_headache), listOf(
+            FavoriteField("severity", context.getString(R.string.checkin_severity), "choice", true,
+                options = listOf(R.string.checkin_mild, R.string.checkin_moderate, R.string.checkin_severe).map(context::getString)),
+            FavoriteField("end", context.getString(R.string.checkin_end), "time")))
+        return listOf(coffee, water) + ratings + headache
     }
 
     fun types(): List<FavoriteType> = preferences.getString("types", null)?.let { json.decodeFromString<List<FavoriteType>>(it) } ?: basicTypes()

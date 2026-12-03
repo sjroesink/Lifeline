@@ -92,11 +92,7 @@ static class Catalog
                 new("ingredients", JournalLabels.Get("Ingredients"), "ingredients"),
             ]
         ),
-        new(
-            "mood",
-            JournalLabels.Get("Mood"),
-            [new("score", JournalLabels.Get("Mood"), "scale", true, 1, 5)]
-        ),
+        CheckInRating("mood", "Mood", 2),
         new(
             "medication",
             JournalLabels.Get("Medication"),
@@ -158,11 +154,7 @@ static class Catalog
                 new("end", JournalLabels.Get("End time"), "time"),
             ]
         ),
-        new(
-            "energy",
-            JournalLabels.Get("Energy"),
-            [new("score", JournalLabels.Get("Energy"), "scale", true, 1, 5)]
-        ),
+        CheckInRating("energy", "Energy", 2),
         Rating("journal.concentration", "Concentration"),
         Rating("journal.stress", "Perceived stress"),
         Rating("journal.motivation", "Motivation"),
@@ -193,6 +185,16 @@ static class Catalog
         DayConfirmation("journal.food_complete", "Food and ingredient log complete"),
         DayConfirmation("journal.headache_free", "Headache-free day"),
     ];
+
+    internal static IEnumerable<EntryType> StoredVersions =>
+        Builtins.Append(CheckInRating("energy", "Energy", 1)).Append(CheckInRating("mood", "Mood", 1));
+
+    static EntryType CheckInRating(string key, string label, int version)
+    {
+        var score = new Field("score", JournalLabels.Get(label), "scale", true, 1, 5);
+        return new(key, JournalLabels.Get(label),
+            version == 1 ? [score] : [score, new("end", JournalLabels.Get("End time"), "time")], version);
+    }
 
     static EntryType DayConfirmation(string key, string label) =>
         new(
