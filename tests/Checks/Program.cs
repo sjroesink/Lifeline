@@ -16,6 +16,10 @@ var adminConnection = Environment.GetEnvironmentVariable("LIFE_TEST_DB")
         "Set LIFE_TEST_DB to a PostgreSQL test server with CREATEDB permission."
     );
 var name = "life_test_" + Guid.NewGuid().ToString("N");
+var prepareRecovery = args.Contains("--prepare-benchmark-recovery");
+if (prepareRecovery && Environment.GetEnvironmentVariable("LIFE_BENCHMARK") != "1")
+    throw new ArgumentException("Recovery preparation requires the five-year benchmark.");
+var checksPassed = false;
 await using var admin = new NpgsqlConnection(adminConnection);
 await admin.OpenAsync();
 await admin.ExecuteAsync("CREATE DATABASE " + name);
@@ -723,6 +727,7 @@ try
         if (!string.IsNullOrWhiteSpace(evaluationModel))
             await DutchJournalChecks.Run(http, sql, evaluationModel);
         Console.WriteLine("All checks passed.");
+        checksPassed = true;
     }
     finally
     {
@@ -734,8 +739,19 @@ try
 finally
 {
     NpgsqlConnection.ClearAllPools();
-    await admin.ExecuteAsync("DROP DATABASE " + name + " WITH (FORCE)");
-    keyPath.Delete(true);
+    try
+    {
+        if (prepareRecovery && checksPassed)
+        {
+            // PostgreSQL refuses the rename if a database named life already exists.
+            await admin.ExecuteAsync("ALTER DATABASE " + name + " RENAME TO life");
+        }
+    }
+    finally
+    {
+        await admin.ExecuteAsync("DROP DATABASE IF EXISTS " + name + " WITH (FORCE)");
+        keyPath.Delete(true);
+    }
 }
 static void Check(bool success, string description)
 {

@@ -195,15 +195,25 @@ The signed-in owner can download the OpenAPI document at `/api/v1/openapi/v1.jso
 | Check | How to run |
 | --- | --- |
 | API, imports and retention | Set `LIFE_TEST_DB` to a test PostgreSQL server where the role can create databases. Run `dotnet run --project tests/Checks -c Release`. It creates and removes a separate test database. Set `LIFE_BENCHMARK=1` for the optional five-year fixture. |
+| Target-host benchmark and recovery | Build with `dotnet build tests/Checks -c Release -p:UseAppHost=false -o /path/to/checks`. On the Linux Docker host run `bash tests/benchmark-host.sh /path/to/checks /path/to/scratch` as root with Docker Compose, restic, nsenter, curl, jq and openssl. The scratch directory needs at least 16 GiB on the disk under test. Select matching local images with `LIFELINE_IMAGE` and `BENCHMARK_POSTGRES_IMAGE`. Use a build and application image from the same revision. |
 | Mobile offline queue | On an isolated running installation set `LIFE_TEST_URL` and `LIFE_TEST_PASSWORD`. In `src/Web`, run `npx playwright install chromium` and `npx playwright test`. Set `LIFE_BROWSER_CHANNEL=msedge` to use an installed Edge browser. |
 | Dutch AI input | The API suite checks the Whisper HTTP contract against a local fixture. To exercise a real server, set `LIFE_TEST_WHISPER_URL`, `LIFE_TEST_WHISPER_WAV` (synthetic 16 kHz mono PCM, canonical 44-byte WAV header) and `LIFE_TEST_WHISPER_EXPECTED` (expected phrase). Set `LIFE_TEST_OLLAMA_MODEL` and optionally `LIFE_TEST_OLLAMA_URL` for the Dutch text corpus. It uses only synthetic input, a loopback model server, authenticated preview and draft routes, and verifies that unconfirmed drafts create zero entries. |
 | MCP protocol | Install `src/Mcp` dependencies. Provide the same test URL on loopback and owner password, then run `node src/Mcp/test.mjs`. |
 
 ## Roadmap status
 
-The optional five-year benchmark seeds 20 independent five-minute sensor histories and runs the normal synchronization worker against a loopback Home Assistant fixture. It checks the report payloads, counts committed imports during each measurement and enforces the two-second day and three-second year targets. On the local Windows test host on 2026-12-02, 10,519,800 points occupied 3,342,876,672 bytes including indexes. Warm HTTP p95 was 20.7 ms for the day overview and 19.1 ms for the 365-day trend, with 20 timed requests and five newly committed import days per route. These timings cover API responses on loopback. Phone rendering, cold caches and the eventual deployment host require separate measurements.
+The five-year benchmark seeds 20 independent five-minute sensor histories. While the normal synchronization worker imports a synthetic Home Assistant history, the suite measures 20 warm loopback HTTP requests per report and checks each response. The goals are p95 below two seconds for a day and below three seconds for a year.
 
-The implemented vertical slice spans offline entry, correction, source ingestion, the combined day view, descriptive analysis and export. Synthetic integrations exercise error recovery, duplicate ingestion, clock changes, erasure and restoration. Release acceptance still requires comparing real account and sensor records, a seven-day phone trial, and testing encrypted restore on the target Linux host.
+| Test host | Stored points including fixtures | Point storage including indexes | Day overview p95 | 365-day trend p95 | Import days committed during each measurement |
+|---|---:|---:|---:|---:|---:|
+| Windows, 2026-12-02 | 10,519,800 | 3,342,876,672 bytes | 20.7 ms | 19.1 ms | 5 |
+| Unraid, PostgreSQL 19 on local NVMe cache, 2026-12-03 | 10,519,836 | 3,395,788,800 bytes | 11.5 ms | 9.6 ms | 5 |
+
+On Unraid the bedroom-temperature report paired 365 nights in 131 ms. These measurements cover server responses with warm caches. The phone trial measures end-to-end entry and rendering latency separately.
+
+The same Unraid run backed up the 3,414,391,327-byte synthetic database, application image and keys through the operational restic script in 8 seconds. The repository occupied 101,376,014 bytes with this repetitive fixture. Restic read and verified every pack. With the original installation offline, recovery on empty volumes took 57 seconds including checks. The original owner session opened the same 365-day report, the sensor count and sum matched and all sources were paused. Both installations used the same physical host and storage pool. Recovery after losing that pool requires an independently stored copy.
+
+The implemented vertical slice spans offline entry, correction, source ingestion, the combined day view, descriptive analysis and export. Release acceptance still requires comparing real account and sensor records and completing the seven-day phone trial.
 
 The Linux release workflow exercises an encrypted restic backup and restore on fresh volumes. It verifies an original session key, a journal hash, a known night, a later erasure and paused integrations. The Garmin importer accepts uploads up to 1 GiB and individual FIT files up to 64 MiB. It inventories unrelated and invalid files, retains selected measurements by source digest and excludes erased days on replay. Keep the original export for future decoders.
 

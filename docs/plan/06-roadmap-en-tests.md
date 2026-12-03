@@ -44,12 +44,12 @@
 | Verlies van niet-gesynchroniseerde mobiele invoer | T4 toont lokale opslagstatus en controleert foutgedrag bij volle opslag. De beheerinterface laat wachtende invoer zien vóór het ontkoppelen van een toestel. |
 | Gevoelige gegevens van huisgenoten of onverwachte AI-overdracht | T5 test bronselectie vóór opslag. T11/T12 toetsen de afzonderlijke goedkeuring van externe payloads. Het platform blijft lokaal bruikbaar. |
 
-## Stand van de verificatie op 2 december 2026
+## Stand van de verificatie op 3 december 2026
 
 | Taken | Beschikbaar bewijs | Openstaande praktijkproef of uitbreiding |
 |---|---|---|
 | T1, T5 | De lokale Garmin-proef vergelijkt de genormaliseerde waarden, bewaarde bronrecords en een nieuwe API-opvraag. Tests gebruiken synthetische gegevens voor Garmin en voor HA Recorder en WebSocket. | Controleer waarden ook in de eigen Garmin Connect-weergave en vergelijk voor twee door de eigenaar gekozen HA-entities de bewaarde resolutie en retentie. Bewaar persoonlijke proefresultaten lokaal. |
-| T2–T4, T6–T7 | De releaseworkflow start Compose met verse volumes, voert de API-, database- en mobiele browsertests uit en controleert een versleutelde restore. De [vijfjaarsmeting](../../README.md#roadmap-status) gebruikt gelijktijdige imports op de Windows-testhost. | Verifieer private HTTPS, tien getimede invoeracties en zeven dagen gebruik op de eigen telefoon. Meet ook responstijd en herstel op de gekozen doelhost. |
+| T2–T4, T6–T7 | De releaseworkflow test Compose, API, database, mobiele browser en versleuteld herstel. Op Unraid leverde de [vijfjaarsmeting](../../README.md#roadmap-status) tijdens synchronisatie een p95 van 11,5 ms voor het dagoverzicht en 9,6 ms voor de jaartrend. De versleutelde back-up duurde 8 seconden. Na uitschakelen van de testinstallatie duurde herstel op lege volumes inclusief controle 57 seconden. De oorspronkelijke sessie, het jaarrapport, de meettelling en de som van de sensorwaarden zijn gecontroleerd. | Verifieer private HTTPS, tien getimede invoeracties en zeven dagen gebruik op de eigen telefoon. De herstelproef gebruikte synthetische gegevens op dezelfde fysieke host. |
 | T8–T9 | De applicatie ondersteunt Garmin-bestanden, aanvullende officiële datasets, HA live, weer en maaltijdingrediënten. De tests controleren overlappende activiteiten en de herkomst van hoeveelheden. | T9 vereist een aantoonbaar ontbrekende, door het gebruikte apparaat geleverde metriek. Selecteer dan een aanvullende bron en vergelijk de uitkomst. |
 | T10–T12 | De tests dekken onder andere ontbrekende waarden, vertraagde verbanden, experimentfasen, bevestiging van AI-invoer en eenmalige MCP-vrijgaven. De lokale vraaginterface ondersteunt de ingebouwde analyses. | Vrije vragen buiten de ondersteunde analyses en evaluatie van modelkwaliteit op de uiteindelijke hardware blijven uitbreidingswerk. |
 
