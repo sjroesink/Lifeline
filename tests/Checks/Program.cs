@@ -541,6 +541,7 @@ try
         );
         var experimentId = await ExperimentChecks.Run(http, sql, garmin);
         var seriesExperiment = await ExperimentChecks.CheckSeries(http, sql, ha, garmin);
+        await JournalStudyChecks.Run(http, sql);
         var photos = new MealPhotoChecks();
         await photos.Seed(http);
         var thermostat = await HomeFieldChecks.Run(http, sql, today);

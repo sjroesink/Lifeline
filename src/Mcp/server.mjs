@@ -22,7 +22,7 @@ const tools = {
   compute_correlation: "Lagged Spearman rank correlation with coverage.",
   detect_anomalies:
     "Counts of unusually high, low and typical days against the preceding 28 days from the same source, with coverage counts.",
-  analyze_experiment: "Baseline and intervention phases of sleep experiments.",
+  analyze_experiment: "Compare baseline and intervention phases for the selected personal experiment outcome.",
   summarize_period:
     "An approved period summary of sleep and recovery, or a selected measurement-series statistic with units, time filters and coverage counts.",
 };

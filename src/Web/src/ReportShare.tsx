@@ -133,18 +133,24 @@ export function ReportShare({
         const {
           id,
           version,
+          definition,
           unit,
+          differenceUnit,
           baseline,
           intervention,
           difference,
           sensitivity,
           uncertainty,
           method,
-        } = data as Record<string, unknown>;
+        } = data as Record<string, unknown> & {
+          definition: { outcome: string };
+        };
         data = {
           id,
           version,
+          outcome: definition.outcome,
           unit,
+          differenceUnit,
           baseline,
           intervention,
           difference,
@@ -429,7 +435,13 @@ export function ReportShare({
             )}
           </div>
         )}
-        {result && <ReportApproval key={revision.current} preview={result} client={client} />}
+        {result && (
+          <ReportApproval
+            key={revision.current}
+            preview={result}
+            client={client}
+          />
+        )}
         <button
           onClick={async () => {
             try {

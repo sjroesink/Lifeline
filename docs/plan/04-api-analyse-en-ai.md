@@ -58,6 +58,8 @@ Leg vooraf hypothese, primaire uitkomst, fasegrenzen, blootstellingsregel, meetm
 
 Een protocol kan als primaire uitkomst ook één numerieke bronreeks vastleggen. De eigenaar kiest de bron, dataset, metriek en eenheid. Per opgeslagen brondag telt de mediaan van de eindige meetwaarden één keer mee. De tijdlijn maakt ontbrekende dagen zichtbaar. Een gewijzigde reeks krijgt een nieuwe protocolversie. Het rapport van een eerdere versie gebruikt de toen gekozen reeks en respecteert latere gegevenscorrecties en verwijderingen.
 
+Voor energie, stemming, concentratie, ervaren stress, motivatie, vermoeidheid, pijn en werkdruk telt elke dag met een geldige score één keer mee. De dagwaarde is de mediaan van de scores op de lokale begindatum van de ervaring. Voor hoofdpijn telt een aanval op alle overlappende dagen tot het opgegeven einde. Zonder bekende eindtijd telt alleen de begindag. Een expliciete bevestiging van een hoofdpijnvrije dag geldt in de tijdzone van het platform. De fase-uitkomst is het percentage hoofdpijndagen onder dagen met eenduidige registraties. Ontbrekende en tegenstrijdige dagen blijven zichtbaar en tellen niet mee in de noemer. Het faseverschil heeft als eenheid procentpunt.
+
 Rapporteer na afloop beide fasen op dezelfde tijdas, groepsgrootte, naleving, verschil in oorspronkelijke eenheden en onzekerheid waar schatbaar. Benoem bij een eenvoudige voor/na-opzet tijdtrend en gelijktijdige veranderingen. Voeg daarna herhaalde AB/BA-blokken, optionele randomisering en een vooraf gekozen uitwasperiode toe. Een korte proef blijft zichtbaar wanneer er te weinig gegevens zijn voor een betrouwbare effectschatting. [CENT-richtlijn voor N-of-1-onderzoek](https://doi.org/10.1136/bmj.h1793)
 
 ## AI-ondersteunde invoer

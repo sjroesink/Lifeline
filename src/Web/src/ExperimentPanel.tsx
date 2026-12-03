@@ -31,6 +31,7 @@ type Point = {
   day: string;
   arm: string;
   value: number | null;
+  conflicting?: boolean;
   washout: boolean;
   adherence: string;
   illness: boolean;
@@ -57,6 +58,7 @@ type Report = {
   baseline: Summary;
   intervention: Summary;
   unit: string;
+  differenceUnit: string;
   sourceLabel?: string | null;
   difference: number | null;
   uncertainty: number[] | null;
@@ -72,8 +74,16 @@ const outcomes: Record<string, string> = {
   hrv: labels.nightHrv,
   rest: labels.restingHeartRate,
   score: labels.sleepScore,
+  ...labels.studyJournalRatings,
+  "headache-days": labels.studyHeadacheDays,
   series: labels.studySeriesOutcome,
 };
+function outcomeNote(outcome: string) {
+  if (outcome === "series") return labels.studyDailyMedian;
+  if (outcome === "headache-days") return labels.studyHeadacheMethod;
+  if (Object.hasOwn(labels.studyJournalRatings, outcome))
+    return labels.studyRatingMethod;
+}
 function defaults(): Protocol {
   const day = localDate();
   return {
@@ -206,9 +216,9 @@ function ProtocolForm({
           </label>
           {catalogError && <p role="alert">{catalogError}</p>}
           {!catalogError && catalog?.length === 0 && <p>{labels.noSeries}</p>}
-          <small>{labels.studyDailyMedian}</small>
         </>
       )}
+      {outcomeNote(p.outcome) && <small>{outcomeNote(p.outcome)}</small>}
       <label>
         {labels.exposureRule}
         <input
@@ -433,12 +443,26 @@ export function ExperimentPanel() {
   }, [id, version, stamp]);
   const latest = studies.find((s) => s.id === id)?.version ?? 0;
   const point = report?.points.find((p) => p.day === day);
-  const display = (v: number | null) =>
-    v == null
-      ? "—"
-      : v.toLocaleString("nl-NL", { maximumFractionDigits: 2 }) +
-        " " +
-        report?.unit;
+  function display(v: number | null, unit = report?.unit) {
+    if (v == null) return "—";
+    let suffix = unit;
+    if (!report?.definition.series) {
+      if (unit === "percentage-points") suffix = labels.percentagePoints;
+      if (unit === "score") suffix = labels.scoreUnit;
+    }
+    const number = v.toLocaleString("nl-NL", { maximumFractionDigits: 2 });
+    return suffix ? number + " " + suffix : number;
+  }
+  const displayDifference = (v: number | null) =>
+    display(v, report?.differenceUnit);
+  function displayPoint(p: Point) {
+    if (report?.definition.outcome === "headache-days") {
+      if (p.conflicting) return labels.studyHeadacheConflict;
+      if (p.value === 100) return labels.headache;
+      if (p.value === 0) return labels.studyHeadacheAbsent;
+    }
+    return display(p.value);
+  }
   return (
     <section className="panel">
       <div className="section-head">
@@ -521,7 +545,9 @@ export function ExperimentPanel() {
                   : outcomes[report.definition.outcome]}{" "}
                 · {report.definition.exposure} · {report.definition.schedule}
               </p>
-              {report.definition.series && <p>{labels.studyDailyMedian}</p>}
+              {outcomeNote(report.definition.outcome) && (
+                <p>{outcomeNote(report.definition.outcome)}</p>
+              )}
               {report.definition.reason && (
                 <p>
                   {labels.changeReason} · {report.definition.reason}
@@ -561,16 +587,17 @@ export function ExperimentPanel() {
                 ))}
               </div>
               <p>
-                {labels.phaseDifference} · {display(report.difference)}
+                {labels.phaseDifference} ·{" "}
+                {displayDifference(report.difference)}
               </p>
               <p>
                 {labels.sensitivityDifference} ·{" "}
-                {display(report.sensitivity.difference)}
+                {displayDifference(report.sensitivity.difference)}
               </p>
               <p>
                 {labels.blockInterval} ·{" "}
                 {report.uncertainty
-                  ? report.uncertainty.map(display).join(" – ")
+                  ? report.uncertainty.map(displayDifference).join(" – ")
                   : labels.notEstimable}
               </p>
               <small>{labels.experimentLimits}</small>
@@ -583,7 +610,7 @@ export function ExperimentPanel() {
                         {p.day} · {p.arm}
                       </span>
                       <span>
-                        {display(p.value)} {p.washout && labels.washoutDays}
+                        {displayPoint(p)} {p.washout && labels.washoutDays}
                       </span>
                     </div>
                   ))}

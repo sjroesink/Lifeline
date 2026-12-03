@@ -7,8 +7,6 @@ namespace Life;
 
 static class FoodHeadache
 {
-    record Headache(DateTime At, string? Until, string Zone);
-
     record Confirmation(string Type, string Day);
 
     sealed class Meal
@@ -38,11 +36,7 @@ static class FoodHeadache
         await using var connection = await db.OpenConnectionAsync();
         await using var tx = await connection.BeginTransactionAsync(IsolationLevel.RepeatableRead);
         using var rows = await connection.QueryMultipleAsync(
-            """
-            SELECT observed_at AS at, values_json->>'end' AS until, zone FROM entries
-            WHERE NOT deleted AND type='headache' AND observed_at<@until
-                AND (observed_at>=@start OR values_json->>'end' IS NOT NULL)
-            ORDER BY observed_at;
+            HeadacheEpisode.Query + """
             SELECT DISTINCT type,values_json->>'day' AS day FROM entries
             WHERE NOT deleted AND type IN ('journal.food_complete','journal.headache_free') AND zone=@zone
                 AND values_json->>'day' BETWEEN @firstDay AND @lastDay;
@@ -63,7 +57,7 @@ static class FoodHeadache
             },
             tx
         );
-        var headaches = (await rows.ReadAsync<Headache>()).ToArray();
+        var headaches = (await rows.ReadAsync<HeadacheEpisode>()).ToArray();
         var confirmations = (await rows.ReadAsync<Confirmation>()).ToLookup(
             c => c.Type,
             c => DateOnly.ParseExact(c.Day, "yyyy-MM-dd", CultureInfo.InvariantCulture)
@@ -73,20 +67,7 @@ static class FoodHeadache
 
         var complete = confirmations["journal.food_complete"].ToHashSet();
         var free = confirmations["journal.headache_free"].ToHashSet();
-        var symptomatic = new HashSet<DateOnly>();
-        foreach (var headache in headaches)
-        {
-            var first = Day(headache.At);
-            var last = first;
-            if (EndUtc(headache) is DateTime finish && finish > headache.At)
-                last = Day(finish.AddTicks(-1));
-            for (
-                var d = first < firstControlDay ? firstControlDay : first;
-                d <= end && d <= last;
-                d = d.AddDays(1)
-            )
-                symptomatic.Add(d);
-        }
+        var symptomatic = HeadacheEpisode.SymptomaticDays(headaches, firstControlDay, end, zone);
 
         Window Before(DateTime at)
         {
@@ -183,25 +164,5 @@ static class FoodHeadache
                     }),
             }
         );
-    }
-
-    static DateTime? EndUtc(Headache h)
-    {
-        if (
-            !DateTime.TryParse(
-                h.Until,
-                CultureInfo.InvariantCulture,
-                DateTimeStyles.RoundtripKind,
-                out var end
-            )
-        )
-            return null;
-        if (end.Kind != DateTimeKind.Unspecified)
-            return end.ToUniversalTime();
-        var zone = TimeZoneInfo.FindSystemTimeZoneById(h.Zone);
-        // A missing or repeated clock time still establishes symptoms on that local date.
-        if (zone.IsInvalidTime(end))
-            end = end.AddHours(1);
-        return TimeZoneInfo.ConvertTimeToUtc(end, zone);
     }
 }

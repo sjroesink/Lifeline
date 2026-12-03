@@ -42,7 +42,8 @@ record StudyPoint(
     bool Illness,
     bool Travel,
     string Note,
-    int Revision
+    int Revision,
+    bool Conflicting = false
 );
 
 record StudySummary(
@@ -211,7 +212,7 @@ static class Experiments
         bool validOutcome = p.Series is { } series
             ? p.Outcome == "series" && series.Source != Guid.Empty && !string.IsNullOrWhiteSpace(series.Dataset)
                 && !string.IsNullOrWhiteSpace(series.Metric) && series.Unit != null
-            : Metrics.ContainsKey(p.Outcome ?? "");
+            : p.Outcome != null && (Metrics.ContainsKey(p.Outcome) || JournalStudyOutcomes.Ratings.Contains(p.Outcome) || p.Outcome == "headache-days");
         if (
             string.IsNullOrWhiteSpace(p.Name)
             || p.Name.Length > 160
@@ -346,9 +347,24 @@ static class Experiments
         var definition = Read<ExperimentInput>(record.Definition);
         var phases = Read<ExperimentPhase[]>(record.Phases);
         var series = definition.Series;
-        var daily = series == null ? Analysis.Daily : DailySeries.Query;
-        var (expression, unit) = series == null ? Metrics[definition.Outcome] : ("median", series.Unit);
+        var outcome = definition.Outcome;
+        var (daily, expression, unit, method) = outcome switch
+        {
+            "series" => (DailySeries.Query, "median", series!.Unit, "phase-mean-series-day-median-block7-v1"),
+            "headache-days" => (JournalStudyOutcomes.HeadacheQuery, "value", "%", "phase-headache-days-block7-v1"),
+            _ when JournalStudyOutcomes.Ratings.Contains(outcome) =>
+                (JournalStudyOutcomes.RatingsQuery, "value", "score", "phase-journal-day-median-block7-v1"),
+            _ => (Analysis.Daily, Metrics[outcome].Expression, Metrics[outcome].Unit, "phase-mean-block7-v2")
+        };
         var parameters = Analysis.Parameters(new { id, version, from = phases[0].Start, to = phases[^1].End, zone = zone.Id });
+        parameters.Add("outcome", outcome);
+        if (outcome == "headache-days")
+        {
+            var episodes = await c.QueryAsync<HeadacheEpisode>(HeadacheEpisode.Query, new {
+                start = Database.Midnight(phases[0].Start, zone), until = Database.Midnight(phases[^1].End.AddDays(1), zone)
+            }, tx);
+            parameters.Add("symptomatic", HeadacheEpisode.SymptomaticDays(episodes, phases[0].Start, phases[^1].End, zone).ToArray());
+        }
         if (series != null) parameters.AddDynamicParams(series);
         var sourceLabel = series == null ? null : await c.QuerySingleOrDefaultAsync<string>(
             "SELECT label FROM sources WHERE id=@source", new { series.Source }, tx);
@@ -359,14 +375,16 @@ static class Experiments
             bool Illness,
             bool Travel,
             string Note,
-            int Revision
+            int Revision,
+            bool Conflicting
         )>(
             "WITH daily AS ("
                 + daily
                 + ") SELECT daily.day,("
                 + expression
-                + """
-                )::float8 AS value,coalesce(d.adherence,'unknown'),coalesce(d.illness,false),coalesce(d.travel,false),coalesce(d.note,''),coalesce(d.revision,0)
+                + $$"""
+                )::float8 AS value,coalesce(d.adherence,'unknown'),coalesce(d.illness,false),coalesce(d.travel,false),coalesce(d.note,''),coalesce(d.revision,0),
+                    {{(outcome == "headache-days" ? "daily.conflicting" : "false")}}
                 FROM daily LEFT JOIN experiment_days d ON d.experiment_id=@id AND d.version=@version AND d.day=daily.day ORDER BY daily.day
                 """,
             parameters,
@@ -393,7 +411,8 @@ static class Experiments
                     row.Illness,
                     row.Travel,
                     row.Note,
-                    row.Revision
+                    row.Revision,
+                    row.Conflicting
                 )
             );
         }
@@ -437,6 +456,7 @@ static class Experiments
                 phases,
                 points,
                 unit,
+                differenceUnit = outcome == "headache-days" ? "percentage-points" : unit,
                 sourceLabel,
                 baseline = a,
                 intervention = b,
@@ -448,7 +468,7 @@ static class Experiments
                     difference = Difference(cleanA, cleanB),
                 },
                 uncertainty,
-                method = series == null ? "phase-mean-block7-v2" : "phase-mean-series-day-median-block7-v1",
+                method,
             }
         );
     }
