@@ -29,6 +29,12 @@ The bundled catalog contains 7,793 foods from USDA FoodData Central, SR Legacy (
 
 For 7,526 foods, **Portie omrekenen naar gram** also offers household measures from the same release. Select the measure, enter how much you ate in that unit, then apply the displayed weight. For example, the source lists half a cup of raw arugula at 10 g, so three quarters of a cup gives an estimated 15 g. The journal and exports retain the original measure, its weight, the consumed quantity and both source IDs. Entering a weighed amount replaces that estimate. The catalog excludes 18 source portions with a reference quantity of zero.
 
+### Record a recipe and eat a portion
+
+Open **Vandaag → Mijn recepten → Bereid recept vastleggen**. Enter the ingredients for the whole batch and the number of servings it makes. This creates a preparation entry. When you eat, choose **Portie registreren** on the entry, or find an earlier batch by name in **Mijn recepten**. Enter the number of servings eaten, review the ingredient weights, select the meal occasion and save.
+
+The meal stores a copy of the original ingredients and yield. A serving assumes the batch was evenly divided. Known ingredient weights are scaled and marked as estimates. Unknown weights stay empty. Changing a preparation later affects portions created from it in the future. Open **Portie uit recept** on a saved meal to recalculate its ingredients from its own copy. Both records can be corrected, deleted and exported individually. Preparing a batch and logging a serving from the offline journal work after initial sign-in. Searching past batches requires a connection to Lifeline.
+
 ## Connect data sources
 
 ### Test Garmin locally on Windows

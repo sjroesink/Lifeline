@@ -8,6 +8,7 @@ import {
   Entry,
   EntryType,
   Favorite,
+  RecipeBatch,
   Waiting,
   RequestError,
   QueueStorageError,
@@ -42,6 +43,8 @@ import { Manage } from "./Manage";
 import { Insights } from "./Insights";
 import { Series } from "./Series";
 import { JournalFinder } from "./JournalFinder";
+import { RecipeServing } from "./RecipeServing";
+import { RecipeLibrary } from "./RecipeLibrary";
 import { DayActivities } from "./GarminFiles";
 import { AssistantInput } from "./AssistantInput";
 import "./style.css";
@@ -91,6 +94,8 @@ function App() {
     [busy, setBusy] = useState(false);
   const [last, setLast] = useState<Entry | null>(null),
     [queueOpen, setQueueOpen] = useState(false);
+  const [serving, setServing] = useState<RecipeBatch | null>(null);
+  const [recipeLibrary, setRecipeLibrary] = useState(false);
   const [loginQueueCount, setLoginQueueCount] = useState(0);
   const counter = useRef(0),
     quickBusy = useRef(false);
@@ -360,6 +365,15 @@ function App() {
       pendingIds={waiting}
       zone={zone}
       onOpen={openEntry}
+      onServe={(entry) => {
+        if (Array.isArray(entry.values.ingredients))
+          setServing({
+            entryId: entry.id,
+            name: String(entry.values.name),
+            batchServings: Number(entry.values.servings),
+            ingredients: entry.values.ingredients,
+          });
+      }}
       onRepeat={(e) =>
         setEditing({
           type: e.type,
@@ -599,6 +613,9 @@ function App() {
                   </button>
                 ))}
               </div>
+              <button onClick={() => setRecipeLibrary(true)}>
+                {labels.myRecipes}
+              </button>
             </section>
             <section className="panel">
               <div className="section-head">
@@ -718,6 +735,40 @@ function App() {
           />
         )}
       </main>
+      {recipeLibrary && (
+        <Modal title={labels.myRecipes} onClose={() => setRecipeLibrary(false)}>
+          <RecipeLibrary
+            zone={zone}
+            prepare={() => {
+              setRecipeLibrary(false);
+              setEditing({
+                type: "journal.recipe",
+                values: {},
+                ...currentMoment(),
+              });
+            }}
+            choose={(batch) => {
+              setRecipeLibrary(false);
+              setServing(batch);
+            }}
+          />
+        </Modal>
+      )}
+      {serving && (
+        <Modal title={labels.serveRecipe} onClose={() => setServing(null)}>
+          <RecipeServing
+            batch={serving}
+            apply={(recipe, ingredients) => {
+              setServing(null);
+              setEditing({
+                type: "meal",
+                ...currentMoment(),
+                values: { name: recipe.name, recipe, ingredients },
+              });
+            }}
+          />
+        </Modal>
+      )}
       {editing && (
         <JournalForm
           initial={editing}

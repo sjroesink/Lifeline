@@ -50,6 +50,8 @@
 
 **Porties in huishoudmaten.** Voor 7.526 producten kan de eigenaar een bronmaat kiezen en de gegeten hoeveelheid in die maat invoeren. De PWA bewaart de referentiehoeveelheid, het referentiegewicht en het portienummer bij de schatting. De offline proef heropent de invoer na een herstart, vergelijkt de opgeslagen omrekening met de export en vervangt de schatting door een gewogen hoeveelheid.
 
+**Recepten en gegeten porties.** Een bereiding bewaart de ingrediënten van de hele pan, de opbrengst en eventueel de bereidingswijze. De PWA schrijft pas een maaltijd wanneer de eigenaar een portie opslaat. Die maaltijd bewaart de oorspronkelijke ingrediënten en opbrengst om ook na een receptcorrectie herberekend te kunnen worden. De browsertest controleert een offline herstart, onbekende hoeveelheden en onafhankelijke correcties. De API-test bladert door bereidingen met hetzelfde tijdstip en controleert de hoeveelheden na archiefherstel.
+
 | Taken | Beschikbaar bewijs | Openstaande praktijkproef of uitbreiding |
 |---|---|---|
 | T1, T5 | De lokale Garmin-proef vergelijkt de genormaliseerde waarden, bewaarde bronrecords en een nieuwe API-opvraag. Tests gebruiken synthetische gegevens voor Garmin en voor HA Recorder en WebSocket. | Controleer waarden ook in de eigen Garmin Connect-weergave en vergelijk voor twee door de eigenaar gekozen HA-entities de bewaarde resolutie en retentie. Bewaar persoonlijke proefresultaten lokaal. |

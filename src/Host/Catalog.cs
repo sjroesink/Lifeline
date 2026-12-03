@@ -71,25 +71,15 @@ static class Catalog
             JournalLabels.Get("Caffeine"),
             [new("mg", JournalLabels.Get("Amount"), "number", true, 0.01, 10000, Unit: "mg")]
         ),
+        Meal(2),
         new(
-            "meal",
-            JournalLabels.Get("Meal or snack"),
+            "journal.recipe",
+            JournalLabels.Get("Recipe prepared"),
             [
-                new("name", JournalLabels.Get("Description"), "text", true),
-                new(
-                    "moment",
-                    JournalLabels.Get("Kind"),
-                    "choice",
-                    true,
-                    Options:
-                    [
-                        JournalLabels.Get("Breakfast"),
-                        JournalLabels.Get("Lunch"),
-                        JournalLabels.Get("Dinner"),
-                        JournalLabels.Get("Snack"),
-                    ]
-                ),
-                new("ingredients", JournalLabels.Get("Ingredients"), "ingredients"),
+                new("name", JournalLabels.Get("Recipe name"), "text", true),
+                new("servings", JournalLabels.Get("Batch servings"), "number", true, 0.01, 1000),
+                new("ingredients", JournalLabels.Get("Ingredients"), "ingredients", true),
+                new("method", JournalLabels.Get("Preparation notes"), "text"),
             ]
         ),
         CheckInRating("mood", "Mood", 2),
@@ -187,7 +177,21 @@ static class Catalog
     ];
 
     internal static IEnumerable<EntryType> StoredVersions =>
-        Builtins.Append(CheckInRating("energy", "Energy", 1)).Append(CheckInRating("mood", "Mood", 1));
+        Builtins.Append(Meal(1)).Append(CheckInRating("energy", "Energy", 1)).Append(CheckInRating("mood", "Mood", 1));
+
+    static EntryType Meal(int version)
+    {
+        Field[] fields = [
+            new("name", JournalLabels.Get("Description"), "text", true),
+            new("moment", JournalLabels.Get("Kind"), "choice", true, Options: [
+                JournalLabels.Get("Breakfast"), JournalLabels.Get("Lunch"),
+                JournalLabels.Get("Dinner"), JournalLabels.Get("Snack"),
+            ]),
+            new("ingredients", JournalLabels.Get("Ingredients"), "ingredients"),
+        ];
+        return new("meal", JournalLabels.Get("Meal or snack"), version == 1 ? fields
+            : [.. fields, new("recipe", JournalLabels.Get("Recipe portion"), "recipe")], version);
+    }
 
     static EntryType CheckInRating(string key, string label, int version)
     {
@@ -285,13 +289,24 @@ static class Catalog
             "bool" => v.ValueKind is JsonValueKind.True or JsonValueKind.False,
             "time" => DateTimeOffset.TryParse(str, out _),
             "date" => DateOnly.TryParseExact(str, "yyyy-MM-dd", out _),
-            "ingredients" => ValidIngredients(v),
+            "ingredients" => ValidIngredients(v) && (!f.Required || v.GetArrayLength() > 0),
+            "recipe" => ValidRecipe(v),
             _ => v.ValueKind == JsonValueKind.Number
                 && v.TryGetDouble(out var n)
                 && double.IsFinite(n)
                 && !(n < f.Min || n > f.Max)
                 && (f.Kind != "scale" || n == Math.Truncate(n)),
         };
+    }
+
+    static bool ValidRecipe(JsonElement value)
+    {
+        var ingredients = value.Child("ingredients");
+        return Guid.TryParse(value.String("entryId"), out var id) && id != Guid.Empty
+            && value.String("name") is { Length: > 0 and <= 8000 } name && !string.IsNullOrWhiteSpace(name)
+            && value.Number("batchServings") is double batch && batch is >= 0.01 and <= 1000
+            && value.Number("servings") is double servings && servings >= 0.01 && servings <= batch
+            && ValidIngredients(ingredients) && ingredients.GetArrayLength() > 0;
     }
 
     static bool ValidIngredients(JsonElement v)

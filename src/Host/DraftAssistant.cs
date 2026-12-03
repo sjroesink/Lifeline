@@ -105,12 +105,11 @@ static class DraftAssistant
                         {
                             if (e.String("status") != "observed")
                                 continue;
-                            var t = Catalog.Builtins.SingleOrDefault(t =>
+                            var t = DraftSchema.Types.SingleOrDefault(t =>
                                 t.Key == e.String("type")
                             );
                             if (
                                 t == null
-                                || Catalog.IsDayConfirmation(t.Key)
                                 || (input.Photo != null && (t.Key != "meal" || drafts.Count > 0))
                             )
                                 continue;
@@ -139,8 +138,7 @@ static class DraftAssistant
                             if (photoOnly)
                                 known.Remove("moment");
                             if (
-                                t.Key == "meal"
-                                && known.TryGetValue("ingredients", out var ingredients)
+                                known.TryGetValue("ingredients", out var ingredients)
                             )
                                 known["ingredients"] = ReviewPortions(ingredients);
                             drafts.Add(
@@ -288,9 +286,7 @@ static class DraftAssistant
             )
             + "\nTypes: "
             + JsonSerializer.Serialize(
-                Catalog.Builtins.Where(t =>
-                    image == null ? !Catalog.IsDayConfirmation(t.Key) : t.Key == "meal"
-                ),
+                DraftSchema.Types.Where(t => image == null || t.Key == "meal"),
                 Database.Json
             )
             + "\nJournal text:\n"

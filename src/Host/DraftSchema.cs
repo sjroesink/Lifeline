@@ -52,12 +52,17 @@ static class DraftSchema
             additionalProperties = false,
         };
 
+    internal static readonly EntryType[] Types = Catalog.Builtins
+        .Where(t => !Catalog.IsDayConfirmation(t.Key))
+        .Select(t => t with { Fields = t.Fields.Where(f => f.Kind != "recipe").ToArray() })
+        .ToArray();
+
     internal static readonly object Format = For(
-        Catalog.Builtins.Where(t => !Catalog.IsDayConfirmation(t.Key)),
+        Types,
         24
     );
     internal static readonly object MealFormat = For(
-        Catalog.Builtins.Where(t => t.Key == "meal"),
+        Types.Where(t => t.Key == "meal"),
         1
     );
 

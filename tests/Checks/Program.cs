@@ -543,6 +543,12 @@ try
         var photos = new MealPhotoChecks();
         await photos.Seed(http);
         var thermostat = await HomeFieldChecks.Run(http, sql, today);
+        var recipes = new RecipeChecks();
+        await recipes.Seed(http);
+        Check(await sql.ExecuteScalarAsync<bool>("""
+            SELECT count(*)=1 AND sum(grams)=60 FROM meal_ingredients
+            WHERE observed_at='2009-05-01T12:00:00Z' AND food='Oats'
+            """), "preparing batches does not increase consumed ingredient totals");
         var archive = await http.GetByteArrayAsync("archive");
         (await http.PostAsJsonAsync("screen/erase", new RoutePeriod(new(2001,2,3),new(2001,2,3)))).EnsureSuccessStatusCode();
         (await http.PostAsJsonAsync("routes/erase", new RoutePeriod(new(2026,3,28),new(2026,3,28)))).EnsureSuccessStatusCode();
@@ -578,6 +584,7 @@ try
         if (!imported.IsSuccessStatusCode)
             throw new Exception("Archive import: " + await imported.Content.ReadAsStringAsync());
         await photos.AfterRestore(http);
+        await recipes.VerifyRestored(http);
         Check(await sql.ExecuteScalarAsync<bool>("SELECT EXISTS(SELECT FROM home_attributes WHERE source_id=@thermostat AND attribute_name='current_temperature' AND unit_attribute='temperature_unit')", new { thermostat }),
             "Portable import preserves the selected thermostat field and unit source.");
         Check(await sql.ExecuteScalarAsync<int>("SELECT count(*) FROM screen_intervals")==2,

@@ -13,6 +13,7 @@ import {
   time,
 } from "./data";
 import { Ingredients } from "./Ingredients";
+import { RecipeServing } from "./RecipeServing";
 import { readMealPhoto, previewPixels, type MealPhoto } from "./MealPhoto";
 import { VoiceInput } from "./VoiceInput";
 import { MomentField, TimeValueField, type EntryMoment } from "./EntryMoment";
@@ -111,6 +112,18 @@ export function JournalForm({
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (!type || busy) return;
+    if (
+      type.fields.some(
+        (f) =>
+          f.kind === "ingredients" &&
+          f.required &&
+          (!Array.isArray(values[f.key]) ||
+            !(values[f.key] as Ingredient[]).length),
+      )
+    ) {
+      setError(labels.recipeNeedsIngredients);
+      return;
+    }
     if (!when.instant) {
       setError(labels.chooseValidTime);
       return;
@@ -193,6 +206,25 @@ export function JournalForm({
             </time>
           </p>
         )}
+        {key === "meal" &&
+          values.recipe &&
+          typeof values.recipe === "object" &&
+          !Array.isArray(values.recipe) && (
+            <details>
+              <summary>
+                {labels.recipePortion} ·{" "}
+                {values.recipe.servings.toLocaleString("nl-NL")} /{" "}
+                {values.recipe.batchServings.toLocaleString("nl-NL")}
+              </summary>
+              <RecipeServing
+                batch={values.recipe}
+                initial={values.recipe.servings}
+                apply={(recipe, ingredients) =>
+                  setValues((old) => ({ ...old, recipe, ingredients }))
+                }
+              />
+            </details>
+          )}
         {type && (
           <InputFields
             type={type}
@@ -323,6 +355,7 @@ export function EntryList({
   pendingIds,
   onOpen,
   onRepeat,
+  onServe,
   zone,
 }: {
   entries: Entry[];
@@ -330,6 +363,7 @@ export function EntryList({
   pendingIds: Set<string>;
   onOpen: (e: Entry) => void;
   onRepeat: (e: Entry) => void;
+  onServe: (e: Entry) => void;
   zone: string;
 }) {
   if (!entries.length) return <p className="empty">{labels.noDailyEntries}</p>;
@@ -359,6 +393,9 @@ export function EntryList({
           </button>
           {pendingIds.has(e.id) && <small>{labels.onDevice}</small>}
           {(e.hasPhoto || e.photo) && <small>{labels.mealAttachment}</small>}
+          {e.type === "journal.recipe" && (
+            <button onClick={() => onServe(e)}>{labels.serveRecipe}</button>
+          )}
           <button className="subtle" onClick={() => onRepeat(e)}>
             {labels.repeat}
           </button>
@@ -382,7 +419,7 @@ export function InputFields({
   return (
     <>
       {type.fields.map((f) =>
-        f.kind === "ingredients" ? (
+        f.kind === "recipe" ? null : f.kind === "ingredients" ? (
           <Ingredients
             key={f.key}
             rows={

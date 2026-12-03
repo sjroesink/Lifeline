@@ -22,7 +22,17 @@ export type Ingredient = {
   fat?: number;
   carbs?: number;
 };
-export type Values = Record<string, string | number | boolean | Ingredient[]>;
+export type RecipeBatch = {
+  entryId: string;
+  name: string;
+  batchServings: number;
+  ingredients: Ingredient[];
+};
+export type RecipePortion = RecipeBatch & { servings: number };
+export type Values = Record<
+  string,
+  string | number | boolean | Ingredient[] | RecipePortion
+>;
 export type Field = {
   key: string;
   label: string;
@@ -402,6 +412,8 @@ export function summary(entry: Pick<Entry, "type" | "values">) {
       return v.mg + " mg";
     case "meal":
       return String(v.name) + " · " + v.moment;
+    case "journal.recipe":
+      return String(v.name) + " · " + v.servings + " " + labels.servings;
     case "alcohol":
       return (
         v.glasses + " " + (v.glasses === 1 ? labels.glass : labels.glasses)
