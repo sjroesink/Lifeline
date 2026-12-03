@@ -34,6 +34,7 @@ class JournalActivity : ComponentActivity() {
         val queue = JournalDatabase.open(this).queue()
         JournalUpload.schedule(this)
         RouteUpload.schedule(this)
+        ScreenUpload.schedule(this)
         QuickActions.refresh(this)
         setContent {
             MaterialTheme {

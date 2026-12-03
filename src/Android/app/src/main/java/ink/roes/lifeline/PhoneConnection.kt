@@ -8,6 +8,7 @@ import java.io.IOException
 import java.net.URI
 import java.net.URL
 import java.security.KeyStore
+import java.security.MessageDigest
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -38,7 +39,7 @@ internal class PhoneConnection(context: Context) {
         }
     }
 
-    fun routeInstallationKey(): String = synchronized(lock) {
+    fun installationKey(): String = synchronized(lock) {
         preferences.getString("routeInstallation", null)?.let { return@synchronized readToken(it) }
         val random = ByteArray(32).also { java.security.SecureRandom().nextBytes(it) }
         val proof = random.joinToString("") { "%02x".format(it) }
@@ -65,6 +66,8 @@ internal class PhoneConnection(context: Context) {
     }
 
     companion object {
+        fun receiptKey(encrypted: String): String = Base64.encodeToString(
+            MessageDigest.getInstance("SHA-256").digest(encrypted.toByteArray()), Base64.NO_WRAP)
         private val lock = Any()
         private fun key(): SecretKey = synchronized(lock) {
             val name = "lifeline.phone.credential"
@@ -88,6 +91,7 @@ internal object MobileApi {
 
     fun definitions(origin: String, token: String) = request(origin, "entry-types", null, token, 2 * 1024 * 1024)
     fun routeBatch(origin: String, token: String, payload: JSONObject) = request(origin, "routes/batch", payload, token, 16384)
+    fun screenBatch(origin: String, token: String, payload: JSONObject) = request(origin, "screen/batch", payload, token, 16384)
     fun exclusions(origin: String, token: String, after: java.util.UUID?) =
         request(origin, "routes/exclusions" + (after?.let { "?after=$it" } ?: ""), null, token, 32768)
 

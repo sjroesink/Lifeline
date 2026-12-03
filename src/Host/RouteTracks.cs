@@ -1,4 +1,3 @@
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -32,7 +31,7 @@ static class RouteTracks
     internal static Task Lock(NpgsqlConnection c, NpgsqlTransaction tx) =>
         c.ExecuteAsync("SELECT pg_advisory_xact_lock(741304,21)", transaction: tx);
 
-    static (long Start, long End) Bounds(DateOnly from, DateOnly to, TimeZoneInfo zone)
+    internal static (long Start, long End) Bounds(DateOnly from, DateOnly to, TimeZoneInfo zone)
     {
         if (from > to || from.Year < 1970 || to.Year > 9998)
             throw new ArgumentException("Choose an ordered range of local dates.");
@@ -46,11 +45,10 @@ static class RouteTracks
         await using var tx = await c.BeginTransactionAsync();
         var sender = await MobileDevices.PairedId(context, c, tx);
         if (sender == null) return Results.Unauthorized();
-        if (batch.RequestId == Guid.Empty || batch.InstallationKey is not { Length: 64 } ||
-            !batch.InstallationKey.All(Uri.IsHexDigit) || batch.Points is not { Length: > 0 and <= 128 } ||
+        if (batch.RequestId == Guid.Empty || batch.Points is not { Length: > 0 and <= 128 } ||
             batch.Points.Any(p => p == null) || batch.Points.Select(p => p.Id).Distinct().Count() != batch.Points.Length)
             throw new ArgumentException("Provide an installation key and up to 128 distinct route points.");
-        var device = new Guid(SHA256.HashData(Convert.FromHexString(batch.InstallationKey)).AsSpan(0, 16));
+        var device = MobileDevices.InstallationId(batch.InstallationKey);
         var now = DateTime.UtcNow;
         var rows = batch.Points.Select(p =>
         {

@@ -22,6 +22,25 @@ test("the owner pairs and revokes a phone from settings", async ({ page, request
     data: { requestId: crypto.randomUUID(), installationKey: crypto.randomUUID().replaceAll("-", "").repeat(2), points: [sample] },
   });
   expect(uploaded.ok()).toBeTruthy();
+  const screenBatch = { requestId: crypto.randomUUID(), installationKey: crypto.randomUUID().replaceAll("-", "").repeat(2),
+    intervals: [{ id: crypto.randomUUID(), startMs: sampleTime, endMs: sampleTime + 60000, interactive: true }] };
+  const screenUpload = () => request.post("/api/mobile/v1/screen/batch", {
+    headers: { "X-Life-Request": "1", Authorization: "Bearer " + token }, data: screenBatch,
+  });
+  expect((await screenUpload()).ok()).toBeTruthy();
+  await page.getByRole("button", { name: labels.insights, exact: true }).click();
+  const screen = page.locator("section").filter({ has: page.getByRole("heading", { name: labels.screenSleep, exact: true }) });
+  await expect(screen.getByText(labels.screenUsable.replace("{count}", "0").replace("{days}", "7"))).toBeVisible();
+  await expect(screen.locator("tbody tr").first().locator("td").nth(1)).toHaveText(labels.unknown);
+  await page.getByRole("button", { name: labels.settings, exact: true }).click();
+  const storage = page.locator("section").filter({ has: page.getByRole("heading", { name: labels.screenStorage }) });
+  await storage.getByText(labels.screenErase, { exact: true }).click();
+  await storage.getByLabel(labels.periodStart).fill("2012-09-10");
+  await storage.getByLabel(labels.periodEnd).fill("2012-09-10");
+  await storage.getByRole("button", { name: labels.screenReviewErasure }).click();
+  await storage.getByRole("button", { name: labels.screenEraseConfirm }).click();
+  await expect(storage.getByRole("status")).toHaveText(labels.screenErased);
+  expect((await (await screenUpload()).json()).erased).toEqual([screenBatch.intervals[0].id]);
   const routes = page.locator("section").filter({ has: page.getByRole("heading", { name: labels.phoneRoutes }) });
   await routes.getByLabel(labels.periodStart).fill("2012-09-10");
   await routes.getByLabel(labels.periodEnd).fill("2012-09-10");

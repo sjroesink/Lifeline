@@ -40,11 +40,17 @@ static class PortableArchive
         .. VersionTwo,
         ("erased_photos", "id"),
     ];
-    static readonly (string Name, string Columns)[] Tables =
+    static readonly (string Name, string Columns)[] VersionFour =
     [
         .. VersionThree,
         ("erased_route_periods", "id,start_ms,end_ms"),
         ("route_points", "device_id,id,session_id,observed_ms,received_ms,elapsed_nanos,latitude,longitude,accuracy_meters,provider,precise_permission,profile,interval_seconds,gap_before,zone,mock,accepted_by,ingested_at"),
+    ];
+    static readonly (string Name, string Columns)[] Tables =
+    [
+        .. VersionFour,
+        ("erased_screen_periods", "id,start_ms,end_ms"),
+        ("screen_intervals", "device_id,id,start_ms,end_ms,interactive,accepted_by,ingested_at"),
     ];
     const long ArchiveLimit = 32L * 1024 * 1024 * 1024;
 
@@ -83,7 +89,7 @@ static class PortableArchive
                         stream,
                         new
                         {
-                            format = "lifeline-csv-4",
+                            format = "lifeline-csv-5",
                             photos,
                             zone = zone.Id,
                             createdAt = DateTime.UtcNow,
@@ -195,11 +201,12 @@ static class PortableArchive
                 else if (format == "lifeline-csv-2")
                     tables = VersionTwo;
                 else if (
-                    format is "lifeline-csv-3" or "lifeline-csv-4"
+                    format is "lifeline-csv-3" or "lifeline-csv-4" or "lifeline-csv-5"
                     && doc.RootElement.TryGetProperty("photos", out var list)
                 )
                 {
                     if (format == "lifeline-csv-3") tables = VersionThree;
+                    if (format == "lifeline-csv-4") tables = VersionFour;
                     photos = list.Deserialize<MealPhotos.Attachment[]>(Database.Json)
                         ?? throw new InvalidDataException("Missing photo manifest.");
                 }
@@ -224,7 +231,7 @@ static class PortableArchive
             );
             if (
                 await c.ExecuteScalarAsync<bool>(
-                    "SELECT EXISTS(SELECT FROM route_points) OR EXISTS(SELECT FROM entries) OR EXISTS(SELECT FROM sources) OR EXISTS(SELECT FROM garmin_account) OR EXISTS(SELECT FROM analysis_experiments) OR EXISTS(SELECT FROM entry_types WHERE NOT (key=ANY(@keys)))",
+                    "SELECT EXISTS(SELECT FROM screen_intervals) OR EXISTS(SELECT FROM route_points) OR EXISTS(SELECT FROM entries) OR EXISTS(SELECT FROM sources) OR EXISTS(SELECT FROM garmin_account) OR EXISTS(SELECT FROM analysis_experiments) OR EXISTS(SELECT FROM entry_types WHERE NOT (key=ANY(@keys)))",
                     new { keys = Catalog.Builtins.Select(t => t.Key).ToArray() },
                     tx
                 )
@@ -304,12 +311,16 @@ static class PortableArchive
                 DELETE FROM source_windows w USING excluded_days x WHERE w.source_id=x.source_id AND w.day=x.day;
                 DELETE FROM raw_records r USING excluded_days x WHERE r.source_id=x.source_id AND r.day=x.day;
                 DELETE FROM route_points p USING erased_route_periods x WHERE p.observed_ms>=x.start_ms AND p.observed_ms<x.end_ms;
+                DELETE FROM screen_intervals s USING erased_screen_periods x WHERE s.start_ms<x.end_ms AND s.end_ms>x.start_ms;
                 """,
                 transaction: tx
             );
             foreach (var period in await c.QueryAsync<RouteExclusion>(
                 "SELECT id,start_ms AS StartMs,end_ms AS EndMs FROM erased_route_periods", transaction: tx))
                 await privacy.Record(new Erasure(period.Id, null, "route", period.StartMs, period.EndMs));
+            foreach (var period in await c.QueryAsync<RouteExclusion>(
+                "SELECT id,start_ms AS StartMs,end_ms AS EndMs FROM erased_screen_periods", transaction: tx))
+                await privacy.Record(new Erasure(period.Id, null, "screen", period.StartMs, period.EndMs));
             await tx.CommitAsync(ct);
             return Results.NoContent();
         }

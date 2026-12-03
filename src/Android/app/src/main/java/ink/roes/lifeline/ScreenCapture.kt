@@ -56,6 +56,7 @@ class ScreenCapture(context: Context, parameters: WorkerParameters) : CoroutineW
         if (!allowed(context)) { history.stopSession(cursor.session); return@withContext Result.success() }
         val (next, rows) = screenPeriods(cursor, changes, until, now, elapsed)
         history.advance(cursor, next, rows)
+        if (rows.isNotEmpty()) ScreenUpload.schedule(context)
         Result.success()
     }
 

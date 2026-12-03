@@ -178,7 +178,14 @@
     <string name="checkin_save">Registratie opslaan</string>
     <string name="screen_title">Schermtijd</string>
     <string name="screen_active">Schermtijd · opname actief</string>
-    <string name="screen_detail">Meet wanneer het scherm beschikbaar is voor interactie, ook op het vergrendelscherm. Geef eerst gebruikstoegang en start daarna de opname. Lifeline bewaart alleen de begin- en eindtijden en de schermtoestand op deze telefoon.</string>
+    <string name="screen_detail">Meet wanneer het scherm beschikbaar is voor interactie, ook op het vergrendelscherm. Geef gebruikstoegang en start daarna de opname. De intervallen blijven lokaal totdat je synchronisatie inschakelt.</string>
+    <string name="screen_sync_enable">Schermtijd synchroniseren</string>
+    <string name="screen_sync_disable">Schermtijdsynchronisatie uitschakelen</string>
+    <string name="screen_sync_confirm">Schermintervallen versturen</string>
+    <string name="screen_sync_consent">Stuur bestaande en nieuwe schermintervallen naar %1$s. Elk interval bevat begin, einde en schermtoestand. In Inzichten kun je ze vergelijken met je Garmin-slaap. Bij wissen kies je apart tussen de lokale kopie en de serverkopie.</string>
+    <string name="screen_waiting">Schermintervallen in wachtrij: %1$d · geweigerd: %2$d</string>
+    <string name="screen_identity_error">Android kan de toestelsleutel voor schermtijd niet openen. De intervallen staan op deze telefoon.</string>
+    <string name="screen_pair_first">Koppel je telefoon om schermtijd naar je eigen server te kunnen sturen.</string>
     <string name="screen_permission">Gebruikstoegang instellen</string>
     <string name="screen_settings_missing">Open de Android-instellingen en zoek naar Gebruikstoegang.</string>
     <string name="screen_start">Schermtijd opnemen</string>

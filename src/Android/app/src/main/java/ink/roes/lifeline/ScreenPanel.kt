@@ -64,6 +64,8 @@ internal fun ScreenPanel() {
         allowed = ScreenCapture.allowed(context)
     }
     Text(stringResource(R.string.screen_detail))
+    PhoneSyncPanel(PhoneDataset.Screen, history::pendingCount, history::rejectedCount,
+        ScreenUpload::schedule, ScreenUpload::setEnabled)
     if (!allowed) {
         OutlinedButton(onClick = {
             try { settings.launch(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }

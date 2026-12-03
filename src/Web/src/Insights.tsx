@@ -2,6 +2,7 @@ import labels from "./locales/nl.json";
 import { ExperimentPanel } from "./ExperimentPanel";
 import { PeriodComparison } from "./PeriodComparison";
 import { JournalQuestions } from "./JournalQuestions";
+import { ScreenSleep } from "./ScreenTime";
 import { useEffect, useState } from "react";
 import { Night, api, duration } from "./data";
 type Comparison = {
@@ -11,9 +12,11 @@ type Comparison = {
 export function Insights({
   onDay,
   day,
+  zone,
 }: {
   onDay: (d: string) => void;
   day: string;
+  zone: string;
 }) {
   const [days, setDays] = useState(7),
     [rows, setRows] = useState<Night[]>([]),
@@ -131,6 +134,7 @@ export function Insights({
         </p>
       </section>
       <PeriodComparison key={day} day={day} />
+      <ScreenSleep key={"screen-" + day + "-" + days} day={day} days={days} zone={zone} />
       <ExperimentPanel />
       <JournalQuestions key={day + days} day={day} days={days} />
     </>

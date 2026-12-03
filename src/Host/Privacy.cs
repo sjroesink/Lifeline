@@ -37,6 +37,7 @@ sealed class Privacy
                             "experiment" => "experiment",
                             "photo" => "photo",
                             "route" => "route",
+                            "screen" => "screen",
                             _ => "entry",
                         }
                     )
@@ -76,9 +77,9 @@ sealed class Privacy
             var erasure = JsonSerializer.Deserialize<Erasure>(await File.ReadAllTextAsync(file))
                 ?? throw new InvalidDataException("Invalid erasure marker.");
             if (
-                erasure.Kind is not (null or "photo" or "experiment" or "route")
+                erasure.Kind is not (null or "photo" or "experiment" or "route" or "screen")
                 || (erasure.Kind != null && erasure.Day != null)
-                || (erasure.Kind == "route" && !(erasure.StartMs < erasure.EndMs))
+                || (erasure.Kind is "route" or "screen" && !(erasure.StartMs < erasure.EndMs))
             )
                 throw new InvalidDataException("This application cannot replay the stored erasure kind.");
             await using var tx = await c.BeginTransactionAsync();
@@ -89,7 +90,15 @@ sealed class Privacy
 
     internal static async Task Apply(NpgsqlConnection c, NpgsqlTransaction tx, Erasure erasure)
     {
-        if (erasure.Kind == "route")
+        if (erasure.Kind == "screen")
+        {
+            await RouteTracks.Lock(c, tx);
+            await c.ExecuteAsync("""
+                INSERT INTO erased_screen_periods VALUES(@Id,@StartMs,@EndMs) ON CONFLICT DO NOTHING;
+                DELETE FROM screen_intervals WHERE start_ms<@EndMs AND end_ms>@StartMs
+                """, erasure, tx);
+        }
+        else if (erasure.Kind == "route")
         {
             await RouteTracks.Lock(c, tx);
             await c.ExecuteAsync("""

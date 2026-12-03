@@ -7,7 +7,7 @@ static class JournalAnalyses
 {
     record AlcoholNight(string Exposure, double? Hrv, double? Glasses);
 
-    static DateOnly RangeStart(DateOnly end, int days)
+    internal static DateOnly RangeStart(DateOnly end, int days)
     {
         if (days is < 1 or > 366 || end.Year < 1990)
             throw new ArgumentException("Select between one and 366 calendar days.");

@@ -701,6 +701,7 @@ function App() {
         {page === "insights" && (
           <Insights
             day={day}
+            zone={zone}
             onDay={(d) => {
               pickDay(d);
               setPage("timeline");

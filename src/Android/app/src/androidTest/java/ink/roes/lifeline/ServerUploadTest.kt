@@ -73,15 +73,27 @@ class ServerUploadTest {
                 if (erasedAt != null) {
                     val removed = point.copy(id = java.util.UUID.randomUUID().toString(), elapsedNanos = 2L, observedAt = erasedAt)
                     routes.record(removed)
-                    routes.acknowledge(listOf(removed.id), RouteUpload.receiptKey(encrypted), false)
+                    routes.acknowledge(listOf(removed.id), PhoneConnection.receiptKey(encrypted), false)
                 }
                 routes.end(session, time, "paused")
                 assertFalse(phone.preferences.getBoolean(RouteUpload.ENABLED, false))
                 val initial = JSONObject().put("requestId", java.util.UUID.randomUUID().toString())
-                    .put("installationKey", phone.routeInstallationKey()).put("points", org.json.JSONArray().put(point.payload()))
+                    .put("installationKey", phone.installationKey()).put("points", org.json.JSONArray().put(point.payload()))
                 assertEquals(200, MobileApi.routeBatch(origin, token, initial).status)
                 RouteUpload.setEnabled(app, true)
-                val grant = RouteUpload.receiptKey(encrypted)
+                val grant = PhoneConnection.receiptKey(encrypted)
+                val screen = JournalDatabase.open(app).screens()
+                val start = java.time.Instant.parse("2001-02-01T21:00:00Z").toEpochMilli()
+                val sample = ScreenInterval(java.util.UUID.randomUUID().toString(),start,start+1_500_000,true)
+                val idle = ScreenInterval(java.util.UUID.randomUUID().toString(),sample.endMs,start+3_600_000,false)
+                screen.insert(listOf(sample,idle))
+                assertFalse(phone.preferences.getBoolean(ScreenUpload.ENABLED,false))
+                val batch = JSONObject().put("requestId",java.util.UUID.randomUUID().toString())
+                    .put("installationKey",phone.installationKey()).put("intervals",org.json.JSONArray().put(sample.payload()))
+                assertEquals(200, MobileApi.screenBatch(origin,token,batch).status)
+                ScreenUpload.setEnabled(app,true)
+                withTimeout(60000) { screen.pendingCount(grant).first { it==0 } }
+                assertEquals(0, screen.rejectedCount(grant).first())
                 withTimeout(60000) { routes.pendingCount(grant).first { it == 0 } }
                 assertEquals(0, routes.rejectedCount(grant).first())
                 assertEquals(1, routes.recent().first().single { it.id == session }.pointCount)
@@ -115,6 +127,7 @@ class ServerUploadTest {
                 assertEquals(0, queue.rejectedCount().first())
             }
         } finally {
+            ScreenUpload.setEnabled(app, false)
             RouteUpload.setEnabled(app, false)
             HttpsURLConnection.setDefaultSSLSocketFactory(original)
         }

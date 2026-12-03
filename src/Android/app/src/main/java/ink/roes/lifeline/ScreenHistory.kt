@@ -13,7 +13,7 @@ data class ScreenCursor(@PrimaryKey val id: Int = 1, val session: String, val ne
 
 @Entity(tableName = "screen_intervals", indices = [Index("endMs")])
 data class ScreenInterval(@PrimaryKey val id: String, val startMs: Long, val endMs: Long, val interactive: Boolean,
-    val deliveredTo: String = "")
+    val deliveredTo: String = "", @ColumnInfo(defaultValue = "0") val rejected: Boolean = false)
 
 @Dao
 interface ScreenHistory {
@@ -25,6 +25,14 @@ interface ScreenHistory {
     @Insert suspend fun insert(rows: List<ScreenInterval>)
     @Query("SELECT * FROM screen_intervals ORDER BY endMs DESC LIMIT 5") fun recent(): Flow<List<ScreenInterval>>
     @Query("DELETE FROM screen_intervals") suspend fun erase()
+    @Query("SELECT * FROM screen_intervals WHERE deliveredTo<>:grant ORDER BY startMs,id LIMIT 128")
+    suspend fun pending(grant: String): List<ScreenInterval>
+    @Query("SELECT count(*) FROM screen_intervals WHERE deliveredTo<>:grant")
+    fun pendingCount(grant: String): Flow<Int>
+    @Query("SELECT count(*) FROM screen_intervals WHERE deliveredTo=:grant AND rejected")
+    fun rejectedCount(grant: String): Flow<Int>
+    @Query("UPDATE screen_intervals SET deliveredTo=:grant,rejected=:rejected WHERE id IN (:ids)")
+    suspend fun acknowledge(ids: List<String>, grant: String, rejected: Boolean)
 
     @Transaction suspend fun advance(expected: ScreenCursor, next: ScreenCursor, intervals: List<ScreenInterval>) {
         if (cursor() != expected) return

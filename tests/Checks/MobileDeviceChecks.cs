@@ -41,6 +41,7 @@ static class MobileDeviceChecks
             "Phone uploads require a device credential.");
         phone.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", device.Token);
         await RouteTrackChecks.Run(owner, phone);
+        await ScreenTimeChecks.Run(owner, phone, sql);
         const string customKey = "mobile_test_rating";
         foreach (var version in new[] { 1, 2 })
         {
@@ -97,6 +98,9 @@ static class MobileDeviceChecks
             "Revoked devices cannot fetch the journal definitions.");
         Expect((await phone.PostAsJsonAsync(upload, entry)).StatusCode == HttpStatusCode.Unauthorized,
             "Revoked credentials cannot submit entries.");
+        Expect((await phone.PostAsJsonAsync("/api/mobile/v1/screen/batch",
+            new ScreenBatch(Guid.NewGuid(), new string('a',64), [new(Guid.NewGuid(),10,20,true)]))).StatusCode == HttpStatusCode.Unauthorized,
+            "Revoked credentials cannot submit screen intervals.");
         Expect((await phone.PostAsJsonAsync(correct, correction)).StatusCode == HttpStatusCode.Unauthorized,
             "Revoked credentials cannot submit corrections.");
         await sql.ExecuteAsync("DELETE FROM entries WHERE id=@id", new { entry.id });

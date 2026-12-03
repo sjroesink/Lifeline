@@ -30,7 +30,7 @@ internal fun PhonePanel() {
     }
     if (paired) {
         Text(stringResource(R.string.phone_connected, phone.origin.orEmpty()))
-        Button(onClick = { JournalUpload.schedule(context); RouteUpload.schedule(context) }) { Text(stringResource(R.string.sync_now)) }
+        Button(onClick = { JournalUpload.schedule(context); RouteUpload.schedule(context); ScreenUpload.schedule(context) }) { Text(stringResource(R.string.sync_now)) }
     } else {
         Text(stringResource(R.string.pair_hint))
         OutlinedTextField(value = address, onValueChange = { address = it }, singleLine = true,
@@ -46,6 +46,7 @@ internal fun PhonePanel() {
                     code = ""
                     JournalUpload.schedule(context)
                     RouteUpload.schedule(context)
+                    ScreenUpload.schedule(context)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {

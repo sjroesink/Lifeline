@@ -787,6 +787,53 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/analyses/screen-before-sleep": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query: {
+                    days: number | string;
+                    device?: string;
+                    end: string;
+                    source?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ScreenReport"];
+                    };
+                };
+                /** @description Owner sign-in required. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/analyses/training-recovery": {
         parameters: {
             query?: never;
@@ -2891,6 +2938,59 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/screen/erase": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-Life-Request": "1";
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["RoutePeriod"];
+                };
+            };
+            responses: {
+                /** @description No Content */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Owner sign-in required. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Request header missing or invalid. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/series": {
         parameters: {
             query?: never;
@@ -3506,6 +3606,33 @@ export interface components {
         SavedEntry: {
             /** Format: uuid */
             id: string;
+        };
+        ScreenNight: {
+            ambiguous: boolean;
+            /** Format: int64 */
+            coveredMs: null | number | string;
+            /** Format: date */
+            day: string;
+            /** Format: int64 */
+            interactiveMs: null | number | string;
+            /** Format: double */
+            score: null | number | string;
+            /** Format: date-time */
+            sleepStart: null | string;
+        };
+        ScreenOption: {
+            /** Format: uuid */
+            id: string;
+            label: null | string;
+        };
+        ScreenReport: {
+            /** Format: uuid */
+            device: null | string;
+            devices: components["schemas"]["ScreenOption"][];
+            nights: components["schemas"]["ScreenNight"][];
+            sources: components["schemas"]["ScreenOption"][];
+            /** Format: int32 */
+            usableNights: number | string;
         };
         SeriesDaySummary: {
             /** Format: date */

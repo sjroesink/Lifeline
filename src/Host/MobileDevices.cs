@@ -18,6 +18,13 @@ static class MobileDevices
 {
     static byte[] Hash(string value) => SHA256.HashData(Encoding.ASCII.GetBytes(value));
 
+    internal static Guid InstallationId(string key)
+    {
+        if (key is not { Length: 64 } || !key.All(Uri.IsHexDigit))
+            throw new ArgumentException("Provide a valid installation key.");
+        return new Guid(SHA256.HashData(Convert.FromHexString(key)).AsSpan(0, 16));
+    }
+
     public static void Map(RouteGroupBuilder owner, WebApplication app)
     {
         var management = owner.MapGroup("/mobile-devices");
@@ -37,6 +44,7 @@ static class MobileDevices
 
         var mobile = app.MapGroup("/api/mobile/v1");
         RouteTracks.Map(owner, mobile);
+        ScreenTime.Map(owner, mobile);
         mobile.MapPost("/pair", Redeem).RequireRateLimiting("device-pairing");
         mobile.MapGet("/entry-types", Definitions);
         mobile.MapPost("/entries", Upload).WithMetadata(new RequestSizeLimitAttribute(65536));

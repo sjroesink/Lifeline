@@ -4,7 +4,6 @@ import android.content.Context
 import androidx.work.*
 import java.io.IOException
 import java.security.GeneralSecurityException
-import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
@@ -26,7 +25,7 @@ class RouteUpload(context: Context, parameters: WorkerParameters) : CoroutineWor
         val origin = phone.origin ?: return@withContext Result.success()
         val encrypted = phone.preferences.getString("credential", null) ?: return@withContext Result.success()
         val history = JournalDatabase.open(applicationContext).routes()
-        val grant = receiptKey(encrypted)
+        val grant = PhoneConnection.receiptKey(encrypted)
         fun enabled() = !isStopped && phone.preferences.getBoolean(ENABLED, false) &&
             phone.preferences.getString("credential", null) == encrypted
         if (!enabled()) return@withContext Result.success()
@@ -38,7 +37,7 @@ class RouteUpload(context: Context, parameters: WorkerParameters) : CoroutineWor
         }
         try {
             val token = phone.readToken(encrypted)
-            val installation = try { phone.routeInstallationKey() } catch (_: GeneralSecurityException) {
+            val installation = try { phone.installationKey() } catch (_: GeneralSecurityException) {
                 phone.preferences.edit().putBoolean(IDENTITY_ERROR, true).apply()
                 return@withContext Result.failure()
             }
@@ -114,8 +113,6 @@ class RouteUpload(context: Context, parameters: WorkerParameters) : CoroutineWor
         const val IDENTITY_ERROR = "routeIdentityUnavailable"
         private const val NOW = "route-upload"
         private const val PERIODIC = "route-reconcile"
-        internal fun receiptKey(encrypted: String): String = android.util.Base64.encodeToString(
-            MessageDigest.getInstance("SHA-256").digest(encrypted.toByteArray()), android.util.Base64.NO_WRAP)
 
         fun schedule(context: Context) {
             val phone = PhoneConnection(context)

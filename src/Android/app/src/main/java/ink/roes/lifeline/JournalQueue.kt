@@ -103,8 +103,8 @@ interface JournalQueue {
 }
 
 @Database(entities = [PendingEntry::class, RouteSession::class, RoutePoint::class, RouteExclusion::class, NamedPlace::class,
-    TravelCorrection::class, ScreenCursor::class, ScreenInterval::class], version = 9,
-    autoMigrations = [AutoMigration(from = 8, to = 9), AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5),
+    TravelCorrection::class, ScreenCursor::class, ScreenInterval::class], version = 10,
+    autoMigrations = [AutoMigration(from = 9, to = 10), AutoMigration(from = 8, to = 9), AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5),
         AutoMigration(from = 5, to = 6), AutoMigration(from = 6, to = 7), AutoMigration(from = 7, to = 8,
             spec = JournalDatabase.CheckInMigration::class)])
 abstract class JournalDatabase : RoomDatabase() {
