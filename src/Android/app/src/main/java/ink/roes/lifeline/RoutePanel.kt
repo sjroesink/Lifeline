@@ -44,6 +44,9 @@ internal fun RoutePanel() {
         Text(stringResource(if (active != null) R.string.route_active else R.string.routes))
     }
     if (!expanded) return
+    OutlinedButton(onClick = { context.startActivity(Intent(context, RouteMapActivity::class.java)) }) {
+        Text(stringResource(R.string.route_map))
+    }
     Text(stringResource(R.string.route_explanation))
     RouteSyncPanel(history)
     fun start() {

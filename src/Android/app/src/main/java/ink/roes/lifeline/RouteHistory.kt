@@ -45,6 +45,8 @@ data class RoutePoint(
 @Entity(tableName = "route_exclusions")
 data class RouteExclusion(@PrimaryKey val id: String, val startMs: Long, val endMs: Long)
 
+data class MapFix(val latitude: Double, val longitude: Double, val startsSegment: Boolean)
+
 @Dao
 interface RouteHistory {
     @Insert fun begin(session: RouteSession)
@@ -73,6 +75,16 @@ interface RouteHistory {
 
     @Query("SELECT * FROM route_sessions ORDER BY rowid DESC LIMIT 10")
     fun recent(): Flow<List<RouteSession>>
+
+    @Query("""WITH fixes AS (
+        SELECT sessionId, elapsedNanos, latitude, longitude, observedAt, gapBefore,
+               lag(observedAt) OVER (PARTITION BY sessionId ORDER BY elapsedNanos) AS previousTime
+        FROM route_points WHERE observedAt>=:start AND observedAt<:end)
+        SELECT latitude, longitude, (previousTime IS NULL OR gapBefore OR EXISTS (
+            SELECT 1 FROM route_exclusions
+            WHERE startMs<max(previousTime,observedAt) AND endMs>min(previousTime,observedAt)
+        )) AS startsSegment FROM fixes ORDER BY sessionId, elapsedNanos""")
+    fun mapFixes(start: Long, end: Long): Flow<List<MapFix>>
 
     @Query("DELETE FROM route_sessions WHERE endedAt IS NOT NULL")
     suspend fun eraseFinished()

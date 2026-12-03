@@ -16,6 +16,7 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity android:name=".RouteMapActivity" android:exported="false" />
         <service android:name=".RouteService" android:exported="false" android:foregroundServiceType="location" />
         <receiver android:name=".CoffeeReceiver" android:exported="false">
             <intent-filter>

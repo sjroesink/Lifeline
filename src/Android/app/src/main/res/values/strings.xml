@@ -94,4 +94,22 @@
     <string name="route_erase">Lokale routes wissen</string>
     <string name="route_erase_detail">Alle beëindigde opnamen en hun meetpunten worden van deze telefoon verwijderd. Gesynchroniseerde punten kun je op de server wissen via Beheer → Telefoonroutes.</string>
     <string name="route_erase_confirm">Routes wissen</string>
+    <string name="route_map">Routekaart openen</string>
+    <string name="map_region">Regiokaart</string>
+    <string name="map_back">Terug naar dagboek</string>
+    <string name="map_fit">Toon hele spoor</string>
+    <string name="map_count">%1$d meetpunten · %2$s</string>
+    <string name="map_track_only">Alleen spoor · geen achtergrondkaart</string>
+    <string name="map_credit">© OpenStreetMap contributors</string>
+    <string name="map_license">Mapsforge 0.25.0 · LGPL v3</string>
+    <string name="map_import_help">Kies een Mapsforge-bestand (.map) op je telefoon. De app bewaart één regiokaart voor offline gebruik. Een nieuwe kaart vervangt de vorige.</string>
+    <string name="map_download">Kaart downloaden in browser</string>
+    <string name="map_import">Kaartbestand kiezen</string>
+    <string name="map_copying">Kaart wordt gekopieerd en gecontroleerd…</string>
+    <string name="map_invalid">De kaart kan niet worden geopend. Controleer het bestand en de vrije opslagruimte.</string>
+    <string name="map_show_region">Achtergrondkaart tonen</string>
+    <string name="map_hide_region">Alleen spoor tonen</string>
+    <string name="map_remove">Lokale kaart verwijderen</string>
+    <string name="map_done">Sluiten</string>
+    <string name="map_browser_missing">Er is geen browser beschikbaar om deze link te openen.</string>
 </resources>

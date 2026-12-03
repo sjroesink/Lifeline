@@ -13,6 +13,47 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class RouteHistoryTest {
     @Test
+    fun mapSeparatesSessionsGapsAndErasedTimeEvenAfterAClockAdjustment() = runBlocking {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext
+        val db = Room.inMemoryDatabaseBuilder(app, JournalDatabase::class.java).build()
+        try {
+            val routes = db.routes()
+            val session = RouteSession("a", 1, 0, "UTC", profile = "MOVING", intervalSeconds = 30)
+            routes.begin(session)
+            routes.begin(session.copy(id = "b"))
+            fun add(id: Int, time: Long, gap: Boolean = false, sessionId: String = "a") =
+                routes.record(RoutePoint("fix-$id", sessionId, time, time, id.toLong(), 0.0, id.toDouble(),
+                    null, "test", true, "MOVING", 30, gap, "UTC", true))
+            add(1, 990)
+            add(2, 800)
+            add(3, 700)
+            add(4, 600)
+            add(5, 550, gap = true)
+            add(6, 510, sessionId = "b")
+            add(7, 1000, sessionId = "b")
+            routes.exclude(RouteExclusion("erased", 650, 750))
+            val fixes = routes.mapFixes(500, 1000).first()
+            assertEquals(listOf(1.0, 2.0, 4.0, 5.0, 6.0), fixes.map { it.longitude })
+            assertEquals(listOf(true, false, true, true, true), fixes.map { it.startsSegment })
+        } finally { db.close() }
+    }
+
+    @Test
+    fun anInvalidMapImportPreservesTheInstalledFile() = runBlocking {
+        val directory = java.nio.file.Files.createTempDirectory(
+            InstrumentationRegistry.getInstrumentation().targetContext.cacheDir.toPath(), "map-test").toFile()
+        try {
+            val destination = java.io.File(directory, "region.map")
+            val original = byteArrayOf(11, 12, 13)
+            destination.writeBytes(original)
+            assertTrue(runCatching { byteArrayOf(1, 2, 3).inputStream().use { installRegion(it, destination) } }.isFailure)
+            assertArrayEquals(original, destination.readBytes())
+            assertEquals(listOf(destination), directory.listFiles()!!.toList())
+        } finally { directory.deleteRecursively() }
+        Unit
+    }
+
+    @Test
     fun previousOfflineRouteKeepsItsIdentityAndCanBeExcludedAfterAcknowledgement() = runBlocking {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val app = instrumentation.targetContext
