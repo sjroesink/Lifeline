@@ -99,6 +99,16 @@ export function seriesPath(
 }
 export type MeasurementPage = components["schemas"]["MeasurementPage"];
 export type SeriesDescriptor = components["schemas"]["SeriesDescriptor"];
+const metricLabels: Record<string, string> = {
+  "sleep.respiration": labels.sleepRespiration,
+  unmeasurableSleepSeconds: labels.unclassifiedSleep,
+  spo2: labels.oxygenSample,
+  "spo2.hourly": labels.oxygenHourly,
+  "spo2.sleep": labels.oxygenSleep,
+};
+export const seriesKey = (s: SeriesDescriptor) => JSON.stringify([s.source, s.dataset, s.metric, s.unit]);
+export const seriesLabel = (s: SeriesDescriptor) =>
+  [s.label, metricLabels[s.metric] ?? s.metric, s.unit || labels.noUnitSpecified, s.dataset].join(" · ");
 export type SourceStatus = components["schemas"]["SourceStatus"];
 
 export const ownerApi = createClient<paths>({

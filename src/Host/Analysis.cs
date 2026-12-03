@@ -140,6 +140,13 @@ static class Analysis
         }
         api.MapGet("/metrics", (bool? byDataset, NpgsqlDataSource db) => Catalog(db, byDataset == true));
         api.MapGet("/series", (NpgsqlDataSource db) => Catalog(db, true)).Produces<SeriesDescriptor[]>();
+        api.MapGet("/series/{source:guid}/summary", SeriesSummary.Read)
+            .Produces<SeriesPeriodSummary>().Produces(400)
+            .AddOpenApiOperationTransformer((operation, _, _) =>
+            {
+                operation.Parameters!.Add(ApiContract.Unit(true));
+                return Task.CompletedTask;
+            });
         api.MapGet("/series/{source:guid}/points", SeriesPoints.Read)
             .Produces<MeasurementPage>().Produces(400)
             .WithDescription("Supply pageSize (1–1000) or cursor to receive a page. Omitting both returns up to 10,000 readings in a legacy array.")

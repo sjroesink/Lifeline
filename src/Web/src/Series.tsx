@@ -1,24 +1,8 @@
 import labels from "./locales/nl.json";
 import { useEffect, useState } from "react";
-import { listSeries, type SeriesDescriptor, seriesPath } from "./data";
+import { listSeries, type SeriesDescriptor, seriesPath, seriesKey, seriesLabel } from "./data";
 import { SeriesDay } from "./SeriesDay";
 import { SeriesHistory } from "./SeriesHistory";
-const metricLabels: Record<string, string> = {
-  "sleep.respiration": labels.sleepRespiration,
-  unmeasurableSleepSeconds: labels.unclassifiedSleep,
-  spo2: labels.oxygenSample,
-  "spo2.hourly": labels.oxygenHourly,
-  "spo2.sleep": labels.oxygenSleep,
-};
-const seriesKey = (s: SeriesDescriptor) =>
-  JSON.stringify([s.source, s.dataset, s.metric, s.unit]);
-const seriesLabel = (s: SeriesDescriptor) =>
-  [
-    s.label,
-    metricLabels[s.metric] ?? s.metric,
-    s.unit || labels.noUnitSpecified,
-    s.dataset,
-  ].join(" · ");
 
 export function Series({ day, zone }: { day: string; zone: string }) {
   const [open, setOpen] = useState(false),

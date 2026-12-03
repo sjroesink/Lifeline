@@ -3220,6 +3220,67 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/series/{source}/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query: {
+                    dataset: string;
+                    from: string;
+                    fromClock?: string;
+                    metric: string;
+                    strictStart?: boolean;
+                    to: string;
+                    /** @description An empty string selects readings recorded without a unit. */
+                    unit: string;
+                    untilClock?: string;
+                };
+                header?: never;
+                path: {
+                    source: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SeriesPeriodSummary"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Owner sign-in required. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/session": {
         parameters: {
             query?: never;
@@ -3733,6 +3794,33 @@ export interface components {
             /** Format: uuid */
             source: string;
             unit: string;
+        };
+        SeriesPeriodSummary: {
+            /** Format: int64 */
+            daysWithNumbers: number;
+            /** Format: int64 */
+            daysWithRecords: number;
+            /** Format: date-time */
+            latestAt: null | string;
+            latestState: null | string;
+            /** Format: double */
+            latestValue: null | number;
+            /** Format: double */
+            maximum: null | number;
+            /** Format: date-time */
+            maximumAt: null | string;
+            /** Format: double */
+            mean: null | number;
+            /** Format: double */
+            median: null | number;
+            /** Format: double */
+            minimum: null | number;
+            /** Format: date-time */
+            minimumAt: null | string;
+            /** Format: int64 */
+            numeric: number;
+            /** Format: int64 */
+            records: number;
         };
         SeriesReading: {
             /** Format: date-time */

@@ -40,6 +40,34 @@ static class SeriesHistoryChecks
         if (catalog.EnumerateArray().Count(r => r.String("metric") == "fixture.history" && r.String("unit") == "°C") != 2)
             throw new Exception("Each resolution must be independently selectable.");
         await sql.ExecuteAsync("""
+            INSERT INTO points(source_id,dataset,day,metric,observed_at,value,unit) VALUES
+                (@source,'history','2018-10-27','fixture.history','2018-10-27T18:00Z',18,'°C');
+            """, new { source });
+        var summaryPath = path.Replace("/daily?", "/summary?");
+        var summary = (await api.GetFromJsonAsync<SeriesPeriodSummary>(summaryPath + "&unit=%C2%B0C"))!;
+        if (summary.Records != 4 || summary.Numeric != 3 || summary.DaysWithRecords != 3 || summary.DaysWithNumbers != 2
+            || summary.Median != 18 || summary.Minimum != 18 || summary.Maximum != 20
+            || summary.Mean is not double mean || Math.Abs(mean - 56.0 / 3) > 1e-8
+            || summary.MinimumAt != new DateTime(2018, 10, 27, 18, 0, 0, DateTimeKind.Utc)
+            || summary.MaximumAt != new DateTime(2018, 10, 28, 1, 15, 0, DateTimeKind.Utc)
+            || summary.LatestState != "unknown" || summary.LatestValue != null
+            || summary.LatestAt != new DateTime(2018, 10, 29, 4, 0, 0, DateTimeKind.Utc))
+            throw new Exception("A period summary must aggregate individual readings and retain the actual latest state.");
+        var empty = (await api.GetFromJsonAsync<SeriesPeriodSummary>(summaryPath + "&unit=not-present"))!;
+        var zero = (await api.GetFromJsonAsync<SeriesPeriodSummary>(summaryPath + "&unit="))!;
+        if (empty.Records != 0 || empty.Mean != null || empty.LatestAt != null || zero.Mean != 0
+            || (await api.GetAsync(summaryPath)).StatusCode != HttpStatusCode.BadRequest
+            || (await api.GetAsync(summaryPath.Replace("2018-10-30", "2020-10-30") + "&unit=")).StatusCode != HttpStatusCode.BadRequest)
+            throw new Exception("Period questions must preserve empty series and true zeroes and enforce their bounds.");
+        var repeatHour = (await api.GetFromJsonAsync<SeriesPeriodSummary>(summaryPath + "&unit=%C2%B0C&fromClock=02:15&untilClock=03:00"))!;
+        var after = (await api.GetFromJsonAsync<SeriesPeriodSummary>(summaryPath + "&unit=%C2%B0C&fromClock=02:15&strictStart=true"))!;
+        var overnight = (await api.GetFromJsonAsync<SeriesPeriodSummary>(summaryPath + "&unit=%C2%B0C&fromClock=20:00&untilClock=05:00"))!;
+        if (repeatHour.Records != 2 || repeatHour.Mean != 19 || after.Numeric != 1 || after.Mean != 18
+            || overnight.Records != 3 || overnight.Numeric != 3
+            || (await api.GetAsync(summaryPath + "&unit=&fromClock=25:30")).StatusCode != HttpStatusCode.BadRequest
+            || (await api.GetAsync(summaryPath + "&unit=&fromClock=08:00&untilClock=08:00")).StatusCode != HttpStatusCode.BadRequest)
+            throw new Exception("Clock windows must honor both repeated hours, midnight wrapping and the exact boundary.");
+        await sql.ExecuteAsync("""
             DELETE FROM points WHERE source_id=@source AND metric='fixture.history';
             DELETE FROM excluded_days WHERE source_id=@source AND day='2018-10-30';
             """, new { source });

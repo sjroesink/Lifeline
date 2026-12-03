@@ -5,6 +5,8 @@ import { CorrelationExplorer } from "./CorrelationExplorer";
 import { FoodHeadache } from "./FoodHeadache";
 import { TrainingRecovery } from "./TrainingRecovery";
 import { questionRange } from "./questionRange";
+import { SeriesQuestion, seriesOperations } from "./SeriesQuestion";
+import { questionClock } from "./questionClock";
 import labels from "./locales/nl.json";
 
 const questions = {
@@ -28,9 +30,11 @@ const topics = Object.keys(questions) as Topic[];
 export function JournalQuestions({
   day: anchor,
   days: defaultDays,
+  zone,
 }: {
   day: string;
   days: number;
+  zone: string;
 }) {
   const [query, setQuery] = useState("");
   const [selection, setSelection] = useState<Topic | null>(null);
@@ -39,14 +43,17 @@ export function JournalQuestions({
   const [error, setError] = useState("");
 
   // Free text stays on the device. Only the selected, parameterized report goes to the server.
-  const period = questionRange(query, anchor, defaultDays);
+  const clock = questionClock(query);
+  const hasSeriesClock = seriesOperations(query).length > 0 && (!!clock.caption || !clock.valid);
+  const period = questionRange(hasSeriesClock ? clock.search : query, anchor, defaultDays);
   const { to: day, days } = period;
+  const inferred = seriesOperations(period.search);
   const tokens = normalize(period.search)
     .split(/\W+/)
     .filter(
       (word) => word.length >= 3 && !labels.questionStopWords.includes(word),
     );
-  const matches = topics
+  const matches = (hasSeriesClock ? [] : topics)
     .map((topic) => {
       const words = normalize(
         questions[topic] + " " + labels.questionKeywords[topic],
@@ -239,7 +246,7 @@ export function JournalQuestions({
       ) : (
         <p role="status">{labels.questionRangeHelp}</p>
       )}
-      {period.valid && (
+      {period.valid && (matches.length > 0 || !inferred.length) && (
         <p>
           {matches.length ? labels.chooseQuestion : labels.noMatchingQuestion}
         </p>
@@ -259,6 +266,10 @@ export function JournalQuestions({
           </button>
         ))}
       </div>
+      {period.valid && query.trim() && (clock.valid
+        ? <SeriesQuestion query={period.search} inferred={inferred} clock={clock.clock} caption={clock.caption}
+            from={period.from} to={period.to} days={days} zone={zone} />
+        : <p role="status">{labels.seriesClockHelp}</p>)}
       {period.valid &&
         days < 7 &&
         matches.some((m) => m.topic === "correlation") && (

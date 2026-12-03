@@ -464,6 +464,52 @@
   "oneOnDevice": "1 op dit toestel",
   "findQuestion": "Zoek een vraag over je gegevens",
   "chooseQuestion": "Kies de vraag die je wilt laten berekenen.",
+  "askSeries": "Vraag over een meetreeks",
+  "seriesOperation": "Berekening voor deze periode",
+  "selectSeriesOperation": "Kies een berekening",
+  "selectQuestionSeries": "Kies een meetreeks",
+  "computeSeriesAnswer": "Bereken voor deze meetreeks",
+  "noQuestionSeries": "Er zijn nog geen meetreeksen om te bevragen.",
+  "seriesSummaryScope": "De berekening gebruikt alle registraties in de gekozen reeks en periode.",
+  "seriesSampleMean": "Elke numerieke meting telt één keer mee. Dagen met meer metingen wegen daardoor zwaarder.",
+  "seriesFirstExtreme": "Eerste meetmoment met deze waarde",
+  "seriesActualLatest": "Tijdstip van de laatste registratie",
+  "seriesNumericCoverage": "Dagen met een numerieke waarde",
+  "seriesAnswerRecords": "Numerieke metingen",
+  "seriesClockSyntax": {
+    "between": "\\btussen\\s+{start}\\s+en\\s+{end}",
+    "after": "\\bna\\s+",
+    "since": "\\bvanaf\\s+",
+    "before": "\\bv[oó][oó]r\\s+"
+  },
+  "seriesClockHelp": "Geef één tijdvak op, bijvoorbeeld ‘na 14:00’ of ‘tussen 22:00 en 07:00’.",
+  "seriesClockLimit": "Tijdvak op elke geselecteerde dag",
+  "seriesOperations": {
+    "mean": "Gemiddelde van de meetwaarden",
+    "median": "Mediaan van de meetwaarden",
+    "minimum": "Laagste meetwaarde",
+    "maximum": "Hoogste meetwaarde",
+    "count": "Aantal registraties",
+    "latest": "Laatst geregistreerde waarde"
+  },
+  "seriesOperationWords": {
+    "mean": ["gemiddeld", "gemiddelde", "doorsnee"],
+    "median": ["mediaan", "mediane"],
+    "minimum": ["minimum", "minimale", "laagste", "laagst", "koudste"],
+    "maximum": ["maximum", "maximale", "hoogste", "hoogst", "warmste", "piek"],
+    "count": ["aantal", "hoeveel metingen", "hoeveel meetpunten", "hoeveel registraties"],
+    "latest": ["laatste meting", "laatste waarde", "laatste registratie", "laatst gemeten", "meest recente", "recentste"]
+  },
+  "seriesMetricWords": {
+    "hrv.night": "hrv hartslagvariabiliteit",
+    "heart.rest": "rusthartslag rustpols",
+    "spo2": "saturatie zuurstof",
+    "sleep.respiration": "ademhaling ademhalingsfrequentie"
+  },
+  "seriesUnitWords": {
+    "°C": "temperatuur graden celsius",
+    "°F": "temperatuur graden fahrenheit"
+  },
   "questionDateSyntax": {
     "interval": "\\b(?:van\\s+)?(\\d{4}-\\d{2}-\\d{2})\\s+(?:tot en met|t/m)\\s+(\\d{4}-\\d{2}-\\d{2})\\b",
     "since": "\\b(?:sinds|vanaf)\\s+(\\d{4}-\\d{2}-\\d{2})\\b",
@@ -511,7 +557,7 @@
     "yesterday": "\\bgisteren\\b",
     "today": "\\bvandaag\\b",
     "date": "\\b(\\d{4}-\\d{2}-\\d{2})\\b",
-    "unresolved": "\\b(?:sinds|vanaf|tot en met|afgelopen|laatste|vorige|vorig|verleden)\\b|\\b\\d{1,4}[-/]\\d{1,2}[-/]\\d{1,4}\\b|\\b(?:19|20)\\d{2}\\b"
+    "unresolved": "\\b(?:sinds|vanaf|tot en met|afgelopen|laatste(?!\\s+(?:meting|waarde|registratie)\\b)|vorige|vorig|verleden)\\b|\\b\\d{1,4}[-/]\\d{1,2}[-/]\\d{1,4}\\b|\\b(?:19|20)\\d{2}\\b"
   },
   "questionStopWords": [
     "aan",
@@ -554,7 +600,7 @@
   "questionPeriod": "Periode voor deze vraag",
   "questionAnchor": "Referentiedag",
   "questionRangeHelp": "Geef één periode op, bijvoorbeeld ‘vorige maand’, ‘laatste 14 dagen’ of ‘2024-02-01 t/m 2024-02-29’. Kies maximaal 366 dagen.",
-  "questionRangeTip": "Je kunt een periode in je vraag zetten, bijvoorbeeld ‘Hoe sliep ik na koffie vorige maand?’",
+  "questionRangeTip": "Bijvoorbeeld ‘Hoe sliep ik na koffie vorige maand?’ of ‘Wat was de hoogste CO₂-waarde gisteren?’",
   "questionCorrelationMinimum": "De correlatiematrix heeft een periode van minimaal zeven dagen nodig.",
   "questionBaselineWindow": "De baseline vergelijkt de laatste gekozen dag met de 28 dagen ervoor.",
   "noMatchingQuestion": "Geen passende analyse gevonden. Probeer slaap, cafeïne, alcohol, HRV, rusthartslag of energie.",

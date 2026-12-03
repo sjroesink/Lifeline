@@ -136,7 +136,7 @@ export function Insights({
       <PeriodComparison key={day} day={day} />
       <ScreenSleep key={"screen-" + day + "-" + days} day={day} days={days} zone={zone} />
       <ExperimentPanel />
-      <JournalQuestions key={day + days} day={day} days={days} />
+      <JournalQuestions key={day + days} day={day} days={days} zone={zone} />
     </>
   );
 }

@@ -66,6 +66,10 @@ Rapporteer na afloop beide fasen op dezelfde tijdas, groepsgrootte, naleving, ve
 
 ## MCP en natuurlijke taal
 
+De eigenaar kan in **Inzichten** vragen stellen over een eigen meetreeks. Bijvoorbeeld *‘Wat was de hoogste CO₂-waarde in de slaapkamer tussen 22:00 en 07:00 in oktober 2024?’* De browser vergelijkt de vraag met de reekscatalogus. Bij twee even goede bronsuggesties of meerdere gevraagde berekeningen kiest de eigenaar zelf. Na bevestiging ontvangt `GET /api/v1/series/{source}/summary` de bron, dataset, metriek, eenheid, begin- en einddag en eventuele klokgrenzen. De vraagtekst blijft op het toestel.
+
+PostgreSQL berekent over maximaal 366 rapportagedagen het gemiddelde, de mediaan en de uitersten uit individuele numerieke waarnemingen. Het resultaat vermeldt ook hoeveel registraties en dagen meetellen. Bij een uiterste toont de interface het eerste bijbehorende meetmoment. De laatste registratie kan een toestand zijn, bijvoorbeeld een onbereikbare sensor. Klokgrenzen gebruiken de platformtijdzone. Bij een nachtelijk tijdvak tellen op iedere geselecteerde dag de uren aan weerszijden van middernacht. Bij de wintertijd tellen beide keren dat een kloktijd voorkomt. Gewiste dagen vallen buiten alle berekeningen.
+
 Gebruik de officiële C#-SDK. Bied na de MVP één private Streamable HTTP-endpoint `/mcp`, bij installatie uitgeschakeld. Een ingeschakelde client krijgt leesrechten voor geselecteerde gegevensklassen. Gebruik OAuth-resource discovery, clientregistratie of vooraf geregistreerde clients, korte tokens, audience-validatie en intrekbare scopes. Een lokale agent bereikt de server via het tailnet. Voor een gehoste agent zonder private route gebruikt de eigenaar de lokale vraaginterface en geeft per verzoek gegevens vrij. [MCP C# SDK](https://github.com/modelcontextprotocol/csharp-sdk) · [MCP-transports](https://modelcontextprotocol.io/specification/latest/basic/transports) · [MCP-autorisatie](https://modelcontextprotocol.io/specification/latest/basic/authorization)
 
 | Tool | Resultaat |
