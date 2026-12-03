@@ -46,6 +46,8 @@
 
 ## Stand van de verificatie op 3 december 2026
 
+**T8 · Voedingsreferentie in de PWA.** De versie van USDA SR Legacy uit april 2018 is lokaal doorzoekbaar. Per ingrediënt bewaart het dagboek de gekozen referentie, de waarden per 100 gram en de ingevoerde hoeveelheid. De browsertest registreert offline 200 gram banaan, controleert 178 kcal voor de portie en verifieert het productnummer en de vier waarden in de export na synchronisatie. Na een handmatige aanpassing vermeldt de export dat de waarden geschat zijn.
+
 | Taken | Beschikbaar bewijs | Openstaande praktijkproef of uitbreiding |
 |---|---|---|
 | T1, T5 | De lokale Garmin-proef vergelijkt de genormaliseerde waarden, bewaarde bronrecords en een nieuwe API-opvraag. Tests gebruiken synthetische gegevens voor Garmin en voor HA Recorder en WebSocket. | Controleer waarden ook in de eigen Garmin Connect-weergave en vergelijk voor twee door de eigenaar gekozen HA-entities de bewaarde resolutie en retentie. Bewaar persoonlijke proefresultaten lokaal. |

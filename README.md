@@ -21,6 +21,12 @@ Sign in on a trusted device using `OWNER_PASSWORD`. Open the app online once to 
 
 Open **Bekijk invoer** in the queue to review a pending or rejected entry. If a local edit finishes syncing while its form is open, Lifeline checks that the server received the original entry, including any photo, before applying the correction. A newer revision keeps the form open for review. If the device runs out of storage during a quick entry, its form stays available for retry with the original time. After a session expires, the sign-in screen shows the number of entries awaiting synchronization.
 
+### Look up an ingredient
+
+Open a meal, add an ingredient and choose **Voedingswaarden opzoeken**. Search by English food name or a common Dutch term such as *banaan*. Select the preparation that matches and enter the portion in grams. Lifeline keeps the ingredient name you entered and copies the source values into the meal. Editing a copied nutrient marks the values as estimated. After the first online load the lookup works offline.
+
+The bundled catalog contains 7,793 foods from USDA FoodData Central, SR Legacy (April 2018, CC0). Energy, protein, fat and carbohydrate by difference are per 100 g of edible portion. US carbohydrate by difference includes dietary fiber. A missing nutrient stays unknown. The meal stores the FDC ID, release and original description alongside the values. To reproduce the catalog, download the SR Legacy April 2018 CSV archive and run `python src/Web/compile-food-reference.py PATH_TO_ZIP` with Python 3.10 or later. The compiler verifies the archive checksum. [USDA datasets](https://fdc.nal.usda.gov/download-datasets/) · [USDA licensing](https://fdc.nal.usda.gov/api-guide/#licensing)
+
 ## Connect data sources
 
 ### Test Garmin locally on Windows

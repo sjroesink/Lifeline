@@ -1,5 +1,6 @@
 import labels from "./locales/nl.json";
 import { Ingredient } from "./data";
+import { FoodReference, foodReferencePrefix } from "./FoodReference";
 const nutrients = ["kcal", "protein", "carbs", "fat"] as const;
 const nutrientNames = {
   kcal: labels.energyKcal,
@@ -51,6 +52,22 @@ export function Ingredients({
               />
             </label>
           </div>
+          <FoodReference
+            apply={(food) => {
+              const previousFoodName = r.reference?.startsWith(
+                foodReferencePrefix,
+              )
+                ? r.reference.split(" · ").slice(2).join(" · ").slice(0, 150)
+                : undefined;
+              patch(i, {
+                ...food,
+                name:
+                  r.name.trim() && r.name !== previousFoodName
+                    ? r.name
+                    : food.name,
+              });
+            }}
+          />
           {r.grams != null && (
             <label>
               {labels.portionOrigin}
@@ -79,6 +96,9 @@ export function Ingredients({
                 value={r.nutritionOrigin ?? ""}
                 onChange={(e) =>
                   patch(i, {
+                    ...(r.reference?.startsWith(foodReferencePrefix)
+                      ? { reference: undefined }
+                      : {}),
                     nutritionOrigin:
                       (e.target.value as Ingredient["nutritionOrigin"]) ||
                       undefined,
@@ -109,6 +129,9 @@ export function Ingredients({
                   value={r[k] ?? ""}
                   onChange={(e) =>
                     patch(i, {
+                      ...(r.reference?.startsWith(foodReferencePrefix)
+                        ? { nutritionOrigin: "estimated", reference: undefined }
+                        : {}),
                       [k]: e.target.value === "" ? undefined : +e.target.value,
                     })
                   }

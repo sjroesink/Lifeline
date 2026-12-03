@@ -69,6 +69,18 @@
   "headache": "Hoofdpijn",
   "ingredients": "Ingrediënten",
   "ingredient": "Ingrediënt",
+  "findFoodReference": "Voedingswaarden opzoeken",
+  "foodSearch": "Zoek in USDA SR Legacy (Engelse productnamen)",
+  "noFoodMatches": "Geen product gevonden. Probeer een andere zoekterm of vul de waarden zelf in.",
+  "narrowFoodSearch": "De eerste 12 resultaten staan hieronder. Voeg een zoekwoord toe voor een specifiekere keuze.",
+  "retryFoodCatalog": "Voedingslijst opnieuw laden",
+  "foodSearchAliases": {
+    "bananas": ["banaan", "bananen"], "apples": ["appel", "appels"],
+    "bread": ["brood"], "cheese": ["kaas"], "milk": ["melk"], "coffee": ["koffie"],
+    "tea": ["thee"], "oats": ["havermout"], "rice": ["rijst"], "chicken": ["kip"],
+    "potato": ["aardappel", "aardappelen"], "egg": ["ei", "eieren"],
+    "raw": ["rauw", "rauwe"], "cooked": ["gekookt", "gekookte"]
+  },
   "foodHeadacheQuestion": "Welke ingrediënten at ik vaker in de uren vóór hoofdpijn?",
   "foodLookback": "Terugkijkvenster",
   "foodHours": "uur",
