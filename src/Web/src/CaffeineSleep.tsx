@@ -13,13 +13,6 @@ const exposures = {
   unknown: labels.unknown,
 };
 
-export function caffeineClock(query: string) {
-  const normalized = query
-    .replace(/\b(\d{1,2})\.(\d{2})\b/gu, "$1:$2")
-    .replace(new RegExp(labels.caffeineHourPattern, "giu"), "$1:00");
-  return questionClock(normalized);
-}
-
 export function CaffeineSleep({
   end,
   days,
@@ -31,7 +24,7 @@ export function CaffeineSleep({
   query: string;
   zone: string;
 }) {
-  const window = caffeineClock(query);
+  const window = questionClock(query);
   const [cutoff, setCutoff] = useState(
     !window.valid
       ? ""

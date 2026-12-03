@@ -5,16 +5,18 @@ import { RecoveryYearPanel } from "./RecoveryYearPanel";
 import { JournalQuestions } from "./JournalQuestions";
 import { ScreenSleep } from "./ScreenTime";
 import { useEffect, useState } from "react";
-import { Night, api, duration } from "./data";
+import { Night, api, duration, type EntryType } from "./data";
 type Comparison = {
   groups: { exposure: string; count: number; median: number }[];
   differenceMinutes: number | null;
 };
 export function Insights({
+  types,
   onDay,
   day,
   zone,
 }: {
+  types: EntryType[];
   onDay: (d: string, night?: boolean) => void;
   day: string;
   zone: string;
@@ -138,7 +140,7 @@ export function Insights({
       <RecoveryYearPanel key={"calendar-" + day} day={day} zone={zone} />
       <ScreenSleep key={"screen-" + day + "-" + days} day={day} days={days} zone={zone} />
       <ExperimentPanel />
-      <JournalQuestions key={day + days} day={day} days={days} zone={zone} onDay={onDay} />
+      <JournalQuestions key={day + days} types={types} day={day} days={days} zone={zone} onDay={onDay} />
     </>
   );
 }

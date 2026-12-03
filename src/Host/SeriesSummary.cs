@@ -1,6 +1,5 @@
 using Dapper;
 using Npgsql;
-using System.Globalization;
 
 namespace Life;
 
@@ -12,28 +11,20 @@ static class SeriesSummary
         PeriodReports.ValidateRange(from, to);
         if (!request.Query.TryGetValue("unit", out var unit) || unit.Count != 1)
             throw new ArgumentException("Select the measurement unit for this series.");
-        static bool ValidClock(string? clock) => clock == null ||
-            TimeOnly.TryParseExact(clock, "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out _);
-        if (!ValidClock(fromClock) || !ValidClock(untilClock) || (fromClock != null && fromClock == untilClock)
-            || (strictStart == true && fromClock == null))
-            throw new ArgumentException("Select distinct local clock limits in HH:mm format.");
+        LocalClockWindow.Validate(fromClock, untilClock, strictStart);
         await using var connection = await db.OpenConnectionAsync(ct);
-        var result = await connection.QuerySingleAsync<SeriesPeriodSummary>(new CommandDefinition("""
+        var result = await connection.QuerySingleAsync<SeriesPeriodSummary>(new CommandDefinition($"""
             WITH selected AS MATERIALIZED (
                 SELECT p.day,p.observed_at,
                     CASE WHEN p.value > '-Infinity'::float8 AND p.value < 'Infinity'::float8 THEN p.value END AS value,
                     p.state
                 FROM points p
                 CROSS JOIN LATERAL (SELECT (p.observed_at AT TIME ZONE @zone)::time AS clock) local
-                CROSS JOIN LATERAL (SELECT
-                    @fromClock::time IS NULL OR CASE WHEN @strict THEN local.clock > @fromClock::time
-                        ELSE local.clock >= @fromClock::time END AS above_start,
-                    @untilClock::time IS NULL OR local.clock < @untilClock::time AS below_end) bounds
+                {LocalClockWindow.Bounds}
                 WHERE p.source_id=@source AND p.dataset=@dataset AND p.metric=@metric AND p.unit=@unit
                   AND p.day BETWEEN @from AND @to
                   AND NOT EXISTS(SELECT FROM excluded_days x WHERE x.source_id=p.source_id AND x.day=p.day)
-                  AND CASE WHEN @fromClock::time > @untilClock::time THEN above_start OR below_end
-                      ELSE above_start AND below_end END
+                  AND {LocalClockWindow.Includes}
             ), totals AS (
                 SELECT count(*) AS records,count(value) AS numeric,count(DISTINCT day) AS daysWithRecords,
                     count(DISTINCT day) FILTER (WHERE value IS NOT NULL) AS daysWithNumbers,

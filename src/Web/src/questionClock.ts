@@ -5,7 +5,12 @@ export type ClockWindow = { fromClock?: string; untilClock?: string; strictStart
 export function questionClock(query: string) {
   const clock: ClockWindow = {};
   const syntax = labels.seriesClockSyntax;
-  const time = "(\\d{1,2}:\\d{2})(?![:\\d])";
+  const suffix = labels.questionClockHourSuffix;
+  const time = "(\\d{1,2}[:.]\\d{2}(?![:.\\d])(?:" + suffix + ")?|\\d{1,2}" + suffix + ")";
+  function localTime(token: string) {
+    const [hour, minute = "00"] = token.match(/\d+/gu)!;
+    return hour.padStart(2, "0") + ":" + minute;
+  }
   let caption = "";
   let valid = true;
   let search = query;
@@ -14,11 +19,11 @@ export function questionClock(query: string) {
     search = search.replace(new RegExp(pattern, "giu"), (match, a: string, b?: string) => {
       if (caption) valid = false;
       caption = match;
-      const start = a.padStart(5, "0");
+      const start = localTime(a);
       if (mode === "before") clock.untilClock = start;
       else clock.fromClock = start;
       if (mode === "after") clock.strictStart = true;
-      if (mode === "between") clock.untilClock = b!.padStart(5, "0");
+      if (mode === "between") clock.untilClock = localTime(b!);
       return " ";
     });
   }

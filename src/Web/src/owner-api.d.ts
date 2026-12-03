@@ -2158,6 +2158,67 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/entries/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Count journal event starts and optionally sum a version-compatible numeric field. The total is an exact decimal string. */
+        get: {
+            parameters: {
+                query: {
+                    choice?: string;
+                    field?: string;
+                    from: string;
+                    fromClock?: string;
+                    strictStart?: boolean;
+                    to: string;
+                    type: string;
+                    untilClock?: string;
+                    value?: string;
+                    version: number | string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["JournalTotal"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Owner sign-in required. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/entry-types": {
         parameters: {
             query?: never;
@@ -4227,6 +4288,17 @@ export interface components {
             values: null | components["schemas"]["JsonElement"];
             valuesTooLarge: boolean;
             zone: string;
+        };
+        JournalTotal: {
+            /** Format: int64 */
+            amounts: number;
+            /** Format: int64 */
+            daysWithEntries: number;
+            /** Format: int64 */
+            entries: number;
+            /** Format: int64 */
+            missingChoice: number;
+            total: null | string;
         };
         JsonElement: unknown;
         Login: {

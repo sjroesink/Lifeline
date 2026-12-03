@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api } from "./data";
+import { api, type EntryType } from "./data";
 import { BaselineDay } from "./BaselineDay";
 import { AnomalyDays } from "./AnomalyDays";
 import { BedroomTemperature } from "./BedroomTemperature";
@@ -10,7 +10,8 @@ import { TrainingRecovery } from "./TrainingRecovery";
 import { questionRange } from "./questionRange";
 import { SeriesQuestion, seriesOperations } from "./SeriesQuestion";
 import { questionClock } from "./questionClock";
-import { CaffeineSleep, caffeineClock } from "./CaffeineSleep";
+import { CaffeineSleep } from "./CaffeineSleep";
+import { JournalTotalQuestion } from "./JournalTotalQuestion";
 import labels from "./locales/nl.json";
 
 const questions = {
@@ -33,11 +34,13 @@ const normalize = (text: string) =>
 const topics = Object.keys(questions) as Topic[];
 
 export function JournalQuestions({
+  types,
   day: anchor,
   days: defaultDays,
   zone,
   onDay,
 }: {
+  types: EntryType[];
   day: string;
   days: number;
   zone: string;
@@ -52,9 +55,9 @@ export function JournalQuestions({
   // Free text stays on the device. Only the selected, parameterized report goes to the server.
   const clock = questionClock(query);
   const mentionsCaffeine = new RegExp(labels.caffeineIntentPattern, "iu").test(query);
-  const caffeineWindow = caffeineClock(query);
   const hasSeriesClock = seriesOperations(query).length > 0 && (!!clock.caption || !clock.valid);
-  const period = questionRange(mentionsCaffeine ? caffeineWindow.search : hasSeriesClock ? clock.search : query, anchor, defaultDays);
+  const asksForTotal = new RegExp(labels.journalTotalIntent, "iu").test(query);
+  const period = questionRange(mentionsCaffeine || asksForTotal || hasSeriesClock ? clock.search : query, anchor, defaultDays);
   const { to: day, days } = period;
   const inferred = seriesOperations(period.search);
   const tokens = normalize(period.search)
@@ -208,7 +211,7 @@ export function JournalQuestions({
       ) : (
         <p role="status">{labels.questionRangeHelp}</p>
       )}
-      {period.valid && (matches.length > 0 || !inferred.length) && (
+      {period.valid && (matches.length > 0 || (!inferred.length && !asksForTotal)) && (
         <p>
           {matches.length ? labels.chooseQuestion : labels.noMatchingQuestion}
         </p>
@@ -232,6 +235,10 @@ export function JournalQuestions({
         ? <SeriesQuestion query={period.search} inferred={inferred} clock={clock.clock} caption={clock.caption}
             from={period.from} to={period.to} days={days} zone={zone} />
         : <p role="status">{labels.seriesClockHelp}</p>)}
+      {period.valid && clock.valid && (
+        <JournalTotalQuestion key={query} types={types} query={period.search} suggested={asksForTotal}
+          from={period.from} to={period.to} days={days} zone={zone} window={clock} />
+      )}
       {period.valid &&
         days < 7 &&
         matches.some((m) => m.topic === "correlation") && (

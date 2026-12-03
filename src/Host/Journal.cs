@@ -30,6 +30,8 @@ static class Journal
     {
         MealPhotos.Map(api);
         Recipes.Map(api);
+        api.MapGet("/entries/summary", JournalTotals.Read).Produces<JournalTotal>().Produces(400)
+            .WithDescription("Count journal event starts and optionally sum a version-compatible numeric field. The total is an exact decimal string.");
         api.MapPost("/entries/search", JournalSearch.Read).Produces<EventPage>().Produces(400)
             .WithDescription("Search event starts within inclusive local dates. Text matches type labels and string values, including ingredient names. Values are optional. A cursor resumes the same selection.");
         api.MapGet("/entry-types", (NpgsqlDataSource db) =>

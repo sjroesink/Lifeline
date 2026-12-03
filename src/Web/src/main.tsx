@@ -714,6 +714,7 @@ function App() {
         )}
         {page === "insights" && (
           <Insights
+            types={types}
             day={day}
             zone={zone}
             onDay={(d, night = false) => {
