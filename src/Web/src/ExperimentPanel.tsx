@@ -1,5 +1,15 @@
 import { useEffect, useState } from "react";
-import { api, dayShift, localDate } from "./data";
+import {
+  api,
+  dayShift,
+  localDate,
+  ownerApi,
+  requireData,
+  seriesKey,
+  seriesLabel,
+  type SeriesDescriptor,
+  type SeriesIdentity,
+} from "./data";
 import labels from "./locales/nl.json";
 
 type Protocol = {
@@ -8,6 +18,7 @@ type Protocol = {
   changeStart: string;
   endDay: string;
   outcome: string;
+  series?: SeriesIdentity | null;
   exposure: string;
   schedule: string;
   repeats: number;
@@ -46,6 +57,7 @@ type Report = {
   baseline: Summary;
   intervention: Summary;
   unit: string;
+  sourceLabel?: string | null;
   difference: number | null;
   uncertainty: number[] | null;
   sensitivity: {
@@ -60,6 +72,7 @@ const outcomes: Record<string, string> = {
   hrv: labels.nightHrv,
   rest: labels.restingHeartRate,
   score: labels.sleepScore,
+  series: labels.studySeriesOutcome,
 };
 function defaults(): Protocol {
   const day = localDate();
@@ -91,6 +104,26 @@ function ProtocolForm({
   const [p, set] = useState({ ...initial, reason: "" }),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
+  const [catalog, setCatalog] = useState<SeriesDescriptor[]>();
+  const [catalogError, setCatalogError] = useState("");
+  useEffect(() => {
+    if (p.outcome !== "series") return;
+    const request = new AbortController();
+    setCatalogError("");
+    ownerApi
+      .GET("/api/v1/series", {
+        params: { query: { numericOnly: true } },
+        signal: request.signal,
+      })
+      .then(requireData)
+      .then((rows) => {
+        if (!request.signal.aborted) setCatalog(rows);
+      })
+      .catch((e) => {
+        if (!request.signal.aborted) setCatalogError(e.message);
+      });
+    return () => request.abort();
+  }, [p.outcome]);
   function field<K extends keyof Protocol>(key: K, value: Protocol[K]) {
     set((previous) => ({ ...previous, [key]: value }));
   }
@@ -122,7 +155,7 @@ function ProtocolForm({
         {labels.primaryOutcome}
         <select
           value={p.outcome}
-          onChange={(e) => field("outcome", e.target.value)}
+          onChange={(e) => set({ ...p, outcome: e.target.value, series: null })}
         >
           {Object.entries(outcomes).map(([k, v]) => (
             <option key={k} value={k}>
@@ -131,6 +164,51 @@ function ProtocolForm({
           ))}
         </select>
       </label>
+      {p.outcome === "series" && (
+        <>
+          <label>
+            {labels.studyMeasurementSeries}
+            <select
+              required
+              value={p.series ? seriesKey(p.series) : ""}
+              onChange={(e) => {
+                const row = catalog?.find(
+                  (s) => seriesKey(s) === e.target.value,
+                );
+                field(
+                  "series",
+                  row
+                    ? {
+                        source: row.source,
+                        dataset: row.dataset,
+                        metric: row.metric,
+                        unit: row.unit,
+                      }
+                    : null,
+                );
+              }}
+            >
+              <option value="">{labels.selectAvailableSeries}</option>
+              {p.series &&
+                !catalog?.some(
+                  (s) => seriesKey(s) === seriesKey(p.series!),
+                ) && (
+                  <option value={seriesKey(p.series)}>
+                    {seriesLabel({ ...p.series, label: p.series.source })}
+                  </option>
+                )}
+              {catalog?.map((s) => (
+                <option key={seriesKey(s)} value={seriesKey(s)}>
+                  {seriesLabel(s)}
+                </option>
+              ))}
+            </select>
+          </label>
+          {catalogError && <p role="alert">{catalogError}</p>}
+          {!catalogError && catalog?.length === 0 && <p>{labels.noSeries}</p>}
+          <small>{labels.studyDailyMedian}</small>
+        </>
+      )}
       <label>
         {labels.exposureRule}
         <input
@@ -434,9 +512,16 @@ export function ExperimentPanel() {
             <>
               <h3>{report.definition.name}</h3>
               <p>
-                {outcomes[report.definition.outcome]} ·{" "}
-                {report.definition.exposure} · {report.definition.schedule}
+                {report.definition.series
+                  ? seriesLabel({
+                      ...report.definition.series,
+                      label:
+                        report.sourceLabel ?? report.definition.series.source,
+                    })
+                  : outcomes[report.definition.outcome]}{" "}
+                · {report.definition.exposure} · {report.definition.schedule}
               </p>
+              {report.definition.series && <p>{labels.studyDailyMedian}</p>}
               {report.definition.reason && (
                 <p>
                   {labels.changeReason} · {report.definition.reason}

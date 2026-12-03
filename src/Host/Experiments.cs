@@ -5,6 +5,8 @@ using Npgsql;
 
 namespace Life;
 
+record StudySeries(Guid Source, string Dataset, string Metric, string Unit);
+
 record ExperimentInput(
     string Name,
     DateOnly BaselineStart,
@@ -16,7 +18,8 @@ record ExperimentInput(
     int Repeats = 1,
     int WashoutDays = 0,
     bool Randomize = false,
-    string Reason = ""
+    string Reason = "",
+    StudySeries? Series = null
 );
 
 record ExperimentPhase(string Arm, DateOnly Start, DateOnly End);
@@ -205,10 +208,14 @@ static class Experiments
     {
         int baseline = p.ChangeStart.DayNumber - p.BaselineStart.DayNumber,
             change = p.EndDay.DayNumber - p.ChangeStart.DayNumber + 1;
+        bool validOutcome = p.Series is { } series
+            ? p.Outcome == "series" && series.Source != Guid.Empty && !string.IsNullOrWhiteSpace(series.Dataset)
+                && !string.IsNullOrWhiteSpace(series.Metric) && series.Unit != null
+            : Metrics.ContainsKey(p.Outcome ?? "");
         if (
             string.IsNullOrWhiteSpace(p.Name)
             || p.Name.Length > 160
-            || !Metrics.ContainsKey(p.Outcome ?? "")
+            || !validOutcome
             || p.Exposure is not { Length: <= 500 }
             || p.Schedule is not { Length: <= 500 }
             || p.Reason is not { Length: <= 500 }
@@ -292,6 +299,19 @@ static class Experiments
                 tx
             );
         }
+        if (input.Series is { } selected && !await c.ExecuteScalarAsync<bool>("""
+            SELECT EXISTS(SELECT FROM points p WHERE source_id=@source AND dataset=@dataset AND metric=@metric
+                AND unit=@unit AND value > '-Infinity'::float8 AND value < 'Infinity'::float8
+                AND NOT EXISTS(SELECT FROM excluded_days x WHERE x.source_id=p.source_id AND x.day=p.day))
+            """, selected, tx))
+        {
+            // An amendment can retain a previously selected series after its observations have been erased.
+            var old = expected == 0 ? null : await c.QuerySingleAsync<string>(
+                "SELECT definition::text FROM experiment_protocols WHERE experiment_id=@id AND version=@expected",
+                new { id, expected }, tx);
+            if (old == null || Read<ExperimentInput>(old).Series != selected)
+                throw new ArgumentException("Choose a series with a numeric measurement.");
+        }
         await c.ExecuteAsync(
             """
             INSERT INTO experiment_protocols(experiment_id,version,definition,phases)
@@ -325,7 +345,13 @@ static class Experiments
             return Results.NotFound();
         var definition = Read<ExperimentInput>(record.Definition);
         var phases = Read<ExperimentPhase[]>(record.Phases);
-        var metric = Metrics[definition.Outcome];
+        var series = definition.Series;
+        var daily = series == null ? Analysis.Daily : DailySeries.Query;
+        var (expression, unit) = series == null ? Metrics[definition.Outcome] : ("median", series.Unit);
+        var parameters = Analysis.Parameters(new { id, version, from = phases[0].Start, to = phases[^1].End, zone = zone.Id });
+        if (series != null) parameters.AddDynamicParams(series);
+        var sourceLabel = series == null ? null : await c.QuerySingleOrDefaultAsync<string>(
+            "SELECT label FROM sources WHERE id=@source", new { series.Source }, tx);
         var rows = await c.QueryAsync<(
             DateOnly Day,
             double? Value,
@@ -336,23 +362,14 @@ static class Experiments
             int Revision
         )>(
             "WITH daily AS ("
-                + Analysis.Daily
+                + daily
                 + ") SELECT daily.day,("
-                + metric.Expression
+                + expression
                 + """
                 )::float8 AS value,coalesce(d.adherence,'unknown'),coalesce(d.illness,false),coalesce(d.travel,false),coalesce(d.note,''),coalesce(d.revision,0)
                 FROM daily LEFT JOIN experiment_days d ON d.experiment_id=@id AND d.version=@version AND d.day=daily.day ORDER BY daily.day
                 """,
-            Analysis.Parameters(
-                new
-                {
-                    id,
-                    version,
-                    from = phases[0].Start,
-                    to = phases[^1].End,
-                    zone = zone.Id,
-                }
-            ),
+            parameters,
             tx
         );
         var points = new List<StudyPoint>();
@@ -419,7 +436,8 @@ static class Experiments
                 definition,
                 phases,
                 points,
-                unit = metric.Unit,
+                unit,
+                sourceLabel,
                 baseline = a,
                 intervention = b,
                 difference = Difference(a, b),
@@ -430,7 +448,7 @@ static class Experiments
                     difference = Difference(cleanA, cleanB),
                 },
                 uncertainty,
-                method = "phase-mean-block7-v2",
+                method = series == null ? "phase-mean-block7-v2" : "phase-mean-series-day-median-block7-v1",
             }
         );
     }

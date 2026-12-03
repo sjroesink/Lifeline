@@ -125,8 +125,9 @@ const metricLabels: Record<string, string> = {
   "spo2.hourly": labels.oxygenHourly,
   "spo2.sleep": labels.oxygenSleep,
 };
-export const seriesKey = (s: SeriesDescriptor) => JSON.stringify([s.source, s.dataset, s.metric, s.unit]);
-export const seriesLabel = (s: SeriesDescriptor) =>
+export type SeriesIdentity = Pick<SeriesDescriptor, "source" | "dataset" | "metric" | "unit">;
+export const seriesKey = (s: SeriesIdentity) => JSON.stringify([s.source, s.dataset, s.metric, s.unit]);
+export const seriesLabel = (s: SeriesIdentity & { label: string }) =>
   [s.label, metricLabels[s.metric] ?? s.metric, s.unit || labels.noUnitSpecified, s.dataset].join(" · ");
 export type SourceStatus = components["schemas"]["SourceStatus"];
 

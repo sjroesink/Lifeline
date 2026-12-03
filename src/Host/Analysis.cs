@@ -127,19 +127,20 @@ static class Analysis
                 return Results.Text(json, "application/json");
             }
         );
-        static Task<IResult> Catalog(NpgsqlDataSource db, bool byDataset)
+        static Task<IResult> Catalog(NpgsqlDataSource db, bool byDataset, bool numericOnly = false)
         {
             var group = byDataset ? ",p.dataset" : "";
             return Database.List(db, $"""
                 SELECT p.source_id AS source,s.label,p.metric,p.unit{group},min(p.day) AS first,max(p.day) AS last
                 FROM points p JOIN sources s ON s.id=p.source_id
                 WHERE NOT EXISTS(SELECT FROM excluded_days x WHERE x.source_id=p.source_id AND x.day=p.day)
+                    {(numericOnly ? "AND p.value > '-Infinity'::float8 AND p.value < 'Infinity'::float8" : "")}
                 GROUP BY p.source_id,s.label,p.metric,p.unit{group}
                 ORDER BY s.label,p.metric,p.unit{group},p.source_id
                 """);
         }
         api.MapGet("/metrics", (bool? byDataset, NpgsqlDataSource db) => Catalog(db, byDataset == true));
-        api.MapGet("/series", (NpgsqlDataSource db) => Catalog(db, true)).Produces<SeriesDescriptor[]>();
+        api.MapGet("/series", (bool? numericOnly, NpgsqlDataSource db) => Catalog(db, true, numericOnly == true)).Produces<SeriesDescriptor[]>();
         api.MapGet("/series/{source:guid}/summary", SeriesSummary.Read)
             .Produces<SeriesPeriodSummary>().Produces(400)
             .AddOpenApiOperationTransformer((operation, _, _) =>

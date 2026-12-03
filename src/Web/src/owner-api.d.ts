@@ -3355,7 +3355,9 @@ export interface paths {
         };
         get: {
             parameters: {
-                query?: never;
+                query?: {
+                    numericOnly?: boolean;
+                };
                 header?: never;
                 path?: never;
                 cookie?: never;
@@ -4018,6 +4020,7 @@ export interface components {
             repeats?: number | string;
             /** @default  */
             schedule?: string;
+            series?: null | components["schemas"]["StudySeries"];
             /**
              * Format: int32
              * @default 0
@@ -4393,6 +4396,13 @@ export interface components {
             /** Format: date */
             startDay: string;
             unitAttribute: null | string;
+        };
+        StudySeries: {
+            dataset: string;
+            metric: string;
+            /** Format: uuid */
+            source: string;
+            unit: string;
         };
     };
     responses: never;

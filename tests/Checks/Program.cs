@@ -540,6 +540,7 @@ try
             "export excludes source credentials"
         );
         var experimentId = await ExperimentChecks.Run(http, sql, garmin);
+        var seriesExperiment = await ExperimentChecks.CheckSeries(http, sql, ha, garmin);
         var photos = new MealPhotoChecks();
         await photos.Seed(http);
         var thermostat = await HomeFieldChecks.Run(http, sql, today);
@@ -585,6 +586,7 @@ try
             throw new Exception("Archive import: " + await imported.Content.ReadAsStringAsync());
         await photos.AfterRestore(http);
         await recipes.VerifyRestored(http);
+        await ExperimentChecks.VerifySeries(http, seriesExperiment);
         Check(await sql.ExecuteScalarAsync<bool>("SELECT EXISTS(SELECT FROM home_attributes WHERE source_id=@thermostat AND attribute_name='current_temperature' AND unit_attribute='temperature_unit')", new { thermostat }),
             "Portable import preserves the selected thermostat field and unit source.");
         Check(await sql.ExecuteScalarAsync<int>("SELECT count(*) FROM screen_intervals")==2,
