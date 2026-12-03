@@ -56,6 +56,7 @@ class JournalActivity : ComponentActivity() {
                             }
                         }
                         if (notice != 0) Text(stringResource(notice))
+                        RoutePanel()
                         Text(stringResource(R.string.pending_entries, count))
                         if (rejected > 0) Text(stringResource(R.string.rejected_entries, rejected))
                         if (recent.isNotEmpty()) Text(stringResource(R.string.recent_entries),

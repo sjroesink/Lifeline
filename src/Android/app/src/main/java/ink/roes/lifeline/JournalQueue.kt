@@ -3,6 +3,7 @@ package ink.roes.lifeline
 import android.content.Context
 import androidx.room.Dao
 import androidx.room.Database
+import androidx.room.AutoMigration
 import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Insert
@@ -79,9 +80,11 @@ interface JournalQueue {
     fun recent(): Flow<List<PendingEntry>>
 }
 
-@Database(entities = [PendingEntry::class], version = 3)
+@Database(entities = [PendingEntry::class, RouteSession::class, RoutePoint::class], version = 4,
+    autoMigrations = [AutoMigration(from = 3, to = 4)])
 abstract class JournalDatabase : RoomDatabase() {
     abstract fun queue(): JournalQueue
+    abstract fun routes(): RouteHistory
 
     companion object {
         @Volatile private var instance: JournalDatabase? = null
