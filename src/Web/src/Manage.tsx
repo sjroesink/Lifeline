@@ -14,6 +14,7 @@ import { ReportShare } from "./ReportShare";
 import { SourceCoverage } from "./SourceCoverage";
 import { GarminAccount } from "./GarminAccount";
 import { GarminFileImport } from "./GarminFiles";
+import { MobileDevices } from "./MobileDevices";
 type Source = SourceStatus;
 function EarlierHistory({
   source,
@@ -151,6 +152,7 @@ export function Manage({
       <header className="page-heading">
         <h1>{labels.settings}</h1>
       </header>
+        <MobileDevices />
       {message && (
         <p role="status" className="notice">
           {message}

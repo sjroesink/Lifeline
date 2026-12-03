@@ -68,4 +68,6 @@ De projectgoal omvat de bestaande platformroadmap én A1–A5 hieronder. Bouw ee
 
 De native app richt zich op vastleggen en het dagoverzicht. Open uitgebreid beheer en analyses in de bestaande webapp. Houd persoonlijke notities en meetgeschiedenis achter ontgrendeling. Sluit credential en lokale wachtrij uit van Android-cloudback-ups. Nederlandse interfacekopij staat in taalresources met Engelse sleutels. De gebruiker kiest expliciet welke favorieten op het vergrendelscherm verschijnen. Android- en PWA-favorieten zijn toestelgebonden.
 
+**Stand van A1 op 3 december 2026.** De debug-APK kan koffie lokaal vastleggen, via een eenmalige code koppelen en de wachtrij via HTTPS versturen. De Android 16-emulator heeft een al ontvangen koffie opnieuw verstuurd via WorkManager. PostgreSQL bevatte één registratie en het toestel markeerde de invoer als verzonden. De vorige Room-database migreert met behoud van UUID, tijd, tijdzone en waarden. Eigenaarbeheer en intrekken zijn getest in de browser en via de API. Configureerbare favorieten, correcties en de proef op de fysieke Pixel zijn nog open.
+
 Na A5 kunnen regelmaat van vertrek- en thuiskomsttijden, wandeltijd op werkdagen en tijd tussen koffie en energiecheck-ins uit de bestaande gegevens worden afgeleid.

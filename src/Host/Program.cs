@@ -75,6 +75,12 @@ ApiContract.Configure(builder.Services);
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = 429;
+    options.AddFixedWindowLimiter("device-pairing", rule =>
+    {
+        rule.PermitLimit = 12;
+        rule.Window = TimeSpan.FromMinutes(1);
+        rule.QueueLimit = 0;
+    });
     options.AddFixedWindowLimiter("signin", rule =>
     {
         rule.PermitLimit = 12;
@@ -164,6 +170,7 @@ api.MapPost("/logout", async (HttpContext ctx) =>
     return Results.NoContent();
 }).Produces(204);
 Journal.Map(api);
+MobileDevices.Map(api, app);
 Sources.Map(api);
 GarminFiles.Map(api);
 Analysis.Map(api);

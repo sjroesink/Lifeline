@@ -59,6 +59,7 @@ class CoffeeReceiver : BroadcastReceiver() {
             try {
                 JournalDatabase.open(app).queue().insert(entry)
                 Toast.makeText(app, R.string.saved, Toast.LENGTH_SHORT).show()
+                JournalUpload.schedule(app)
             } catch (_: android.database.SQLException) {
                 Toast.makeText(app, R.string.save_failed, Toast.LENGTH_LONG).show()
             } finally {

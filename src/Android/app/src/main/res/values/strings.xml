@@ -4,8 +4,15 @@
     <string name="coffee_choice">Cafeïnehoudend</string>
     <string name="today">Dagboek</string>
     <string name="record_coffee">Kop koffie vastleggen</string>
-    <string name="pending_coffees">Lokaal bewaarde koppen koffie: %1$d</string>
-    <string name="local_only">Deze proefversie bewaart invoer op deze telefoon.</string>
+    <string name="pending_coffees">Kopjes koffie in de wachtrij: %1$d</string>
+    <string name="rejected_entries">Door de server geweigerde registraties op dit toestel: %1$d</string>
+    <string name="phone_connected">Gekoppeld aan %1$s</string>
+    <string name="sync_now">Nu synchroniseren</string>
+    <string name="pair_hint">Maak in de webapp onder Beheer → Gekoppelde telefoons een code. Na koppelen verstuurt Lifeline ook de registraties die al op dit toestel wachten.</string>
+    <string name="server_address">HTTPS-adres van je Lifeline-server</string>
+    <string name="pair_code">Eenmalige koppelcode</string>
+    <string name="pair_and_send">Toestel koppelen en wachtrij versturen</string>
+    <string name="pair_failed">Koppelen mislukt. Controleer het HTTPS-adres, je LAN- of Tailscale-verbinding en de geldigheid van de code.</string>
     <string name="quick_channel">Snel vastleggen</string>
     <string name="enable_shortcut">Toon koffie op vergrendelscherm</string>
     <string name="disable_shortcut">Verberg koffiemelding</string>

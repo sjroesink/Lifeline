@@ -316,6 +316,7 @@ try
             if (Environment.GetEnvironmentVariable("LIFE_TEST_OPENAPI") is { Length: > 0 } destination)
                 await File.WriteAllTextAsync(destination, schema);
         }
+        await MobileDeviceChecks.Run(http, sql);
         var mealId = Guid.NewGuid();
         var portions = JsonSerializer.Deserialize<JsonElement>(
             """[{"name":"oats"},{"name":"milk","grams":80,"portionOrigin":"estimated","kcal":65,"nutritionOrigin":"reference","reference":"fixture label v1"}]"""

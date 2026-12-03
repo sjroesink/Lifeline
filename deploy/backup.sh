@@ -13,7 +13,8 @@ db=$(docker compose ps -q db)
 image=$(docker container inspect --format '{{.Image}}' "$app")
 printf '%s\n' "$image" > "$staging/app-image.id"
 docker image save --output "$staging/app-image.tar" "$image"
-docker exec "$db" pg_dump -U life -d life -Fc > "$staging/database.dump"
+docker exec "$db" pg_dump -U life -d life -Fc --exclude-table-data=public.mobile_devices \
+  --exclude-table-data=public.mobile_pairing > "$staging/database.dump"
 docker exec "$app" tar -C /state/keys -cf - . > "$staging/keys.tar"
 if [ "$app" != "$(docker compose ps -q app)" ] || [ "$db" != "$(docker compose ps -q db)" ]; then
   echo 'The installation changed during backup. Run the backup again after deployment.' >&2

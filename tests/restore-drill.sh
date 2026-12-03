@@ -24,6 +24,10 @@ LIFELINE_IMAGE="$fixture_image" docker compose up -d --no-deps --no-build --pull
 ready 5080
 original_image=$(app_image)
 sql <<'SQL'
+INSERT INTO mobile_devices(id,label,token_hash) VALUES
+('30000000-0000-4000-8000-000000000003','Test phone',decode(repeat('ab',32),'hex'));
+INSERT INTO mobile_pairing VALUES (true,'Test code',decode(repeat('cd',32),'hex'),now()+interval '10 minutes')
+ON CONFLICT (singleton) DO UPDATE SET code_hash=excluded.code_hash;
 INSERT INTO sources(id,kind,label,base_url,secret,entity,interval_minutes,start_day,backfill_day,next_run)
 VALUES ('30000000-0000-4000-8000-000000000001','garmin','Restore drill','https://fixture.invalid','','',60,'2025-01-01','2025-01-01','infinity');
 INSERT INTO nights(source_id,day,seconds,score)
@@ -82,6 +86,8 @@ start=$SECONDS
 sh deploy/restore.sh "$snapshot"
 base='http://127.0.0.1:5081/api/v1'
 ready 5081
+[[ $(sql -c "SELECT count(*) FROM mobile_devices") == 0 ]]
+[[ $(sql -c "SELECT count(*) FROM mobile_pairing") == 0 ]]
 [[ $(app_image) == "$original_image" ]]
 [[ $(sleep_summary) == "$original_summary" ]]
 # The original session also verifies that the application restored its encryption keys.

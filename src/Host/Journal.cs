@@ -204,7 +204,7 @@ static class Journal
         return result;
     }
 
-    static async Task<IResult> SaveInTransaction(
+    internal static async Task<IResult> SaveInTransaction(
         EntryInput input,
         NpgsqlConnection c,
         NpgsqlTransaction tx,

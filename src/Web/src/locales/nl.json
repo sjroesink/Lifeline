@@ -1,4 +1,12 @@
 {
+  "pairedPhones": "Gekoppelde telefoons",
+  "phoneName": "Naam van het toestel",
+  "createPhoneCode": "Koppelcode maken",
+  "phoneCode": "Eenmalige code voor de Android-app",
+  "phoneCodeUntil": "geldig tot",
+  "refreshPhones": "Toestellen vernieuwen",
+  "revokePhone": "Toegang intrekken",
+  "phoneManagementFailed": "Toestelbeheer is mislukt. Controleer je verbinding en probeer het opnieuw.",
   "invalidApiResponse": "De server gaf een onverwacht antwoord. Vernieuw de pagina en probeer het opnieuw.",
   "recordVoice": "Spraak opnemen (max. 1 minuut)",
   "stopRecording": "Opname stoppen",
