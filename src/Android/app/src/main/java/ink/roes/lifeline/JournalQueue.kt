@@ -27,6 +27,11 @@ data class PendingEntry(
     val zone: String,
     val valuesJson: String,
     @ColumnInfo(defaultValue = "'pending'") val syncState: String = "pending",
+    val schemaJson: String? = null,
+    @ColumnInfo(defaultValue = "1") val serverVersion: Int = 1,
+    val editedAt: String? = null,
+    val editedValues: String? = null,
+    @ColumnInfo(defaultValue = "'none'") val correctionState: String = "none",
 ) {
     companion object {
         fun create(type: String, version: Int, values: String): PendingEntry {
@@ -41,7 +46,7 @@ interface JournalQueue {
     @Insert
     suspend fun insert(entry: PendingEntry)
 
-    @Query("SELECT count(*) FROM pending_entries WHERE syncState = 'pending'")
+    @Query("SELECT count(*) FROM pending_entries WHERE syncState = 'pending' OR (syncState = 'sent' AND correctionState = 'pending')")
     fun count(): Flow<Int>
 
     @Query("SELECT count(*) FROM pending_entries WHERE syncState = 'rejected'")
@@ -53,6 +58,17 @@ interface JournalQueue {
     @Query("UPDATE pending_entries SET syncState = :state WHERE id = :id AND syncState = 'pending'")
     suspend fun finish(id: String, state: String)
 
+    @Query("""UPDATE pending_entries SET editedAt=:observedAt, editedValues=:valuesJson, correctionState='pending'
+        WHERE id=:id AND serverVersion=:version AND syncState!='rejected' AND correctionState IN ('none','sent','invalid')""")
+    suspend fun correct(id: String, version: Int, observedAt: String, valuesJson: String): Int
+
+    @Query("SELECT * FROM pending_entries WHERE syncState='sent' AND correctionState='pending' ORDER BY rowid LIMIT 20")
+    suspend fun corrections(): List<PendingEntry>
+
+    @Query("""UPDATE pending_entries SET correctionState=:state, serverVersion=:nextVersion
+        WHERE id=:id AND serverVersion=:version AND correctionState='pending' AND editedAt=:at AND editedValues=:valuesJson""")
+    suspend fun finishCorrection(id: String, version: Int, at: String, valuesJson: String, state: String, nextVersion: Int)
+
     @Query("DELETE FROM pending_entries WHERE id = :id")
     suspend fun erase(id: String)
 
@@ -63,7 +79,7 @@ interface JournalQueue {
     fun recent(): Flow<List<PendingEntry>>
 }
 
-@Database(entities = [PendingEntry::class], version = 2)
+@Database(entities = [PendingEntry::class], version = 3)
 abstract class JournalDatabase : RoomDatabase() {
     abstract fun queue(): JournalQueue
 
@@ -74,10 +90,19 @@ abstract class JournalDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE pending_entries ADD COLUMN syncState TEXT NOT NULL DEFAULT 'pending'")
             }
         }
+        internal val addCorrections = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE pending_entries ADD COLUMN schemaJson TEXT")
+                db.execSQL("ALTER TABLE pending_entries ADD COLUMN serverVersion INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE pending_entries ADD COLUMN editedAt TEXT")
+                db.execSQL("ALTER TABLE pending_entries ADD COLUMN editedValues TEXT")
+                db.execSQL("ALTER TABLE pending_entries ADD COLUMN correctionState TEXT NOT NULL DEFAULT 'none'")
+            }
+        }
 
         fun open(context: Context): JournalDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(context.applicationContext, JournalDatabase::class.java, "journal.db")
-                .addMigrations(addSyncState)
+                .addMigrations(addSyncState, addCorrections)
                 .build().also { instance = it }
         }
     }

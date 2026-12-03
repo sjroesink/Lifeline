@@ -125,15 +125,28 @@ private fun FavoriteEditor(
         HashMap(json.keys().asSequence().associateWith { json.get(it).toString() })
     }
     var inputs by rememberSaveable(type.key, type.version) { mutableStateOf(initial) }
-    val blank = stringResource(R.string.no_value)
     if (existing == null) {
         Picker(stringResource(R.string.entry_type), type.label, types.map { it.key to it.label }) { typeKey = it }
     } else Text(type.label)
     OutlinedTextField(name, { name = it }, singleLine = true, label = { Text(stringResource(R.string.favorite_name)) })
+    JournalFields(type, inputs) { key, value -> inputs = HashMap(inputs).apply { put(key, value) } }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Checkbox(checked = pinned, enabled = pinned || otherPins < 3, onCheckedChange = { pinned = it })
+        Text(stringResource(R.string.pin_favorite))
+    }
+    Button(enabled = name.trim().length in 1..50 && type.values(inputs) != null,
+        onClick = { onSave(name, type, inputs, pinned) }) { Text(stringResource(R.string.save_favorite)) }
+    OutlinedButton(onClick = onCancel) { Text(stringResource(R.string.cancel)) }
+    if (existing != null) TextButton(onClick = onRemove) { Text(stringResource(R.string.remove_favorite)) }
+}
+
+@Composable
+internal fun JournalFields(type: FavoriteType, inputs: Map<String, String>, onChange: (String, String) -> Unit) {
+    val blank = stringResource(R.string.no_value)
     for (field in type.fields.filter { it.repeatable }) {
         val value = inputs[field.key].orEmpty()
         val label = listOfNotNull(field.label, field.unit).joinToString(" · ") + if (field.required) " *" else ""
-        val update: (String) -> Unit = { inputs = HashMap(inputs).apply { put(field.key, it) } }
+        val update: (String) -> Unit = { onChange(field.key, it) }
         when (field.kind) {
             "choice", "bool" -> {
                 val options = if (field.kind == "choice") field.options.orEmpty().map { it to it }
@@ -148,14 +161,6 @@ private fun FavoriteEditor(
             }
         }
     }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Checkbox(checked = pinned, enabled = pinned || otherPins < 3, onCheckedChange = { pinned = it })
-        Text(stringResource(R.string.pin_favorite))
-    }
-    Button(enabled = name.trim().length in 1..50 && type.values(inputs) != null,
-        onClick = { onSave(name, type, inputs, pinned) }) { Text(stringResource(R.string.save_favorite)) }
-    OutlinedButton(onClick = onCancel) { Text(stringResource(R.string.cancel)) }
-    if (existing != null) TextButton(onClick = onRemove) { Text(stringResource(R.string.remove_favorite)) }
 }
 
 @Composable

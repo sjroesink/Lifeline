@@ -228,11 +228,7 @@ static class Journal
         )
             throw new ArgumentException("Check the date and time zone.");
         input = NormalizePeriodZone(input);
-        await c.ExecuteAsync(
-            "SELECT pg_advisory_xact_lock(hashtextextended(CAST(@id AS text),2))",
-            new { input.Id },
-            tx
-        );
+        await LockEntry(c, tx, input.Id);
         if (
             await c.ExecuteScalarAsync<bool>(
                 "SELECT EXISTS(SELECT FROM erased_entries WHERE id=@id)",
@@ -327,6 +323,17 @@ static class Journal
         if (image != null || input.RemovePhoto)
             await MealPhotos.Change(c, tx, input.Id, image, privacy);
         return Results.Ok(new SavedEntry(input.Id));
+    }
+
+    internal static Task LockEntry(NpgsqlConnection c, NpgsqlTransaction tx, Guid id) =>
+        c.ExecuteAsync("SELECT pg_advisory_xact_lock(hashtextextended(CAST(@id AS text),2))", new { id }, tx);
+
+    internal static string MobileFingerprint(EntryInput input)
+    {
+        if (input.Photo != null || input.RemovePhoto || input.Values.ValueKind != JsonValueKind.Object)
+            throw new ArgumentException("Provide a journal entry with structured values and no photo.");
+        input = NormalizePeriodZone(input);
+        return CreationHash(input, SortedValues(input), null);
     }
 
     static EntryInput NormalizePeriodZone(EntryInput input) =>

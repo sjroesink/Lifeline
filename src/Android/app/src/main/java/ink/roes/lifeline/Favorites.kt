@@ -44,7 +44,7 @@ internal data class FavoriteType(val key: String, val version: Int, val label: S
 
 @Serializable
 internal data class Favorite(val id: String, val name: String, val type: FavoriteType, val valuesJson: String, val pinned: Boolean) {
-    fun entry() = PendingEntry.create(type.key, type.version, valuesJson)
+    fun entry() = PendingEntry.create(type.key, type.version, valuesJson).copy(schemaJson = Json.encodeToString(type))
 }
 
 internal class Favorites(private val context: Context) {

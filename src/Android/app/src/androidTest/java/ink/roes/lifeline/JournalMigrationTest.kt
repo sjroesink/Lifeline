@@ -31,7 +31,7 @@ class JournalMigrationTest {
                 db.version = 1
             }
             val upgraded = Room.databaseBuilder(app, JournalDatabase::class.java, file)
-                .addMigrations(JournalDatabase.addSyncState).build()
+                .addMigrations(JournalDatabase.addSyncState, JournalDatabase.addCorrections).build()
             try {
                 assertEquals(entry, runBlocking { upgraded.queue().pending().single() })
             } finally {

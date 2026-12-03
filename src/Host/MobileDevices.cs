@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using Dapper;
 using Microsoft.AspNetCore.Mvc;
 using Npgsql;
@@ -11,6 +12,7 @@ sealed record PairingCode(string Code, DateTime ExpiresAt);
 sealed record DeviceCode(string Code);
 sealed record DeviceCredential(Guid Id, string Token);
 sealed record PairedDevice(Guid Id, string Label, DateTime PairedAt);
+sealed record MobileCorrection(EntryInput Original, int ExpectedVersion, DateTimeOffset ObservedAt, JsonElement Values);
 
 static class MobileDevices
 {
@@ -37,6 +39,7 @@ static class MobileDevices
         mobile.MapPost("/pair", Redeem).RequireRateLimiting("device-pairing");
         mobile.MapGet("/entry-types", Definitions);
         mobile.MapPost("/entries", Upload).WithMetadata(new RequestSizeLimitAttribute(65536));
+        mobile.MapPost("/entries/correct", Correct).WithMetadata(new RequestSizeLimitAttribute(135168));
     }
 
     static async Task<IResult> CreateCode(DeviceLabel input, NpgsqlDataSource db)
@@ -104,5 +107,40 @@ static class MobileDevices
         var result = await Journal.SaveInTransaction(input, c, tx, null, privacy);
         if (result is not IStatusCodeHttpResult { StatusCode: >= 400 }) await tx.CommitAsync();
         return result;
+    }
+
+    static async Task<IResult> Correct(HttpContext context, MobileCorrection edit, NpgsqlDataSource db, Privacy privacy)
+    {
+        await using var c = await db.OpenConnectionAsync();
+        await using var tx = await c.BeginTransactionAsync();
+        if (!await IsPaired(context, c, tx)) return Results.Unauthorized();
+        if (edit.Original == null || edit.ExpectedVersion < 1)
+            throw new ArgumentException("Provide the original entry and its last confirmed version.");
+        var id = edit.Original.Id;
+        var originalHash = Journal.MobileFingerprint(edit.Original);
+        var replacement = edit.Original with { ObservedAt = edit.ObservedAt, Values = edit.Values };
+        var correctionHash = Journal.MobileFingerprint(replacement);
+        await Journal.LockEntry(c, tx, id);
+        if (await c.ExecuteScalarAsync<bool>("SELECT EXISTS(SELECT FROM erased_entries WHERE id=@id)", new { id }, tx))
+            return Results.StatusCode(410);
+        var version = await c.QuerySingleOrDefaultAsync<int?>(
+            "SELECT version FROM entries WHERE id=@id AND original_hash=@originalHash AND NOT deleted",
+            new { id, originalHash }, tx);
+        if (version == null) return Results.Conflict();
+        var expected = edit.ExpectedVersion;
+        if (version == expected)
+        {
+            var result = await Journal.SaveInTransaction(replacement, c, tx, expected, privacy);
+            if (result is IStatusCodeHttpResult { StatusCode: >= 400 }) return result;
+            await c.ExecuteAsync("""
+                UPDATE entry_revisions SET mobile_correction_hash=@correctionHash WHERE entry_id=@id AND version=@expected
+                """, new { id, expected, correctionHash }, tx);
+        }
+        else if (version - 1 != expected || !await c.ExecuteScalarAsync<bool>("""
+            SELECT EXISTS(SELECT FROM entry_revisions WHERE entry_id=@id AND version=@expected AND mobile_correction_hash=@correctionHash)
+            """, new { id, expected, correctionHash }, tx))
+            return Results.StatusCode(412);
+        await tx.CommitAsync();
+        return Results.Ok(new { id, version = expected + 1 });
     }
 }

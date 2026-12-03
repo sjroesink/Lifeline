@@ -47,4 +47,13 @@
     <string name="entry_pending">In wachtrij</string>
     <string name="entry_rejected">Geweigerd</string>
     <string name="saved">Op dit toestel opgeslagen</string>
+    <string name="edit_entry">Registratie corrigeren</string>
+    <string name="save_correction">Correctie opslaan</string>
+    <string name="correction_pending">Correctie in wachtrij</string>
+    <string name="correction_conflict">De correctie op dit toestel verschilt van de serverversie. Bekijk de registratie in de webapp en verwerk daar je wijziging.</string>
+    <string name="correction_invalid">Correctie geweigerd. Controleer het tijdstip en de waarden.</string>
+    <string name="correction_unknown_schema">Voor deze oudere registratie kun je de waarden in de webapp corrigeren.</string>
+    <string name="correction_time_gap">Dit tijdstip valt in de overgang naar zomertijd. Kies een ander tijdstip.</string>
+    <string name="correction_time_overlap">Dit tijdstip komt tweemaal voor. Kies de juiste UTC-offset.</string>
+    <string name="correction_stale">De registratie is inmiddels gewijzigd. Bekijk de laatste status.</string>
 </resources>

@@ -63,6 +63,32 @@ static class MobileDeviceChecks
             response.EnsureSuccessStatusCode();
         Expect(await sql.ExecuteScalarAsync<int>("SELECT count(*) FROM entries WHERE id=@id", new { entry.id }) == 1,
             "Replaying an offline phone upload creates exactly one journal entry.");
+        const string correct = "/api/mobile/v1/entries/correct";
+        var correction = new { original = entry, expectedVersion = 1, observedAt = entry.observedAt.AddHours(-2),
+            values = new { cups = 2, entry.values.kind } };
+        var duplicate = await Task.WhenAll(phone.PostAsJsonAsync(correct, correction), phone.PostAsJsonAsync(correct, correction));
+        foreach (var reply in duplicate)
+        {
+            reply.EnsureSuccessStatusCode();
+            Expect((await reply.Content.ReadFromJsonAsync<EntryReceipt>())!.Version == 2, "A retried correction returns the same version.");
+        }
+        var forged = correction with { original = entry with { values = entry.values with { cups = 5 } }, expectedVersion = 2 };
+        Expect((await phone.PostAsJsonAsync(correct, forged)).StatusCode == HttpStatusCode.Conflict,
+            "Knowing the entry ID alone does not grant correction access.");
+        using var ownerChange = new HttpRequestMessage(HttpMethod.Patch, $"entries/{entry.id}") {
+            Content = JsonContent.Create(entry with { values = entry.values with { cups = 3 } }) };
+        ownerChange.Headers.TryAddWithoutValidation("If-Match", "\"2\"");
+        (await owner.SendAsync(ownerChange)).EnsureSuccessStatusCode();
+        foreach (var stale in new[] { correction, correction with { expectedVersion = 2 } })
+            Expect((await phone.PostAsJsonAsync(correct, stale)).StatusCode == HttpStatusCode.PreconditionFailed,
+                "A phone must not overwrite a newer owner correction, even when retrying after a lost response.");
+        Expect(await sql.ExecuteScalarAsync<bool>("SELECT version=3 AND values_json->>'cups'='3' FROM entries WHERE id=@id",
+            new { entry.id }), "The owner's latest values are intact.");
+        using var erase = new HttpRequestMessage(HttpMethod.Delete, $"entries/{entry.id}");
+        erase.Headers.TryAddWithoutValidation("If-Match", "\"3\"");
+        (await owner.SendAsync(erase)).EnsureSuccessStatusCode();
+        Expect((await phone.PostAsJsonAsync(correct, correction)).StatusCode == HttpStatusCode.Gone,
+            "Replaying an erased correction cannot recreate the record.");
         var devices = await owner.GetFromJsonAsync<List<PairedDevice>>("mobile-devices");
         Expect(devices!.Single().Id == device.Id, "The owner can identify the paired phone.");
         (await owner.DeleteAsync("mobile-devices/" + device.Id)).EnsureSuccessStatusCode();
@@ -70,6 +96,8 @@ static class MobileDeviceChecks
             "Revoked devices cannot fetch the journal definitions.");
         Expect((await phone.PostAsJsonAsync(upload, entry)).StatusCode == HttpStatusCode.Unauthorized,
             "Revoked credentials cannot submit entries.");
+        Expect((await phone.PostAsJsonAsync(correct, correction)).StatusCode == HttpStatusCode.Unauthorized,
+            "Revoked credentials cannot submit corrections.");
         await sql.ExecuteAsync("DELETE FROM entries WHERE id=@id", new { entry.id });
         await sql.ExecuteAsync("DELETE FROM entries WHERE id=@id", new { oldFavorite.id });
         await sql.ExecuteAsync("DELETE FROM entry_types WHERE key=@customKey", new { customKey });

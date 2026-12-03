@@ -15,6 +15,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -22,11 +23,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.Json
 
 class JournalActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -62,22 +60,26 @@ class JournalActivity : ComponentActivity() {
                         if (rejected > 0) Text(stringResource(R.string.rejected_entries, rejected))
                         if (recent.isNotEmpty()) Text(stringResource(R.string.recent_entries),
                             style = MaterialTheme.typography.titleMedium)
-                        val types = remember(recent) { Favorites(this@JournalActivity).types().associateBy { it.key } }
-                        for (entry in recent) {
-                            val local = Instant.parse(entry.observedAt).atZone(ZoneId.of(entry.zone))
-                            val at = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT).format(local)
-                            val state = stringResource(when (entry.syncState) {
-                                "sent" -> R.string.entry_sent
-                                "rejected" -> R.string.entry_rejected
-                                else -> R.string.entry_pending
-                            })
-                            val type = types[entry.type]?.takeIf { it.version == entry.typeVersion }
-                            val values = org.json.JSONObject(entry.valuesJson)
-                            val detail = values.keys().asSequence().joinToString(" · ") { key ->
-                                val field = type?.fields?.find { it.key == key }
-                                listOfNotNull(field?.label ?: key, values.get(key).toString(), field?.unit).joinToString(" ")
+                        val types = remember(recent) {
+                            val store = Favorites(this@JournalActivity)
+                            (store.types() + store.list().map { it.type }).associateBy { it.key to it.version }
+                        }
+                        for (entry in recent) key(entry.id) {
+                            val type = remember(entry.schemaJson, types) {
+                                entry.schemaJson?.let { Json.decodeFromString<FavoriteType>(it) }
+                                    ?: types[entry.type to entry.typeVersion]
                             }
-                            Text(listOf(at, type?.label ?: entry.type, detail, state).filter { it.isNotBlank() }.joinToString(" · "))
+                            RecentEntry(entry, type) { at, values ->
+                                scope.launch {
+                                    try {
+                                        val updated = queue.correct(entry.id, entry.serverVersion, at, values)
+                                        notice = if (updated == 1) R.string.saved else R.string.correction_stale
+                                        if (updated == 1) JournalUpload.schedule(this@JournalActivity)
+                                    } catch (_: android.database.SQLException) {
+                                        notice = R.string.save_failed
+                                    }
+                                }
+                            }
                         }
                         PhonePanel()
                     }
