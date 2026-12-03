@@ -5,12 +5,13 @@ namespace Life;
 
 static class Analysis
 {
-    internal static DynamicParameters Parameters(object range, Guid? preferredSource = null)
+    internal static DynamicParameters Parameters(object range, Guid? preferredSource = null, string cutoffClock = "14:00")
     {
         var parameters = new DynamicParameters(range);
         parameters.Add("caffeinated", JournalLabels.Get("Caffeinated"));
         parameters.Add("unknownKind", JournalLabels.Get("Unknown"));
         parameters.Add("preferredSource", preferredSource, System.Data.DbType.Guid);
+        parameters.Add("cutoffClock", cutoffClock);
         return parameters;
     }
 
@@ -35,14 +36,14 @@ static class Analysis
         )
         SELECT d.day::date AS day,choice.id AS "sourceId",c.ids AS "candidateIds",
            n.start_at AS "startAt",n.end_at AS "endAt",n.seconds,n.score,n.hrv,n.rest AS "restingHeart",
-           CASE WHEN n.start_at IS NULL THEN 'unknown'
+           CASE WHEN cutoff IS NULL THEN 'unknown'
              WHEN EXISTS(SELECT FROM entries e WHERE NOT deleted AND type IN ('coffee','tea','caffeine') AND observed_at>cutoff AND observed_at<n.start_at
                   AND (type='caffeine' OR values_json->>'kind'=@caffeinated)) THEN 'late'
              WHEN EXISTS(SELECT FROM entries e WHERE NOT deleted AND type IN ('coffee','tea') AND observed_at>cutoff AND observed_at<n.start_at
                   AND values_json->>'kind'=@unknownKind) THEN 'unknown'
              WHEN NOT EXISTS(SELECT FROM generate_series((cutoff AT TIME ZONE @zone)::date::timestamp,
                   ((n.start_at-interval '1 microsecond') AT TIME ZONE @zone)::date::timestamp,interval '1 day') checkday
-                  WHERE NOT EXISTS(SELECT FROM entries e WHERE NOT deleted AND type='complete'
+                  WHERE NOT EXISTS(SELECT FROM entries e WHERE NOT deleted AND type='complete' AND e.zone=@zone
                      AND values_json->>'day'=to_char(checkday,'YYYY-MM-DD'))) THEN 'without'
              ELSE 'unknown' END exposure
         FROM generate_series(CAST(@from AS date)::timestamp,CAST(@to AS date)::timestamp,interval '1 day') d(day)
@@ -53,8 +54,22 @@ static class Analysis
             WHEN cardinality(c.ids)=1 THEN c.ids[1] END AS id) choice
         LEFT JOIN facts n ON n.day=d.day::date AND n.source_id=choice.id
         CROSS JOIN LATERAL (SELECT n.start_at AT TIME ZONE @zone AS local_start) l
-        CROSS JOIN LATERAL (SELECT ((l.local_start::date - CASE WHEN l.local_start::time <= time '14:00' THEN 1 ELSE 0 END)
-             + time '14:00') AT TIME ZONE @zone AS cutoff) bounds
+        -- Pick the latest cutoff before bedtime. During a repeated hour the first occurrence
+        -- can precede bedtime even when its wall clock appears later. Keep that window unknown.
+        CROSS JOIN LATERAL (
+            SELECT CASE WHEN options=1 THEN first_at END AS cutoff
+            FROM (VALUES (0),(1)) days_back(offset_days)
+            CROSS JOIN LATERAL (SELECT (l.local_start::date-offset_days)+CAST(@cutoffClock AS time) AS wall) w
+            CROSS JOIN LATERAL (
+                SELECT count(DISTINCT candidate) AS options,min(candidate) AS first_at
+                FROM (VALUES (w.wall - interval '1 day'),(w.wall + interval '1 day')) nearby(probe)
+                CROSS JOIN LATERAL (SELECT (((probe AT TIME ZONE @zone) AT TIME ZONE 'UTC')+(w.wall-probe))
+                    AT TIME ZONE 'UTC' AS candidate) instants
+                WHERE candidate AT TIME ZONE @zone=w.wall
+            ) resolved
+            WHERE offset_days=1 OR w.wall<l.local_start OR first_at<n.start_at
+            ORDER BY offset_days LIMIT 1
+        ) bounds
         """;
 
     public static void Map(RouteGroupBuilder api)
@@ -171,45 +186,7 @@ static class Analysis
                 operation.Parameters!.Add(ApiContract.Unit(true));
                 return Task.CompletedTask;
             });
-        api.MapGet(
-            "/analyses/compare",
-            async (DateOnly end, int days, NpgsqlDataSource db, TimeZoneInfo zone) =>
-            {
-                if (days is < 1 or > 366)
-                    throw new ArgumentException("Select between 1 and 366 days.");
-                await using var c = await db.OpenConnectionAsync();
-                var rows = (
-                    await c.QueryAsync<Group>(
-                        "SELECT exposure,count(*)::int AS Count,percentile_cont(0.5) WITHIN GROUP (ORDER BY seconds) median FROM ("
-                            + Daily
-                            + ") q WHERE seconds IS NOT NULL GROUP BY exposure",
-                        Analysis.Parameters(
-                            new
-                            {
-                                from = end.AddDays(1 - days),
-                                to = end,
-                                zone = zone.Id,
-                            }
-                        )
-                    )
-                ).ToList();
-                var late = rows.Find(x => x.Exposure == "late");
-                var without = rows.Find(x => x.Exposure == "without");
-                double? difference =
-                    late?.Count >= 5 && without?.Count >= 5
-                        ? (late.Median - without.Median) / 60
-                        : null;
-                return Results.Ok(
-                    new
-                    {
-                        groups = rows,
-                        differenceMinutes = difference,
-                        method = "sleep-caffeine-v2",
-                        zone = zone.Id,
-                    }
-                );
-            }
-        );
+        api.MapGet("/analyses/compare", CaffeineSleep.Read).Produces<CaffeineReport>().Produces(400);
         api.MapGet("/experiments", (NpgsqlDataSource db) =>
             Database.List(
                 db,
@@ -229,5 +206,4 @@ static class Analysis
         Experiments.Map(api);
     }
 
-    record Group(string Exposure, int Count, double Median);
 }

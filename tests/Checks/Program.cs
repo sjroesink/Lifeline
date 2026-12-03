@@ -789,6 +789,7 @@ try
         await HomeCoverageChecks.Run(http, sql, ha, garmin);
         await SeriesHistoryChecks.Run(http, sql, ha);
         await EventSearchChecks.Run(http, sql);
+        await CaffeineSleepChecks.Run(http, sql, garmin);
         if ((await http.GetAsync("/mcp")).StatusCode != HttpStatusCode.NotFound)
             throw new Exception("HTTP MCP must be off by default.");
         await McpHttpChecks.Run();

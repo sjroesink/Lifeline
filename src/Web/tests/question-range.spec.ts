@@ -64,4 +64,48 @@ test("local question dates reach the selected report and conflicting ranges requ
     await expect(page.getByText(labels.questionRangeHelp)).toBeVisible();
     await expect(question).toBeDisabled();
   }
+  await finder.fill("Mijn slaapkwaliteit na koffie na 12.30 uur vorige maand");
+  await question.click();
+  const section = finder.locator("..");
+  const cutoff = section.getByLabel(labels.caffeineCutoff, { exact: false });
+  const metric = section.getByRole("combobox", { name: labels.trainingOutcome, exact: true });
+  await expect(cutoff).toHaveValue("12:30");
+  await expect(metric).toHaveValue("score");
+  await expect(section.getByText(labels.caffeineMissingOutcome)).toBeVisible();
+  expect(Object.fromEntries(apiCalls.at(-1)!.searchParams)).toEqual({
+    end: "2024-02-29",
+    days: "29",
+    outcome: "score",
+    cutoff: "12:30",
+  });
+  await section.getByText(labels.shareCaffeineReport, { exact: true }).click();
+  const preview = JSON.parse(
+    await section.getByLabel(labels.reportPreview).innerText(),
+  );
+  expect(preview).toMatchObject({
+    tool: "compare_periods",
+    result: {
+      end: "2024-02-29",
+      days: 29,
+      outcome: "score",
+      unit: "points",
+      cutoff: "12:30",
+    },
+  });
+  await finder.fill("Slaapscore na cafeïne na 12:00 of na 15:00");
+  await question.click();
+  await expect(cutoff).toHaveValue("");
+  await expect(section.getByText(labels.caffeineTimeHelp)).toBeVisible();
+  const response = page.waitForResponse(
+    (r) => new URL(r.url()).searchParams.get("cutoff") === "13:15",
+  );
+  await cutoff.fill("13:15");
+  expect((await response).ok()).toBe(true);
+  const previous = apiCalls.length;
+  await finder.fill("Mijn slaapduur en slaapscore na koffie na 12 uur");
+  await question.click();
+  await expect(cutoff).toHaveValue("12:00");
+  await expect(metric).toHaveValue("");
+  await expect(section.getByText(labels.caffeineOutcomeHelp)).toBeVisible();
+  expect(apiCalls).toHaveLength(previous);
 });

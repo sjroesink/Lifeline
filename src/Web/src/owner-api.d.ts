@@ -552,8 +552,10 @@ export interface paths {
         get: {
             parameters: {
                 query: {
+                    cutoff?: string;
                     days: number | string;
                     end: string;
+                    outcome?: string;
                 };
                 header?: never;
                 path?: never;
@@ -563,6 +565,15 @@ export interface paths {
             responses: {
                 /** @description OK */
                 200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CaffeineReport"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -3988,6 +3999,27 @@ export interface components {
             unit: string;
             /** Format: double */
             value: null | number | string;
+        };
+        CaffeineGroup: {
+            /** Format: int32 */
+            count: number | string;
+            exposure: string;
+            /** Format: double */
+            median: number | string;
+        };
+        CaffeineReport: {
+            cutoff: string;
+            /** Format: int32 */
+            daysWithoutOutcome: number | string;
+            /** Format: double */
+            difference: null | number | string;
+            /** Format: double */
+            differenceMinutes: null | number | string;
+            groups: components["schemas"]["CaffeineGroup"][];
+            method: string;
+            outcome: string;
+            unit: string;
+            zone: string;
         };
         CalendarCoverage: {
             /** Format: int32 */

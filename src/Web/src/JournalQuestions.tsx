@@ -10,6 +10,7 @@ import { TrainingRecovery } from "./TrainingRecovery";
 import { questionRange } from "./questionRange";
 import { SeriesQuestion, seriesOperations } from "./SeriesQuestion";
 import { questionClock } from "./questionClock";
+import { CaffeineSleep, caffeineClock } from "./CaffeineSleep";
 import labels from "./locales/nl.json";
 
 const questions = {
@@ -50,8 +51,10 @@ export function JournalQuestions({
 
   // Free text stays on the device. Only the selected, parameterized report goes to the server.
   const clock = questionClock(query);
+  const mentionsCaffeine = new RegExp(labels.caffeineIntentPattern, "iu").test(query);
+  const caffeineWindow = caffeineClock(query);
   const hasSeriesClock = seriesOperations(query).length > 0 && (!!clock.caption || !clock.valid);
-  const period = questionRange(hasSeriesClock ? clock.search : query, anchor, defaultDays);
+  const period = questionRange(mentionsCaffeine ? caffeineWindow.search : hasSeriesClock ? clock.search : query, anchor, defaultDays);
   const { to: day, days } = period;
   const inferred = seriesOperations(period.search);
   const tokens = normalize(period.search)
@@ -59,7 +62,7 @@ export function JournalQuestions({
     .filter(
       (word) => word.length >= 3 && !labels.questionStopWords.includes(word),
     );
-  const matches = (hasSeriesClock ? [] : topics)
+  const matches = topics.filter(topic => !hasSeriesClock || (topic === "caffeine" && mentionsCaffeine))
     .map((topic) => {
       const words = normalize(
         questions[topic] + " " + labels.questionKeywords[topic],
@@ -118,6 +121,7 @@ export function JournalQuestions({
       }
       if (
         topic === "heart" ||
+        topic === "caffeine" ||
         topic === "anomalies" ||
         topic === "training" ||
         topic === "food" ||
@@ -161,25 +165,6 @@ export function JournalQuestions({
           [labels.unknownDrinks, data.unknownExposure],
           [labels.noHrv, data.missingHrv],
           [labels.noSleepWindow, data.missingNight],
-        ]);
-      } else if (topic === "caffeine") {
-        type Comparison = {
-          groups: { exposure: string; count: number }[];
-          differenceMinutes: number | null;
-        };
-        const data = await api<Comparison>("/analyses/compare?" + range);
-        const count = (group: string) =>
-          data.groups.find((g) => g.exposure === group)?.count ?? 0;
-        setResult([
-          [labels.lateCaffeine, count("late")],
-          [labels.withoutLateCaffeine, count("without")],
-          [labels.unknown, count("unknown")],
-          [
-            labels.caffeineDifference,
-            data.differenceMinutes == null
-              ? labels.needFiveNights
-              : Math.round(data.differenceMinutes) + " min",
-          ],
         ]);
       }
     } catch (reason) {
@@ -260,6 +245,7 @@ export function JournalQuestions({
       {selection === "heart" && <BaselineDay day={day} query={period.search} />}
       {selection === "anomalies" && <AnomalyDays end={day} days={days} onDay={onDay} />}
       {selection === "energy" && <EnergyWeekdays day={day} days={days} />}
+      {selection === "caffeine" && <CaffeineSleep end={day} days={days} query={query} zone={zone} />}
       {selection === "food" && <FoodHeadache day={day} days={days} />}
       {selection === "nutrition" && <MealNutrition end={day} days={days} query={period.search} onDay={onDay} />}
       {selection === "training" && <TrainingRecovery day={day} days={days} />}

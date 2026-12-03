@@ -28,7 +28,7 @@ Maak één reproduceerbare analysetabel per vraag. Voor slaap is de eenheid éé
 | Vraag | Operationele definitie |
 |---|---|
 | Alcohol en HRV | Vergelijk volgende nachten na vastgelegde alcohol met nachten na expliciet alcoholvrije dagen. Toon hoeveelheid, aantal nachten en verschil in nachtelijke HRV in ms. |
-| Cafeïne na 14.00 uur en slaap | Gebruik de lokale blootstellingsdag tot het werkelijke slaapbegin. Vergelijk met expliciet bevestigde dagen zonder late cafeïne. De dagafsluiting ‘drankregistratie compleet’ maakt een interpreteerbare controlegroep mogelijk. |
+| Cafeïne en slaap | Kies de lokale klokgrens (standaard 14.00 uur) en slaapduur of slaapscore. Vergelijk gelogde cafeïne vóór het werkelijke slaapbegin met een bevestigd venster zonder late cafeïne. Voor een slaapbegin na middernacht kunnen twee lokale dagafsluitingen nodig zijn. |
 | Slaapkamertemperatuur | Bereken tijdgewogen temperatuur en dekking binnen de slaapepisode. Toon spreiding en aantal nachten per temperatuurgebied. Houd rekening met seizoen en sensorverplaatsing. |
 | Hoofdpijn en voeding | Leg ingrediënten of andere blootstellingen naast vooraf gekozen 6-/24-uursvensters. Vergelijk met ingevulde klachtenvrije perioden. Splits onbekende maaltijden en ontbrekende dagboeken uit. |
 | Ziekte en rusthartslag | Lijn episoden uit op de gemelde eerste ziektedag. Vergelijk voorafgaande dagen met een eerdere persoonlijke baseline. Toon het aantal afzonderlijke ziekte-episoden. |
