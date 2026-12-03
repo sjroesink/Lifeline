@@ -86,6 +86,8 @@ Under **Tijdlijn → Dagboek doorzoeken**, choose up to 366 local calendar days.
 
 For the source trial, check a known recent night, a historical month and the earliest period you want to retain. You can enter the values shown in Connect and download the period as a CSV. Sleep comparisons use whole minutes, and the CSV also contains the original seconds. Reference values stay in the open comparison on this device. Download the file before closing the comparison or changing periods. The export contains personal health data.
 
+In the recovery source, open **Toon dekking → Meetgeschiedenis per herstelwaarde** to find the earliest and latest retained dates for sleep duration, sleep score, nightly HRV and resting heart rate. Select a date to compare that day with Connect. The count includes all local days with a usable value, even if a later import returned empty. Earlier records may still exist at Garmin.
+
 To compare the installation against fresh responses from the official Garmin API, run the following command on the host. Choose an inclusive range of up to 31 days. It uses the saved key for the enabled sleep and recovery source, reads a local database snapshot and skips excluded dates. It reports match, mismatch, ambiguity and missing counts for each metric, plus the first date in the range with a Garmin value. The optional flag also requests the local date of the oldest recorded activity. An activity may have been entered manually or recorded after the watch was first worn.
 
 ```sh

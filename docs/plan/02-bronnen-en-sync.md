@@ -36,6 +36,8 @@ De volgende dekking is vastgesteld in de officiële Personal-specificatie. Bewaa
 
 Een venster begrenst de aanvraag. Bepaal de vroegste gevulde datum per dataset met de eigen accountproef. In de onderzochte openbare Personal-documentatie is geen bindend verzoekquotum, prijstarief of gegarandeerde historische bewaartermijn vastgesteld. Controleer de voorwaarden bij aansluiting. Maak geen betaalde afhankelijkheid onderdeel van de standaardinstallatie. [Garmin Swagger](https://developer.garmin.com/gc-developer-program/personal/swagger-docs/) · [Personal API](https://developer.garmin.com/gc-developer-program/personal/personal-api/)
 
+De eigenaar kan onder **Toon dekking → Meetgeschiedenis per herstelwaarde** de eerste en laatste lokaal bewaarde meetdag openen voor slaapduur, slaapscore, nachtelijke HRV en rusthartslag. Iedere dag met één bruikbare waarde uit de geselecteerde bron en in de verwachte eenheid telt mee. Gewiste dagen vallen buiten het overzicht. Selectie van een datum opent de dagvergelijking. De begindatum van het eerste horloge vraagt om een afzonderlijke bevestiging.
+
 ### Integratieroutes
 
 | Route | Besluit en onderhoud |

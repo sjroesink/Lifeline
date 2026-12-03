@@ -1,6 +1,111 @@
 import { expect, test } from "./owner";
 import labels from "../src/locales/nl.json" with { type: "json" };
 
+test("the owner opens the first retained Garmin reading directly from its lifetime history", async ({
+  page,
+}) => {
+  const id = "00000000-0000-4000-8000-000000000022";
+  const day = "2016-02-29";
+  let historyRequests = 0;
+  await page.route("**/api/v1/connections", (route) =>
+    route.fulfill({
+      json: [
+        {
+          id,
+          kind: "garmin",
+          label: "Fixture watch",
+          entity: "",
+          paused: true,
+          intervalMinutes: 60,
+          startDay: "2020-01-01",
+          pending: 0,
+          lastSuccess: null,
+          lastError: null,
+        },
+      ],
+    }),
+  );
+  const base = "**/api/v1/connections/" + id + "/coverage";
+  await page.route(base, (route) => route.fulfill({ json: [] }));
+  await page.route(base + "/summary?*", (route) =>
+    route.fulfill({
+      json: {
+        counts: {
+          populated: 1,
+          empty: 0,
+          unsupported: 0,
+          excluded: 0,
+          unimported: 0,
+        },
+        datasets: [],
+      },
+    }),
+  );
+  await page.route(base + "/garmin-recovery/history", (route) => {
+    historyRequests++;
+    return route.fulfill({
+      json: ["sleep", "score", "hrv", "rest"].map((metric) =>
+        metric === "rest"
+          ? { metric, firstDay: day, lastDay: "2020-03-01", measuredDays: 2 }
+          : { metric, firstDay: null, lastDay: null, measuredDays: 0 },
+      ),
+    });
+  });
+  await page.route(base + "/garmin-recovery?*", (route) => {
+    const dates = new URL(route.request().url()).searchParams;
+    expect(dates.get("from")).toBe(day);
+    expect(dates.get("to")).toBe(day);
+    const metrics = Object.fromEntries(
+      ["sleep", "score", "hrv", "rest"].map((key) => [
+        key,
+        {
+          status: key === "rest" ? "retained" : "missing",
+          value: key === "rest" ? 61 : null,
+          checkedAt: null,
+        },
+      ]),
+    );
+    return route.fulfill({
+      json: {
+        from: day,
+        to: day,
+        zone: "Europe/Amsterdam",
+        source: id,
+        availableDays: { sleep: 0, score: 0, hrv: 0, rest: 1 },
+        days: [{ day, retryFailed: false, metrics }],
+      },
+    });
+  });
+  await page.goto("/");
+  await page
+    .getByRole("button", { name: labels.settings, exact: true })
+    .click();
+  await page
+    .getByText("Fixture watch · " + labels.paused, { exact: true })
+    .click();
+  await page.getByRole("button", { name: labels.showCoverage }).click();
+  expect(historyRequests).toBe(0);
+  await page.getByText(labels.garminHistory, { exact: true }).click();
+  const history = page.getByRole("table", { name: labels.garminHistory });
+  await expect(
+    history
+      .getByRole("row", { name: new RegExp(labels.nightHrv) })
+      .getByRole("cell"),
+  ).toHaveText(["—", "—", "0"]);
+  await history
+    .getByRole("button", {
+      name: [labels.firstMeasuredDay, labels.restingHeartRate, day].join(" · "),
+    })
+    .click();
+  await expect(
+    page.getByRole("table", { name: labels.recoveryByDay }),
+  ).toContainText("61 bpm");
+  const selection = page.getByRole("group", { name: labels.selectedPeriod, exact: true });
+  await expect(selection.getByLabel(labels.periodStart)).toHaveValue(day);
+  await expect(selection.getByLabel(labels.periodEnd)).toHaveValue(day);
+  expect(historyRequests).toBe(1);
+});
+
 test("the owner extends an existing paused source after reviewing the additional days", async ({
   page,
 }) => {

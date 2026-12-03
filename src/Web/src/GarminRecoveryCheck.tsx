@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { api } from "./data";
+import { api, ownerApi, requireData } from "./data";
+import type { components } from "./owner-api";
 import labels from "./locales/nl.json";
 
 const measures = {
@@ -37,6 +38,108 @@ type Report = {
   }[];
 };
 type References = Record<string, Partial<Record<Metric, string>>>;
+
+export function GarminHistory({
+  source,
+  nextRun,
+  onDay,
+}: {
+  source: string;
+  nextRun: string;
+  onDay: (day: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [rows, setRows] = useState<components["schemas"]["MetricHistory"][]>();
+  const [error, setError] = useState("");
+  useEffect(() => {
+    if (!open) return;
+    const controller = new AbortController();
+    setRows(undefined);
+    setError("");
+    ownerApi
+      .GET("/api/v1/connections/{id}/coverage/garmin-recovery/history", {
+        params: { path: { id: source } },
+        signal: controller.signal,
+      })
+      .then(requireData)
+      .then((data) => {
+        if (!controller.signal.aborted) setRows(data);
+      })
+      .catch((e: Error) => {
+        if (!controller.signal.aborted) setError(e.message);
+      });
+    return () => controller.abort();
+  }, [open, source, nextRun]);
+  function dateButton(day: string | null, label: string) {
+    return day ? (
+      <button
+        type="button"
+        onClick={() => onDay(day)}
+        aria-label={label + " · " + day}
+      >
+        <time dateTime={day}>{day}</time>
+      </button>
+    ) : (
+      "—"
+    );
+  }
+  return (
+    <details onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary>{labels.garminHistory}</summary>
+      <p>{labels.garminHistoryMethod}</p>
+      {error ? (
+        <p role="alert">{error}</p>
+      ) : !rows ? (
+        <p role="status">{labels.calculating}</p>
+      ) : (
+        <div className="series-days">
+          <table className="analysis-table">
+            <caption>{labels.garminHistory}</caption>
+            <thead>
+              <tr>
+                {[
+                  labels.metric,
+                  labels.firstMeasuredDay,
+                  labels.lastMeasuredDay,
+                  labels.totalMeasuredDays,
+                ].map((label) => (
+                  <th key={label} scope="col">
+                    {label}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {metrics.map((metric) => {
+                const row = rows.find((item) => item.metric === metric);
+                if (!row) return null;
+                const name = measures[metric].label;
+                return (
+                  <tr key={metric}>
+                    <th scope="row">{name}</th>
+                    <td>
+                      {dateButton(
+                        row.firstDay,
+                        labels.firstMeasuredDay + " · " + name,
+                      )}
+                    </td>
+                    <td>
+                      {dateButton(
+                        row.lastDay,
+                        labels.lastMeasuredDay + " · " + name,
+                      )}
+                    </td>
+                    <td>{row.measuredDays}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </details>
+  );
+}
 
 function displayValue(metric: Metric, value: number | null) {
   return metric === "sleep" && value !== null ? Math.round(value / 60) : value;

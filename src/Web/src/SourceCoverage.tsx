@@ -6,7 +6,7 @@ import {
   validPeriods,
 } from "./PeriodComparison";
 import labels from "./locales/nl.json";
-import { GarminRecoveryCheck } from "./GarminRecoveryCheck";
+import { GarminHistory, GarminRecoveryCheck } from "./GarminRecoveryCheck";
 import { HomeCoverageCheck } from "./HomeCoverageCheck";
 
 export function coveragePath(source: string, from: string, to: string) {
@@ -137,6 +137,16 @@ export function SourceCoverage({
   return (
     <section>
       <h3>{labels.datasetCoverage}</h3>
+      {kind === "garmin" && (
+        <GarminHistory
+          source={source}
+          nextRun={nextRun}
+          onDay={(day) => {
+            setDates((current) => ({ ...current, from: day, to: day }));
+            setCheckOpen(true);
+          }}
+        />
+      )}
       <PeriodFields
         day={today}
         dates={dates}
@@ -190,7 +200,10 @@ export function SourceCoverage({
         </>
       )}
       {(kind === "garmin" || kind === "ha") && path && (
-        <details onToggle={(event) => setCheckOpen(event.currentTarget.open)}>
+        <details
+          open={checkOpen}
+          onToggle={(event) => setCheckOpen(event.currentTarget.open)}
+        >
           <summary>
             {kind === "garmin"
               ? labels.compareGarminConnect

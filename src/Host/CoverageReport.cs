@@ -8,6 +8,8 @@ static class CoverageReport
     public static void Map(RouteGroupBuilder api)
     {
         api.MapGet("/connections/{id:guid}/coverage/garmin-recovery", GarminRecoveryCoverage.Read);
+        api.MapGet("/connections/{id:guid}/coverage/garmin-recovery/history", GarminRecoveryCoverage.History)
+            .Produces<GarminRecoveryCoverage.MetricHistory[]>().Produces(404);
         api.MapGet("/connections/{id:guid}/coverage/home-assistant", HomeCoverage.Read);
         api.MapGet(
             "/connections/{id:guid}/coverage/summary",

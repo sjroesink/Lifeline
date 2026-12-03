@@ -2,12 +2,17 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Dapper;
+using Life;
 using Npgsql;
 
 static class GarminRecoveryCoverageChecks
 {
     internal static async Task Run(HttpClient api, NpgsqlConnection sql, Guid id, Guid other)
     {
+        var historyPath = $"connections/{id}/coverage/garmin-recovery/history";
+        async Task<Dictionary<string, GarminRecoveryCoverage.MetricHistory>> History() =>
+            (await api.GetFromJsonAsync<GarminRecoveryCoverage.MetricHistory[]>(historyPath))!.ToDictionary(m => m.Metric);
+        var before = await History();
         await sql.ExecuteAsync(
             """
             INSERT INTO nights(source_id,day,seconds,score) VALUES
@@ -54,6 +59,18 @@ static class GarminRecoveryCoverageChecks
         Reading("2008-03-31", "sleep", "excluded", null);
         Reading("2008-04-01", "rest", "missing", null);
         Reading("2008-04-02", "hrv", "unimported", null);
+        var after = await History();
+        foreach (var (metric, day) in new[] { ("sleep", 28), ("score", 29), ("hrv", 29), ("rest", 28) })
+        {
+            var observed = new DateOnly(2008, 3, day);
+            var previous = before[metric];
+            var expectedFirst = previous.FirstDay < observed ? previous.FirstDay : observed;
+            var expectedLast = previous.LastDay > observed ? previous.LastDay : observed;
+            if (after[metric] != new GarminRecoveryCoverage.MetricHistory(metric, expectedFirst, expectedLast, previous.MeasuredDays + 1))
+                throw new Exception("Recovery history must count retained unambiguous days and ignore exclusions, incompatible readings and other sources.");
+        }
+        if (after.Count != 4 || (await api.GetAsync($"connections/{other}/coverage/garmin-recovery/history")).StatusCode != HttpStatusCode.NotFound)
+            throw new Exception("Recovery history belongs to the selected Garmin recovery source.");
         if (
             days.Count != 6
             || report
