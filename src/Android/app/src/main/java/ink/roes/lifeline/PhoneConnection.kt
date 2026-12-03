@@ -31,13 +31,25 @@ internal class PhoneConnection(context: Context) {
         if (reply.status != 200) throw IOException("Pairing failed.")
         val token = reply.body.getString("token")
         require(token.matches(Regex("[A-Fa-f0-9]{64}")))
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, key())
-        val encrypted = Base64.encodeToString(cipher.iv + cipher.doFinal(token.toByteArray()), Base64.NO_WRAP)
+        val encrypted = encrypt(token)
         synchronized(lock) {
             require(origin == null || origin == server)
             check(preferences.edit().putString("origin", server).putString("credential", encrypted).commit())
         }
+    }
+
+    fun routeInstallationKey(): String = synchronized(lock) {
+        preferences.getString("routeInstallation", null)?.let { return@synchronized readToken(it) }
+        val random = ByteArray(32).also { java.security.SecureRandom().nextBytes(it) }
+        val proof = random.joinToString("") { "%02x".format(it) }
+        check(preferences.edit().putString("routeInstallation", encrypt(proof)).commit())
+        proof
+    }
+
+    private fun encrypt(value: String): String {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, key())
+        return Base64.encodeToString(cipher.iv + cipher.doFinal(value.toByteArray()), Base64.NO_WRAP)
     }
 
     fun readToken(encrypted: String): String {
@@ -75,6 +87,9 @@ internal object MobileApi {
     }
 
     fun definitions(origin: String, token: String) = request(origin, "entry-types", null, token, 2 * 1024 * 1024)
+    fun routeBatch(origin: String, token: String, payload: JSONObject) = request(origin, "routes/batch", payload, token, 16384)
+    fun exclusions(origin: String, token: String, after: java.util.UUID?) =
+        request(origin, "routes/exclusions" + (after?.let { "?after=$it" } ?: ""), null, token, 32768)
 
     private fun request(origin: String, path: String, data: JSONObject?, token: String?, limit: Int): Reply {
         val connection = URL("$origin/api/mobile/v1/$path").openConnection() as HttpsURLConnection

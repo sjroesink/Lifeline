@@ -62,6 +62,29 @@ class ServerUploadTest {
                 val encrypted = requireNotNull(phone.preferences.getString("credential", null))
                 val token = phone.readToken(encrypted)
                 assertFalse(encrypted.contains(token))
+                val routes = JournalDatabase.open(app).routes()
+                val session = java.util.UUID.randomUUID().toString()
+                val time = System.currentTimeMillis()
+                routes.begin(RouteSession(session, 1, time, "UTC", profile = "MOVING", intervalSeconds = 30))
+                val point = RoutePoint(java.util.UUID.randomUUID().toString(), session, time, time, 1L, 0.0, 0.0, 5f,
+                    "fixture", true, "MOVING", 30, false, "UTC", true)
+                routes.record(point)
+                val erasedAt = args.getString("erasedAt")?.toLong()
+                if (erasedAt != null) {
+                    val removed = point.copy(id = java.util.UUID.randomUUID().toString(), elapsedNanos = 2L, observedAt = erasedAt)
+                    routes.record(removed)
+                    routes.acknowledge(listOf(removed.id), RouteUpload.receiptKey(encrypted), false)
+                }
+                routes.end(session, time, "paused")
+                assertFalse(phone.preferences.getBoolean(RouteUpload.ENABLED, false))
+                val initial = JSONObject().put("requestId", java.util.UUID.randomUUID().toString())
+                    .put("installationKey", phone.routeInstallationKey()).put("points", org.json.JSONArray().put(point.payload()))
+                assertEquals(200, MobileApi.routeBatch(origin, token, initial).status)
+                RouteUpload.setEnabled(app, true)
+                val grant = RouteUpload.receiptKey(encrypted)
+                withTimeout(60000) { routes.pendingCount(grant).first { it == 0 } }
+                assertEquals(0, routes.rejectedCount(grant).first())
+                assertEquals(1, routes.recent().first().single { it.id == session }.pointCount)
                 assertEquals(200, MobileApi.post(origin, "entries", entry.originalPayload(), token).status)
                 val queued = requireNotNull(queue.latest().first())
                 assertEquals(2, MobileApi.post(origin, "entries/correct", queued.correctionPayload(), token).body.getInt("version"))
@@ -77,6 +100,7 @@ class ServerUploadTest {
                 assertEquals(0, queue.rejectedCount().first())
             }
         } finally {
+            RouteUpload.setEnabled(app, false)
             HttpsURLConnection.setDefaultSSLSocketFactory(original)
         }
     }

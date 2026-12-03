@@ -28,6 +28,10 @@ INSERT INTO mobile_devices(id,label,token_hash) VALUES
 ('30000000-0000-4000-8000-000000000003','Test phone',decode(repeat('ab',32),'hex'));
 INSERT INTO mobile_pairing VALUES (true,'Test code',decode(repeat('cd',32),'hex'),now()+interval '10 minutes')
 ON CONFLICT (singleton) DO UPDATE SET code_hash=excluded.code_hash;
+INSERT INTO route_points
+SELECT gen_random_uuid(),gen_random_uuid(),'30000000-0000-4000-8000-000000000004',
+       ms,ms,ms,0,0,5,'fixture',true,'MOVING',30,false,'UTC',true,gen_random_uuid(),now()
+FROM unnest(ARRAY[1735819200000,1735905600000]::bigint[]) AS ms;
 INSERT INTO sources(id,kind,label,base_url,secret,entity,interval_minutes,start_day,backfill_day,next_run)
 VALUES ('30000000-0000-4000-8000-000000000001','garmin','Restore drill','https://fixture.invalid','','',60,'2025-01-01','2025-01-01','infinity');
 INSERT INTO nights(source_id,day,seconds,score)
@@ -76,6 +80,7 @@ if docker image inspect "$original_image" >/dev/null 2>&1; then
   exit 1
 fi
 "${request[@]}" -X DELETE -H 'If-Match: "1"' "$base/entries/$erase"
+"${request[@]}" -d '{"from":"2025-01-02","to":"2025-01-02"}' "$base/routes/erase"
 jq -c --arg id "$photo_remove" '. + {id:$id,removePhoto:true}' <<< "$meal" |
   "${request[@]}" -X PATCH -H 'If-Match: "1"' -d @- "$base/entries/$photo_remove" > /dev/null
 bash tests/scheduled-backup.sh
@@ -88,6 +93,9 @@ base='http://127.0.0.1:5081/api/v1'
 ready 5081
 [[ $(sql -c "SELECT count(*) FROM mobile_devices") == 0 ]]
 [[ $(sql -c "SELECT count(*) FROM mobile_pairing") == 0 ]]
+[[ $(sql -c "SELECT count(*) FROM route_points WHERE observed_ms=1735819200000") == 0 ]]
+[[ $(sql -c "SELECT count(*) FROM route_points WHERE observed_ms=1735905600000") == 1 ]]
+[[ $(sql -c "SELECT count(*) FROM erased_route_periods WHERE 1735819200000>=start_ms AND 1735819200000<end_ms") == 1 ]]
 [[ $(app_image) == "$original_image" ]]
 [[ $(sleep_summary) == "$original_summary" ]]
 # The original session also verifies that the application restored its encryption keys.

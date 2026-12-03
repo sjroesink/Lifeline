@@ -21,7 +21,7 @@ data class RouteSession(
 @Entity(tableName = "route_points",
     foreignKeys = [ForeignKey(entity = RouteSession::class, parentColumns = ["id"], childColumns = ["sessionId"],
         onDelete = ForeignKey.CASCADE)],
-    indices = [Index(value = ["sessionId", "elapsedNanos"], unique = true)])
+    indices = [Index(value = ["sessionId", "elapsedNanos"], unique = true), Index("deliveredTo"), Index("observedAt")])
 data class RoutePoint(
     @PrimaryKey val id: String,
     val sessionId: String,
@@ -38,7 +38,12 @@ data class RoutePoint(
     val gapBefore: Boolean,
     val zone: String,
     val mock: Boolean,
+    @ColumnInfo(defaultValue = "''") val deliveredTo: String = "",
+    @ColumnInfo(defaultValue = "0") val rejected: Boolean = false,
 )
+
+@Entity(tableName = "route_exclusions")
+data class RouteExclusion(@PrimaryKey val id: String, val startMs: Long, val endMs: Long)
 
 @Dao
 interface RouteHistory {
@@ -46,11 +51,12 @@ interface RouteHistory {
     @Insert fun insertPoint(point: RoutePoint)
 
     @Query("""UPDATE route_sessions SET pointCount=pointCount+1, gapCount=gapCount+:gap, lastReceived=:received
-        WHERE id=:id AND endedAt IS NULL""")
-    fun countPoint(id: String, gap: Int, received: Long): Int
+        WHERE id=:id AND endedAt IS NULL AND NOT EXISTS
+        (SELECT 1 FROM route_exclusions WHERE :observed>=startMs AND :observed<endMs)""")
+    fun countPoint(id: String, gap: Int, received: Long, observed: Long): Int
 
     @Transaction fun record(point: RoutePoint) {
-        if (countPoint(point.sessionId, if (point.gapBefore) 1 else 0, point.receivedAt) == 1) insertPoint(point)
+        if (countPoint(point.sessionId, if (point.gapBefore) 1 else 0, point.receivedAt, point.observedAt) == 1) insertPoint(point)
     }
 
     @Query("UPDATE route_sessions SET profile=:profile, intervalSeconds=:seconds WHERE id=:id AND endedAt IS NULL")
@@ -70,4 +76,43 @@ interface RouteHistory {
 
     @Query("DELETE FROM route_sessions WHERE endedAt IS NOT NULL")
     suspend fun eraseFinished()
+
+    @Query("SELECT * FROM route_points WHERE deliveredTo<:grant OR deliveredTo>:grant LIMIT 96")
+    suspend fun pending(grant: String): List<RoutePoint>
+
+    @Query("SELECT count(*) FROM route_points WHERE id IN (:ids)")
+    suspend fun remaining(ids: List<String>): Int
+
+    @Query("SELECT count(*) FROM route_points WHERE deliveredTo<:grant OR deliveredTo>:grant")
+    fun pendingCount(grant: String): Flow<Int>
+
+    @Query("SELECT count(*) FROM route_points WHERE rejected=1 AND deliveredTo=:grant")
+    fun rejectedCount(grant: String): Flow<Int>
+
+    @Query("UPDATE route_points SET deliveredTo=:grant, rejected=:rejected WHERE id IN (:ids)")
+    suspend fun acknowledge(ids: List<String>, grant: String, rejected: Boolean)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun addExclusion(period: RouteExclusion): Long
+
+    @Query("SELECT DISTINCT sessionId FROM route_points WHERE observedAt>=:start AND observedAt<:end")
+    suspend fun affected(start: Long, end: Long): List<String>
+
+    @Query("DELETE FROM route_points WHERE observedAt>=:start AND observedAt<:end")
+    suspend fun erasePeriod(start: Long, end: Long)
+
+    @Query("""UPDATE route_sessions SET pointCount=(SELECT count(*) FROM route_points WHERE sessionId=:id),
+        gapCount=(SELECT count(*) FROM route_points WHERE sessionId=:id AND gapBefore=1),
+        lastReceived=(SELECT receivedAt FROM route_points WHERE sessionId=:id ORDER BY elapsedNanos DESC LIMIT 1) WHERE id=:id""")
+    suspend fun recount(id: String)
+
+    @Query("DELETE FROM route_sessions WHERE endedAt IS NOT NULL AND pointCount=0 AND startedAt>=:start AND endedAt<:end")
+    suspend fun eraseEmpty(start: Long, end: Long)
+
+    @Transaction suspend fun exclude(period: RouteExclusion) {
+        if (addExclusion(period) == -1L) return
+        val sessions = affected(period.startMs, period.endMs)
+        erasePeriod(period.startMs, period.endMs)
+        sessions.forEach { recount(it) }
+        eraseEmpty(period.startMs, period.endMs)
+    }
 }

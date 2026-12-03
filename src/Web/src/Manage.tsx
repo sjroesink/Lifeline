@@ -15,6 +15,7 @@ import { SourceCoverage } from "./SourceCoverage";
 import { GarminAccount } from "./GarminAccount";
 import { GarminFileImport } from "./GarminFiles";
 import { MobileDevices } from "./MobileDevices";
+import { RouteManager } from "./RouteManager";
 type Source = SourceStatus;
 function EarlierHistory({
   source,
@@ -152,7 +153,8 @@ export function Manage({
       <header className="page-heading">
         <h1>{labels.settings}</h1>
       </header>
-        <MobileDevices />
+      <MobileDevices />
+      <RouteManager today={today} />
       {message && (
         <p role="status" className="notice">
           {message}

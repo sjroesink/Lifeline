@@ -160,6 +160,7 @@ class RouteService : Service(), LocationListener {
             if (activeSession == id) activeSession = null
         }
         session = null
+        RouteUpload.schedule(this)
     }
 
     override fun onDestroy() {

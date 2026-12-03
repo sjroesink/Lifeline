@@ -36,6 +36,7 @@ static class MobileDevices
         }).Produces(204);
 
         var mobile = app.MapGroup("/api/mobile/v1");
+        RouteTracks.Map(owner, mobile);
         mobile.MapPost("/pair", Redeem).RequireRateLimiting("device-pairing");
         mobile.MapGet("/entry-types", Definitions);
         mobile.MapPost("/entries", Upload).WithMetadata(new RequestSizeLimitAttribute(65536));
@@ -75,20 +76,20 @@ static class MobileDevices
         return Results.Ok(new DeviceCredential(id, token));
     }
 
-    static async Task<bool> IsPaired(HttpContext context, NpgsqlConnection c, NpgsqlTransaction tx)
+    internal static async Task<Guid?> PairedId(HttpContext context, NpgsqlConnection c, NpgsqlTransaction tx)
     {
         var bearer = context.Request.Headers.Authorization.ToString();
         if (bearer.Length != 71 || !bearer.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
-            return false;
+            return null;
         return await c.QuerySingleOrDefaultAsync<Guid?>(
-            "SELECT id FROM mobile_devices WHERE token_hash=@hash FOR SHARE", new { hash = Hash(bearer[7..]) }, tx) != null;
+            "SELECT id FROM mobile_devices WHERE token_hash=@hash FOR SHARE", new { hash = Hash(bearer[7..]) }, tx);
     }
 
     static async Task<IResult> Definitions(HttpContext context, NpgsqlDataSource db)
     {
         await using var c = await db.OpenConnectionAsync();
         await using var tx = await c.BeginTransactionAsync();
-        if (!await IsPaired(context, c, tx)) return Results.Unauthorized();
+        if (await PairedId(context, c, tx) == null) return Results.Unauthorized();
         var catalog = await c.QuerySingleAsync<string>("""
             SELECT jsonb_build_object('types',coalesce(jsonb_agg(to_jsonb(t) ORDER BY t.label,t.key),'[]'))::text
             FROM (SELECT DISTINCT ON (key) key, version, label, fields FROM entry_types ORDER BY key,version DESC) t
@@ -101,7 +102,7 @@ static class MobileDevices
     {
         await using var c = await db.OpenConnectionAsync();
         await using var tx = await c.BeginTransactionAsync();
-        if (!await IsPaired(context, c, tx)) return Results.Unauthorized();
+        if (await PairedId(context, c, tx) == null) return Results.Unauthorized();
         if (input.Photo != null || input.RemovePhoto)
             throw new ArgumentException("Mobile quick entries do not support photo changes.");
         var result = await Journal.SaveInTransaction(input, c, tx, null, privacy);
@@ -113,7 +114,7 @@ static class MobileDevices
     {
         await using var c = await db.OpenConnectionAsync();
         await using var tx = await c.BeginTransactionAsync();
-        if (!await IsPaired(context, c, tx)) return Results.Unauthorized();
+        if (await PairedId(context, c, tx) == null) return Results.Unauthorized();
         if (edit.Original == null || edit.ExpectedVersion < 1)
             throw new ArgumentException("Provide the original entry and its last confirmed version.");
         var id = edit.Original.Id;

@@ -13,6 +13,47 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class RouteHistoryTest {
     @Test
+    fun previousOfflineRouteKeepsItsIdentityAndCanBeExcludedAfterAcknowledgement() = runBlocking {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val app = instrumentation.targetContext
+        val name = "route-upgrade-" + java.util.UUID.randomUUID()
+        val schema = instrumentation.context.assets.open("ink.roes.lifeline.JournalDatabase/4.json")
+            .bufferedReader().use { org.json.JSONObject(it.readText()) }.getJSONObject("database").getJSONArray("entities")
+        try {
+            app.openOrCreateDatabase(name, android.content.Context.MODE_PRIVATE, null).use { db ->
+                for (i in 0 until schema.length()) {
+                    val entity = schema.getJSONObject(i)
+                    fun create(sql: String) = db.execSQL(sql.replace("${'$'}{TABLE_NAME}", entity.getString("tableName")))
+                    create(entity.getString("createSql"))
+                    val indices = entity.optJSONArray("indices")
+                    for (n in 0 until (indices?.length() ?: 0)) create(indices!!.getJSONObject(n).getString("createSql"))
+                }
+                db.execSQL("INSERT INTO route_sessions VALUES ('session',1,1000,'UTC',5000,'paused','MOVING',30,1,0,3200)")
+                db.execSQL("INSERT INTO route_points VALUES ('point','session',3000,3200,10,0.5,-30,4,'test',1,'MOVING',30,0,'UTC',1)")
+                db.version = 4
+            }
+            val upgraded = Room.databaseBuilder(app, JournalDatabase::class.java, name).build()
+            try {
+                val routes = upgraded.routes()
+                val point = routes.pending("grant").single()
+                assertEquals("point", point.id)
+                assertEquals(-30.0, point.longitude, 0.0)
+                assertEquals(3000L, point.observedAt)
+                routes.acknowledge(listOf(point.id), "grant", false)
+                assertTrue(routes.pending("grant").isEmpty())
+                assertEquals(point.id, routes.pending("new-grant").single().id)
+                routes.exclude(RouteExclusion("range", 2000, 4000))
+                assertEquals(0, routes.recent().first().single().pointCount)
+                val later = RouteSession("active", 1, 2000, "UTC", profile = "MOVING", intervalSeconds = 30)
+                routes.begin(later)
+                routes.record(point.copy(id = "late-fix", sessionId = later.id))
+                assertEquals(0, routes.remaining(listOf("point", "late-fix")))
+            } finally { upgraded.close() }
+        } finally { app.deleteDatabase(name) }
+        Unit
+    }
+
+    @Test
     fun batteryBoundariesChargingAndStationaryFixesSelectTheRequestedCadence() {
         val settings = RouteSettings()
         fun cadence(percent: Int?, charging: Boolean = false, saving: Boolean = false, still: Boolean = false) =

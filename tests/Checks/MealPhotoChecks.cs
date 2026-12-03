@@ -141,17 +141,21 @@ sealed class MealPhotoChecks
         NpgsqlConnection sql
     )
     {
-        foreach (var format in new[] { "lifeline-csv-2", "daglicht-csv-1" })
+        foreach (var format in new[] { "lifeline-csv-3", "lifeline-csv-2", "daglicht-csv-1" })
         {
             using var file = new MemoryStream();
             file.Write(archive);
             file.Position = 0;
             using (var zip = new ZipArchive(file, ZipArchiveMode.Update, true))
             {
+                System.Text.Json.Nodes.JsonObject manifestData;
+                using (var existing = zip.GetEntry("manifest.json")!.Open())
+                    manifestData = System.Text.Json.Nodes.JsonNode.Parse(existing)!.AsObject();
+                manifestData["format"] = format;
                 foreach (var e in zip.Entries.ToArray())
                     if (
-                        e.FullName.StartsWith("photos/", StringComparison.Ordinal)
-                        || e.FullName is "manifest.json" or "erased_photos.csv"
+                        e.FullName is "manifest.json" or "erased_route_periods.csv" or "route_points.csv"
+                        || (format != "lifeline-csv-3" && (e.FullName.StartsWith("photos/", StringComparison.Ordinal) || e.FullName == "erased_photos.csv"))
                         || (
                             format == "daglicht-csv-1"
                             && e.FullName
@@ -164,17 +168,17 @@ sealed class MealPhotoChecks
                     )
                         e.Delete();
                 await using var manifest = zip.CreateEntry("manifest.json").Open();
-                await JsonSerializer.SerializeAsync(manifest, new { format });
+                await JsonSerializer.SerializeAsync(manifest, manifestData);
             }
             using var data = new ByteArrayContent(file.ToArray());
             data.Headers.ContentType = new("application/zip");
             (await http.PostAsync("archive/import", data)).EnsureSuccessStatusCode();
             if (
                 await sql.ExecuteScalarAsync<int>("SELECT count(*) FROM entries") == 0
-                || await sql.ExecuteScalarAsync<int>("SELECT count(*) FROM meal_photos") != 0
+                || (await sql.ExecuteScalarAsync<int>("SELECT count(*) FROM meal_photos") > 0) != (format == "lifeline-csv-3")
             )
                 throw new Exception(
-                    "Earlier archive formats must restore their entries without attachments."
+                    "Earlier archive formats must restore entries and their supported attachments."
                 );
             await sql.ExecuteAsync(
                 "TRUNCATE garmin_account,sources,entries,analysis_experiments CASCADE"

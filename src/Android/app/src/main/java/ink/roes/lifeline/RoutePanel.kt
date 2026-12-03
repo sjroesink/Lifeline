@@ -3,6 +3,7 @@ package ink.roes.lifeline
 import android.Manifest
 import android.app.NotificationManager
 import android.content.Intent
+import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.database.SQLException
 import android.os.Build
@@ -44,6 +45,7 @@ internal fun RoutePanel() {
     }
     if (!expanded) return
     Text(stringResource(R.string.route_explanation))
+    RouteSyncPanel(history)
     fun start() {
         notice = 0
         try { context.startForegroundService(Intent(context, RouteService::class.java).setAction(RouteService.START)) }
@@ -89,6 +91,45 @@ internal fun RoutePanel() {
         }) {
             Text(stringResource(R.string.route_erase_confirm)) } },
         dismissButton = { TextButton(onClick = { confirmErase = false }) { Text(stringResource(R.string.cancel)) } })
+}
+
+@Composable
+private fun RouteSyncPanel(history: RouteHistory) {
+    val context = LocalContext.current
+    val phone = remember { PhoneConnection(context.applicationContext) }
+    val prefs = phone.preferences
+    var credential by remember { mutableStateOf(prefs.getString("credential", null)) }
+    var enabled by remember { mutableStateOf(prefs.getBoolean(RouteUpload.ENABLED, false)) }
+    var identityError by remember { mutableStateOf(prefs.getBoolean(RouteUpload.IDENTITY_ERROR, false)) }
+    var confirm by rememberSaveable { mutableStateOf(false) }
+    DisposableEffect(prefs) {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+            credential = prefs.getString("credential", null)
+            enabled = prefs.getBoolean(RouteUpload.ENABLED, false)
+            identityError = prefs.getBoolean(RouteUpload.IDENTITY_ERROR, false)
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+    if (enabled) {
+        if (credential != null) {
+            val grant = remember(credential) { RouteUpload.receiptKey(requireNotNull(credential)) }
+            val pending by remember(grant) { history.pendingCount(grant) }.collectAsState(initial = 0)
+            val refused by remember(grant) { history.rejectedCount(grant) }.collectAsState(initial = 0)
+            Text(stringResource(R.string.route_waiting, pending, refused))
+            if (identityError) Text(stringResource(R.string.route_identity_error))
+            TextButton(onClick = { RouteUpload.schedule(context) }) { Text(stringResource(R.string.sync_now)) }
+        } else Text(stringResource(R.string.route_pair_first))
+        OutlinedButton(onClick = { RouteUpload.setEnabled(context, false) }) { Text(stringResource(R.string.route_sync_disable)) }
+    } else if (credential != null) {
+        OutlinedButton(onClick = { confirm = true }) { Text(stringResource(R.string.route_sync_enable)) }
+    } else Text(stringResource(R.string.route_pair_first))
+    if (confirm && credential != null) AlertDialog(onDismissRequest = { confirm = false },
+        title = { Text(stringResource(R.string.route_sync_enable)) },
+        text = { Text(stringResource(R.string.route_sync_consent, phone.origin.orEmpty())) },
+        confirmButton = { TextButton(onClick = { if (phone.isPaired) RouteUpload.setEnabled(context, true); confirm = false }) {
+            Text(stringResource(R.string.route_sync_confirm)) } },
+        dismissButton = { TextButton(onClick = { confirm = false }) { Text(stringResource(R.string.cancel)) } })
 }
 
 @Composable

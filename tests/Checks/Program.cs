@@ -528,6 +528,7 @@ try
         var photos = new MealPhotoChecks();
         await photos.Seed(http);
         var archive = await http.GetByteArrayAsync("archive");
+        (await http.PostAsJsonAsync("routes/erase", new RoutePeriod(new(2026,3,28),new(2026,3,28)))).EnsureSuccessStatusCode();
         await photos.Remove(http);
         using var deletion = new HttpRequestMessage(HttpMethod.Delete, "entries/" + id);
         deletion.Headers.TryAddWithoutValidation("If-Match", "\"2\"");
@@ -550,7 +551,7 @@ try
         );
         // Only this test's newly created, randomly named database is cleared.
         await sql.ExecuteAsync(
-            "TRUNCATE garmin_account,sources,entries,analysis_experiments CASCADE"
+            "TRUNCATE garmin_account,sources,entries,analysis_experiments,route_points CASCADE"
         );
         using var zip = new ByteArrayContent(archive);
         await MealPhotoChecks.RejectCorruptArchive(archive, http, sql);
@@ -560,6 +561,8 @@ try
         if (!imported.IsSuccessStatusCode)
             throw new Exception("Archive import: " + await imported.Content.ReadAsStringAsync());
         await photos.AfterRestore(http);
+        Check((await http.GetFromJsonAsync<RouteTotals>("routes/summary?from=2026-03-28&to=2026-03-30"))!.Points==1,
+            "The portable archive restores retained route points and honors newer route erasures.");
         Check(
             await sql.ExecuteScalarAsync<int>(
                 "SELECT count(*) FROM entries WHERE id=@id",

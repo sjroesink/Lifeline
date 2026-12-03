@@ -57,7 +57,14 @@
     <string name="correction_time_overlap">Dit tijdstip komt tweemaal voor. Kies de juiste UTC-offset.</string>
     <string name="correction_stale">De registratie is inmiddels gewijzigd. Bekijk de laatste status.</string>
     <string name="routes">Routes</string>
-    <string name="route_explanation">Tijdens een opname bewaart deze telefoon je locatie, meettijd en nauwkeurigheid, ook bij een vergrendeld scherm. De punten blijven in deze versie op dit toestel. Je kunt pauzeren in de app of via de melding.</string>
+    <string name="route_explanation">Tijdens een opname bewaart deze telefoon je locatie, meettijd en nauwkeurigheid, ook bij een vergrendeld scherm. Je kunt pauzeren in de app of via de melding.</string>
+    <string name="route_pair_first">Koppel je telefoon om routes met je eigen server te kunnen synchroniseren.</string>
+    <string name="route_sync_enable">Routesynchronisatie inschakelen</string>
+    <string name="route_sync_disable">Routesynchronisatie uitschakelen</string>
+    <string name="route_sync_confirm">Exacte routepunten versturen</string>
+    <string name="route_sync_consent">Stuur alle bestaande en toekomstige routepunten, met exacte coördinaten en tijden, naar %1$s. De server bewaart ze totdat je ze wist. Via Beheer → Telefoonroutes kun je GPX downloaden en periodes blijvend wissen. Deze telefoon neemt die verwijderingen bij synchronisatie over.</string>
+    <string name="route_waiting">Routepunten in wachtrij: %1$d · geweigerd: %2$d</string>
+    <string name="route_identity_error">Android kan de toestelsleutel voor deze routes niet openen. De routepunten blijven op dit toestel. Je kunt je dagboek gewoon gebruiken.</string>
     <string name="route_recording">Routeopname</string>
     <string name="route_active">Routeopname actief</string>
     <string name="route_start">Routeopname starten</string>
@@ -85,6 +92,6 @@
     <string name="route_balanced_threshold">Verminderd accuniveau tot en met (%)</string>
     <string name="route_cadence">%1$s · elke %2$d seconden</string>
     <string name="route_erase">Lokale routes wissen</string>
-    <string name="route_erase_detail">Alle beëindigde opnamen en hun meetpunten worden van deze telefoon verwijderd.</string>
+    <string name="route_erase_detail">Alle beëindigde opnamen en hun meetpunten worden van deze telefoon verwijderd. Gesynchroniseerde punten kun je op de server wissen via Beheer → Telefoonroutes.</string>
     <string name="route_erase_confirm">Routes wissen</string>
 </resources>

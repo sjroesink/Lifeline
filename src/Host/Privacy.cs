@@ -5,7 +5,7 @@ using Npgsql;
 
 namespace Life;
 
-record Erasure(Guid Id, DateOnly? Day, string? Kind = null);
+record Erasure(Guid Id, DateOnly? Day, string? Kind = null, long? StartMs = null, long? EndMs = null);
 
 sealed class Privacy
 {
@@ -36,6 +36,7 @@ sealed class Privacy
                         {
                             "experiment" => "experiment",
                             "photo" => "photo",
+                            "route" => "route",
                             _ => "entry",
                         }
                     )
@@ -75,8 +76,9 @@ sealed class Privacy
             var erasure = JsonSerializer.Deserialize<Erasure>(await File.ReadAllTextAsync(file))
                 ?? throw new InvalidDataException("Invalid erasure marker.");
             if (
-                erasure.Kind is not (null or "photo" or "experiment")
+                erasure.Kind is not (null or "photo" or "experiment" or "route")
                 || (erasure.Kind != null && erasure.Day != null)
+                || (erasure.Kind == "route" && !(erasure.StartMs < erasure.EndMs))
             )
                 throw new InvalidDataException("This application cannot replay the stored erasure kind.");
             await using var tx = await c.BeginTransactionAsync();
@@ -87,7 +89,15 @@ sealed class Privacy
 
     internal static async Task Apply(NpgsqlConnection c, NpgsqlTransaction tx, Erasure erasure)
     {
-        if (erasure.Kind == "photo")
+        if (erasure.Kind == "route")
+        {
+            await RouteTracks.Lock(c, tx);
+            await c.ExecuteAsync("""
+                INSERT INTO erased_route_periods VALUES(@Id,@StartMs,@EndMs) ON CONFLICT DO NOTHING;
+                DELETE FROM route_points WHERE observed_ms>=@StartMs AND observed_ms<@EndMs
+                """, erasure, tx);
+        }
+        else if (erasure.Kind == "photo")
         {
             await c.ExecuteAsync(
                 "INSERT INTO erased_photos VALUES(@id) ON CONFLICT DO NOTHING; DELETE FROM meal_photos WHERE id=@id",
@@ -138,7 +148,7 @@ sealed class Privacy
     {
         api.MapPost("/deletions", async (Erasure erasure, NpgsqlDataSource db, Privacy privacy) =>
         {
-            if (erasure.Day == null || erasure.Kind != null)
+            if (erasure.Day == null || erasure.Kind != null || erasure.StartMs != null || erasure.EndMs != null)
                 throw new ArgumentException("Select a source and day.");
             await using var c = await db.OpenConnectionAsync();
             await using var tx = await c.BeginTransactionAsync();
