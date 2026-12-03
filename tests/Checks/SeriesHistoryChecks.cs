@@ -12,6 +12,12 @@ static class SeriesHistoryChecks
         await CheckPages(api, sql, source);
         await sql.ExecuteAsync("""
             INSERT INTO points(source_id,dataset,day,metric,observed_at,value,state,unit) VALUES
+                (@source,'history','2018-10-20','fixture.history','2018-10-20T08:00Z',100,NULL,'°C'),
+                (@source,'history','2018-10-21','fixture.history','2018-10-21T08:00Z',0,NULL,'°C'),
+                (@source,'history','2018-10-22','fixture.history','2018-10-22T08:00Z',6,NULL,'°C'),
+                (@source,'history','2018-10-22','fixture.history','2018-10-22T09:00Z',10,NULL,'°C'),
+                (@source,'history','2018-10-22','fixture.history','2018-10-22T10:00Z',14,NULL,'°C'),
+                (@source,'history','2018-10-26','fixture.history','2018-10-26T08:00Z',20,NULL,'°C'),
                 (@source,'history','2018-10-28','fixture.history','2018-10-28T00:15Z',18,NULL,'°C'),
                 (@source,'history','2018-10-28','fixture.history','2018-10-28T01:15Z',20,NULL,'°C'),
                 (@source,'history','2018-10-28','fixture.history','2018-10-28T03:00Z',42,NULL,'°F'),
@@ -30,7 +36,17 @@ static class SeriesHistoryChecks
             || rows[2].Number("records") != 1 || rows[2].Number("numeric") != 0
             || rows[2].Child("median").ValueKind != JsonValueKind.Null || rows[3].Number("records") != 0)
             throw new Exception("Daily history must preserve both clock occurrences and isolate dataset, units, gaps and erasures.");
-        if ((await api.GetFromJsonAsync<JsonElement>(path + "&unit="))[2].Number("median") != 0
+        var singleDay = path.Replace("from=2018-10-27&to=2018-10-30", "from=2018-10-26&to=2018-10-26");
+        var first = (await api.GetFromJsonAsync<SeriesDaySummary[]>(singleDay + "&unit=%C2%B0C"))!.Single();
+        var unitless = (await api.GetFromJsonAsync<SeriesDaySummary[]>(path + "&unit="))!;
+        if (first.RollingDays != 4 || first.RollingMean != 32.5
+            || rows[0].Number("rollingDays") != 3 || rows[0].Child("rollingMean").ValueKind != JsonValueKind.Null
+            || rows[1].Number("rollingDays") != 3 || Math.Abs(rows[1].GetProperty("rollingMean").GetDouble() - 49d/3) > 1e-10
+            || rows[2].Number("rollingDays") != 2 || rows[2].Child("rollingMean").ValueKind != JsonValueKind.Null
+            || rows[3].Number("rollingDays") != 2 || rows[3].Child("rollingMean").ValueKind != JsonValueKind.Null
+            || unitless[0].RollingDays != 0 || unitless[2].RollingDays != 1 || unitless[2].RollingMean != 0)
+            throw new Exception("Weekly trends must weight each retained day's median once across the reporting boundary and leave unmeasured days blank.");
+        if (unitless[2].Median != 0
             || (await api.GetAsync(path)).StatusCode != HttpStatusCode.BadRequest
             || (await api.GetAsync(path.Replace("2018-10-30", "2020-10-30") + "&unit=")).StatusCode != HttpStatusCode.BadRequest)
             throw new Exception("Series history must support unitless zeroes and enforce the unit and range.");

@@ -53,6 +53,7 @@ function HistoryChart({
   from,
   end,
   unit,
+  showRolling,
 }: {
   rows: Summary[];
   title: string;
@@ -60,10 +61,16 @@ function HistoryChart({
   from: string;
   end: string;
   unit: string;
+  showRolling: boolean;
 }) {
   const measured = rows.filter((r) => r.minimum != null && r.maximum != null);
-  const low = Math.min(...measured.map((r) => r.minimum!));
-  const high = Math.max(...measured.map((r) => r.maximum!));
+  const means = showRolling
+    ? rows.flatMap((r) => (r.rollingMean == null ? [] : [r.rollingMean]))
+    : [];
+  const low = Math.min(...measured.map((r) => r.minimum!), ...means);
+  const high = Math.max(...measured.map((r) => r.maximum!), ...means);
+  const byDay = new Map(rows.map((r) => [r.day, r]));
+  const step = 434 / (days - 1);
   const y = (v: number) =>
     high === low ? 52 : 100 - 96 * ((v - low) / (high - low));
   return (
@@ -78,11 +85,16 @@ function HistoryChart({
           <figcaption>
             {labels.seriesHistoryLegend} · {display(low)} – {display(high)}{" "}
             {unit}
+            {showRolling && <> · {labels.seriesRollingLegend}</>}
           </figcaption>
           <svg
             viewBox="0 -6 500 129"
             role="img"
-            aria-label={title + " · " + labels.seriesHistoryLegend}
+            aria-label={[
+              title,
+              labels.seriesHistoryLegend,
+              ...(showRolling ? [labels.seriesRollingLegend] : []),
+            ].join(" · ")}
           >
             <text x="0" y={y(high) + 4}>
               {display(high)}
@@ -102,9 +114,10 @@ function HistoryChart({
               if (r.median == null || r.minimum == null || r.maximum == null)
                 return null;
               const x =
-                62 +
-                (434 * ((Date.parse(r.day) - Date.parse(from)) / 86400000)) /
-                  (days - 1);
+                62 + step * ((Date.parse(r.day) - Date.parse(from)) / 86400000);
+              const previousMean = showRolling
+                ? byDay.get(dayShift(r.day, -1))?.rollingMean
+                : null;
               return (
                 <g key={r.day}>
                   <title>
@@ -113,6 +126,28 @@ function HistoryChart({
                   </title>
                   <line x1={x} x2={x} y1={y(r.minimum)} y2={y(r.maximum)} />
                   <circle cx={x} cy={y(r.median)} r={days > 30 ? 1.1 : 2.8} />
+                  {showRolling && r.rollingMean != null && (
+                    <>
+                      {previousMean != null && (
+                        <path
+                          className="weekly-trend"
+                          d={`M ${x - step} ${y(previousMean)} L ${x} ${y(r.rollingMean)}`}
+                        />
+                      )}
+                      <rect
+                        className="weekly-trend"
+                        x={x - 2}
+                        y={y(r.rollingMean) - 2}
+                        width="4"
+                        height="4"
+                      >
+                        <title>
+                          {r.day} · {labels.seriesRollingMean} ·{" "}
+                          {display(r.rollingMean)} {unit} · {r.rollingDays}/7
+                        </title>
+                      </rect>
+                    </>
+                  )}
                 </g>
               );
             })}
@@ -139,6 +174,7 @@ export function SeriesHistory({
   days: number;
 }) {
   const from = dayShift(end, 1 - days);
+  const [showRolling, setShowRolling] = useState(true);
   const primary = useDailySeries(series, from, end);
   const secondary = useDailySeries(comparison, from, end);
   const rows = primary?.rows ?? [];
@@ -151,6 +187,7 @@ export function SeriesHistory({
     labels.recordCount,
     labels.numericValues,
     labels.medianValue,
+    ...(showRolling ? [labels.seriesRollingMean] : []),
   ];
   const headers = comparing
     ? [...groupHeaders, ...groupHeaders]
@@ -161,9 +198,19 @@ export function SeriesHistory({
         labels.minimum,
         labels.medianValue,
         labels.maximum,
+        ...(showRolling ? [labels.seriesRollingMean] : []),
       ];
   return (
     <div>
+      <label>
+        <input
+          type="checkbox"
+          checked={showRolling}
+          onChange={(event) => setShowRolling(event.target.checked)}
+        />
+        {labels.seriesRollingMean}
+      </label>
+      {showRolling && <p className="muted">{labels.seriesRollingMethod}</p>}
       {!primary && <p role="status">{labels.calculating}</p>}
       {primary?.error && <p role="alert">{primary.error}</p>}
       {primary && !primary.error && (
@@ -174,6 +221,7 @@ export function SeriesHistory({
           from={from}
           end={end}
           days={days}
+          showRolling={showRolling}
         />
       )}
       {comparison && !secondary && <p role="status">{labels.calculating}</p>}
@@ -187,6 +235,7 @@ export function SeriesHistory({
             from={from}
             end={end}
             days={days}
+            showRolling={showRolling}
           />
           {primary && !primary.error && (
             <p>
@@ -211,10 +260,10 @@ export function SeriesHistory({
                   <th rowSpan={2} scope="col">
                     {labels.date}
                   </th>
-                  <th scope="colgroup" colSpan={3}>
+                  <th scope="colgroup" colSpan={groupHeaders.length}>
                     {title}
                   </th>
-                  <th scope="colgroup" colSpan={3}>
+                  <th scope="colgroup" colSpan={groupHeaders.length}>
                     {comparisonTitle}
                   </th>
                 </tr>
@@ -235,14 +284,15 @@ export function SeriesHistory({
                   <td>{r.numeric}</td>
                   {!comparing && <td>{display(r.minimum)}</td>}
                   <td>{display(r.median)}</td>
-                  {comparing ? (
+                  {!comparing && <td>{display(r.maximum)}</td>}
+                  {showRolling && <RollingCell row={r} />}
+                  {comparing && (
                     <>
                       <td>{byDay.get(r.day)?.records ?? "—"}</td>
                       <td>{byDay.get(r.day)?.numeric ?? "—"}</td>
                       <td>{display(byDay.get(r.day)?.median ?? null)}</td>
+                      {showRolling && <RollingCell row={byDay.get(r.day)} />}
                     </>
-                  ) : (
-                    <td>{display(r.maximum)}</td>
                   )}
                 </tr>
               ))}
@@ -251,5 +301,19 @@ export function SeriesHistory({
         </div>
       </details>
     </div>
+  );
+}
+
+function RollingCell({ row }: { row?: Summary }) {
+  return (
+    <td>
+      {display(row?.rollingMean ?? null)}
+      {row?.rollingDays != null && (
+        <small>
+          {" "}
+          · {row.rollingDays}/7 {labels.days}
+        </small>
+      )}
+    </td>
   );
 }

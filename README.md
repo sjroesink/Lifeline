@@ -80,6 +80,8 @@ The single-day view shows up to 100 readings per page. Use **Volgende meetpunten
 
 For a 7-, 30- or 365-day trend, **Vergelijken met meetreeks** adds a second source or metric. Both charts share a calendar axis and retain their own units and vertical scales. The table aligns daily medians by date and shows how many readings were numeric. A day with state-only readings is distinguishable from a day without records.
 
+**Zevendaags gemiddelde** overlays the mean of the available daily medians for the current reporting day and its six predecessors. The first visible day uses earlier history too. Open squares mark the trend on days with numeric readings, and gaps interrupt the line. The table shows how many of the seven days contributed to each series.
+
 Under **Tijdlijn → Dagboek doorzoeken**, choose up to 366 local calendar days. Filter by registration type or a literal phrase, including a nested ingredient name. Select a match to open its day. The same search is available under **Beheer → Analyse delen met een agent**. Field values and notes appear only when selected. The grant contains the reviewed page, its period and filter metadata. The search term can appear in the values you choose to include.
 
 For the source trial, check a known recent night, a historical month and the earliest period you want to retain. You can enter the values shown in Connect and download the period as a CSV. Sleep comparisons use whole minutes, and the CSV also contains the original seconds. Reference values stay in the open comparison on this device. Download the file before closing the comparison or changing periods. The export contains personal health data.

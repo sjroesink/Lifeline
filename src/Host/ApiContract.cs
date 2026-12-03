@@ -21,7 +21,7 @@ sealed record SeriesDescriptor(Guid Source, string Label, string Dataset, string
     DateOnly First, DateOnly Last);
 [JsonNumberHandling(JsonNumberHandling.Strict)]
 sealed record SeriesDaySummary(DateOnly Day, long Records, long Numeric, double? Minimum,
-    double? Median, double? Maximum);
+    double? Median, double? Maximum, int RollingDays, double? RollingMean);
 [JsonNumberHandling(JsonNumberHandling.Strict)]
 sealed record SeriesTimeBin(DateTimeOffset Start, long Records, long Numeric, double? Mean, double? Minimum, double? Maximum);
 [JsonNumberHandling(JsonNumberHandling.Strict)]

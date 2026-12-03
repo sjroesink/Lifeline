@@ -4668,6 +4668,10 @@ export interface components {
             numeric: number;
             /** Format: int64 */
             records: number;
+            /** Format: int32 */
+            rollingDays: number;
+            /** Format: double */
+            rollingMean: null | number;
         };
         SeriesDescriptor: {
             dataset: string;

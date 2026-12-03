@@ -201,7 +201,9 @@ static class Analysis
             PeriodReports.ValidateRange(from, to);
             if (!request.Query.TryGetValue("unit", out var unit) || unit.Count != 1)
                 throw new ArgumentException("Select the measurement unit for this series.");
-            return Database.List(db, DailySeries.Query, new { source, metric, dataset, unit = unit.ToString(), from, to });
+            var lookback = DateOnly.FromDayNumber(Math.Max(0, from.DayNumber - 6));
+            return Database.List(db, DailySeries.History, new { source, metric, dataset, unit = unit.ToString(),
+                from = lookback, displayStart = from, to });
         }).Produces<SeriesDaySummary[]>().Produces(400)
             .AddOpenApiOperationTransformer((operation, _, _) =>
             {

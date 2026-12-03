@@ -270,6 +270,7 @@ h3 {
 .series-history svg { display: block; width: 100%; max-width: 46rem; }
 .series-history line { stroke: var(--muted); }
 .series-history circle { fill: var(--ink); }
+.series-history .weekly-trend { fill: none; stroke: #964728; stroke-width: 1.5; }
 .series-history text { fill: var(--muted); font-size: 13px; }
 .series-days { overflow: auto; max-height: 24rem; }
 .correlation-plot svg {

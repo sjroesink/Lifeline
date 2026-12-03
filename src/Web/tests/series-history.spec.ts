@@ -57,6 +57,10 @@ test("two sources align by calendar day and retain their units, gaps and selecti
         median: value,
         minimum: value,
         maximum: value,
+        rollingDays: room
+          ? Number(i >= 4) + Number(i === 6)
+          : Number(i >= 5) + Number(i === 6),
+        rollingMean: value === null ? null : i !== 6 ? value : room ? 9 : 53,
       };
     });
     return route.fulfill({ json: room ? rows.reverse() : rows });
@@ -84,6 +88,10 @@ test("two sources align by calendar day and retain their units, gaps and selecti
   await expect(charts).toHaveCount(2);
   await expect(charts.first().locator("figcaption")).toContainText("ms");
   await expect(charts.last().locator("figcaption")).toContainText("°C");
+  await expect(charts.first().locator("rect.weekly-trend")).toHaveCount(2);
+  await expect(charts.first().locator("path.weekly-trend")).toHaveCount(1);
+  await expect(charts.last().locator("rect.weekly-trend")).toHaveCount(2);
+  await expect(charts.last().locator("path.weekly-trend")).toHaveCount(0);
   const x = await charts
     .first()
     .locator("g")
@@ -101,10 +109,32 @@ test("two sources align by calendar day and retain their units, gaps and selecti
   const table = page.getByRole("table").filter({ hasText: second.label });
   await expect(
     table.getByRole("row", { name: /2024-10-26/ }).getByRole("cell"),
-  ).toHaveText(["1", "1", "54", "1", "0", "—"]);
+  ).toHaveText([
+    "1",
+    "1",
+    "54",
+    "54 · 1/7 " + labels.days,
+    "1",
+    "0",
+    "—",
+    "— · 1/7 " + labels.days,
+  ]);
   await expect(
     table.getByRole("row", { name: /2024-10-27/ }).getByRole("cell"),
-  ).toHaveText(["1", "1", "52", "1", "1", "0"]);
+  ).toHaveText([
+    "1",
+    "1",
+    "52",
+    "53 · 2/7 " + labels.days,
+    "1",
+    "1",
+    "0",
+    "9 · 2/7 " + labels.days,
+  ]);
+  await page
+    .getByRole("checkbox", { name: labels.seriesRollingMean })
+    .uncheck();
+  await expect(charts.locator(".weekly-trend")).toHaveCount(0);
   await page.getByLabel(labels.timelineDate).fill("2024-10-28");
   await expect(
     table.getByRole("row", { name: /2024-10-28/ }).getByRole("cell"),
@@ -153,6 +183,8 @@ test("the selected series opens a bounded daily chart and exposes gaps in its ta
         minimum: i === 6 ? 18 : null,
         median: i === 6 ? 19 : null,
         maximum: i === 6 ? 20 : null,
+        rollingDays: i === 6 ? 1 : 0,
+        rollingMean: i === 6 ? 19 : null,
       })),
     });
   });

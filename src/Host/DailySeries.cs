@@ -18,4 +18,14 @@ static class DailySeries
         FROM (SELECT @from::date+i AS day FROM generate_series(0,@to::date-@from::date) i) dates
         LEFT JOIN daily d USING(day) ORDER BY dates.day
         """;
+
+    internal const string History = """
+        SELECT * FROM (
+            SELECT d.*,count(median) OVER week AS "rollingDays",
+                CASE WHEN median IS NOT NULL THEN (avg(median::numeric) OVER week)::float8 END AS "rollingMean"
+            FROM (
+        """ + Query + """
+            ) d WINDOW week AS (ORDER BY day ROWS BETWEEN 6 PRECEDING AND CURRENT ROW)
+        ) history WHERE day>=@displayStart ORDER BY day
+        """;
 }

@@ -36,6 +36,8 @@ Maak één reproduceerbare analysetabel per vraag. Voor slaap is de eenheid éé
 
 ### Methoden en rapportage
 
+Bij `GET /series/{id}/daily` vermeldt `rollingDays` hoeveel dagen in het zevendaagse venster een numerieke dagmediaan hebben. Op een dag met een numerieke meting bevat `rollingMean` het gemiddelde van deze dagmedianen. De zes voorafgaande kalenderdagen kunnen vóór het begin van de getoonde periode liggen. Een dag zonder getalmeting heeft een lege trendwaarde. De tijdlijn toont de waarde en dekking per bron, dataset, metriek en eenheid.
+
 De periodevergelijking ondersteunt ook geïmporteerde numerieke reeksen. Geef bij `GET /analyses/periods` naast de datums de volledige reeksselectie mee via `source`, `dataset`, `metric` en `unit`. Een expliciet lege eenheid selecteert metingen zonder eenheid. De methode `period-series-day-median-v1` berekent per opgeslagen brondag de mediaan van de eindige meetwaarden. Beide perioden gebruiken dezelfde reeks en dezelfde databasesnapshot. Elke periode toont de dekking en vanaf vijf bruikbare dagen het gemiddelde en de mediaan van de dagmedianen. Gewiste dagen en dagen met alleen toestandswijzigingen tellen als ontbrekend. De eigenaar kan het verschil tussen de perioden en de dekkingsaantallen via een eenmalige vrijgave voor `compare_periods` delen.
 
 Het jaaroverzicht gebruikt `GET /analyses/recovery-year` met een kalenderjaar, herstelmetriek en optioneel een bron. Per maand zijn meetdagen, dagen met meerdere bronnen en dagen zonder bruikbare waarde afzonderlijk zichtbaar. De noemer loopt tot en met vandaag in de platformtijdzone. De jaarmediaan gebruikt alle bruikbare dagmetingen. Voor zowel een maand als het jaar zijn minimaal vijf meetdagen nodig om de mediaan te tonen.
