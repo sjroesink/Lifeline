@@ -15,6 +15,7 @@ import { SourceCoverage } from "./SourceCoverage";
 import { GarminAccount } from "./GarminAccount";
 import { GarminFileImport } from "./GarminFiles";
 import { MobileDevices } from "./MobileDevices";
+import { HomeFieldSelector, homeFields, mainState } from "./HomeFieldSelector";
 import { RouteManager } from "./RouteManager";
 import { ScreenErasure } from "./ScreenTime";
 type Source = SourceStatus;
@@ -108,6 +109,7 @@ export function Manage({
     [token, setToken] = useState(""),
     [label, setLabel] = useState<string>(labels.roomSensor),
     [entity, setEntity] = useState(""),
+    [homeSelection, setHomeSelection] = useState(mainState),
     [entities, setEntities] = useState<{ id: string; unit: string }[]>([]),
     [start, setStart] = useState(() => dayShift(today, -6)),
     [interval, setInterval] = useState(5);
@@ -261,6 +263,9 @@ export function Manage({
             </button>
             {s.kind === "ha" && (
               <>
+                <p>{s.entity} · {s.attribute ?? labels.homeMainState}
+                  {s.unitAttribute && ` · ${s.unitAttribute}`}{s.fixedUnit && ` · ${s.fixedUnit}`}
+                </p>
                 <label>
                   {labels.replaceKey}
                   <input
@@ -357,6 +362,7 @@ export function Manage({
                   token,
                   label,
                   entity,
+                  ...(kind === "ha" ? homeFields(homeSelection) : {}),
                   startDay: start,
                   intervalMinutes: interval,
                 });
@@ -373,6 +379,7 @@ export function Manage({
                   setKind(k);
                   setToken("");
                   setEntity("");
+                  setHomeSelection(mainState);
                   setEntities([]);
                   setLabel(
                     (
@@ -445,7 +452,7 @@ export function Manage({
                     list="entities"
                     value={entity}
                     required
-                    onChange={(e) => setEntity(e.target.value)}
+                    onChange={(e) => { setEntity(e.target.value); setHomeSelection(mainState); }}
                   />
                   <datalist id="entities">
                     {entities.map((s) => (
@@ -455,6 +462,7 @@ export function Manage({
                     ))}
                   </datalist>
                 </label>
+                <HomeFieldSelector entity={entity} token={token} selection={homeSelection} change={setHomeSelection} />
               </>
             )}
             <div className="pair">

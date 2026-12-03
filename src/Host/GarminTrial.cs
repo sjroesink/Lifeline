@@ -53,7 +53,8 @@ static class GarminTrial
         await connection.ExecuteAsync("SET TRANSACTION READ ONLY", transaction: snapshot);
         var source = await connection.QuerySingleOrDefaultAsync<SourceRow>(
             """
-            SELECT s.id,s.kind,@url AS BaseUrl,a.secret,s.entity,s.interval_minutes AS IntervalMinutes,s.failures
+            SELECT s.id,s.kind,@url AS BaseUrl,a.secret,s.entity,s.interval_minutes AS IntervalMinutes,s.failures,
+                   NULL::text AS Attribute,NULL::text AS UnitAttribute,NULL::text AS FixedUnit
             FROM sources s CROSS JOIN garmin_account a WHERE s.kind='garmin' AND NOT s.paused
             """, new { url = PersonalApi }, snapshot)
             ?? throw new SourceProblem("Select the sleep and recovery dataset and connect a Garmin account first.");

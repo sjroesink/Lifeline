@@ -46,10 +46,10 @@ sealed class SyncWorker(
             """
             SELECT id,kind,base_url AS BaseUrl,
               CASE WHEN kind IN ('garmin','garmin-extra') THEN (SELECT secret FROM garmin_account) ELSE secret END AS secret,
-              entity,interval_minutes AS IntervalMinutes,failures
-            FROM sources s WHERE NOT paused AND next_run<=now()
+              entity,interval_minutes AS IntervalMinutes,failures,h.attribute_name AS Attribute,h.unit_attribute AS UnitAttribute,h.fixed_unit AS FixedUnit
+            FROM sources s LEFT JOIN home_attributes h ON h.source_id=s.id WHERE NOT paused AND next_run<=now()
               AND EXISTS(SELECT FROM sync_jobs j WHERE j.source_id=s.id AND j.due_at<=now())
-            ORDER BY last_success NULLS FIRST FOR UPDATE SKIP LOCKED LIMIT 1
+            ORDER BY last_success NULLS FIRST FOR UPDATE OF s SKIP LOCKED LIMIT 1
             """,
             transaction: tx
         );

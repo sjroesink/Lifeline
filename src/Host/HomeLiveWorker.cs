@@ -30,8 +30,9 @@ sealed class HomeLiveWorker(
                     var desired = (
                         await c.QueryAsync<SourceRow>(
                             """
-                            SELECT id,kind,base_url AS BaseUrl,secret,entity,0 AS IntervalMinutes,0 AS Failures
-                            FROM sources WHERE kind='ha' AND live_enabled AND NOT paused
+                            SELECT id,kind,base_url AS BaseUrl,secret,entity,0 AS IntervalMinutes,0 AS Failures,
+                                   h.attribute_name AS Attribute,h.unit_attribute AS UnitAttribute,h.fixed_unit AS FixedUnit
+                            FROM sources s LEFT JOIN home_attributes h ON h.source_id=s.id WHERE kind='ha' AND live_enabled AND NOT paused
                             """
                         )
                     ).ToDictionary(s => s.Id);
@@ -115,7 +116,7 @@ sealed class HomeLiveWorker(
                         throw new SourceProblem("Home Assistant rejected the entity subscription.");
                 }
                 await Status("connected");
-                var state = new HomeLiveState(source.Entity);
+                var state = new HomeLiveState(source);
                 while (!ct.IsCancellationRequested)
                 {
                     var message = await channel.Receive(ct);
@@ -175,10 +176,12 @@ sealed class HomeLiveWorker(
     }
 }
 
-sealed class HomeLiveState(string entity)
+sealed class HomeLiveState(SourceRow source)
 {
     string? state;
-    string unit = "";
+    readonly Dictionary<string, JsonElement> attributes = new(StringComparer.Ordinal);
+    readonly string entity = source.Entity;
+    readonly string? unitKey = source.Attribute == null ? "unit_of_measurement" : source.UnitAttribute;
 
     internal Batch? Read(JsonElement update, DateTime received)
     {
@@ -195,31 +198,36 @@ sealed class HomeLiveState(string entity)
         )
         {
             state = "unavailable";
-            unit = "";
+            attributes.Clear();
             observed = received;
         }
         else
         {
             var full = added.ValueKind == JsonValueKind.Object;
-            if (!full && (delta.ValueKind != JsonValueKind.Object || state == null))
+            if (!full && (changed.ValueKind != JsonValueKind.Object || state == null))
                 return null;
             var value = full ? added : delta;
             state = value.String("s") ?? (full ? null : state);
             if (state == null)
                 return null;
             var removedAttributes = changed.Child("-").Child("a");
-            if (
-                full
-                || removedAttributes.ValueKind == JsonValueKind.Array
-                    && removedAttributes
-                        .EnumerateArray()
-                        .Any(a =>
-                            a.ValueKind == JsonValueKind.String
-                            && a.GetString() == "unit_of_measurement"
-                        )
-            )
-                unit = "";
-            unit = value.Child("a").String("unit_of_measurement") ?? unit;
+            if (full) attributes.Clear();
+            if (removedAttributes.ValueKind == JsonValueKind.Array)
+                foreach (var removedKey in removedAttributes.EnumerateArray())
+                    if (removedKey.ValueKind == JsonValueKind.String)
+                        attributes.Remove(removedKey.GetString()!);
+            Keep(source.Attribute, numeric: true);
+            Keep(unitKey, numeric: false);
+            void Keep(string? key, bool numeric)
+            {
+                if (key == null) return;
+                var field = value.Child("a").Child(key);
+                if (field.ValueKind == JsonValueKind.Undefined) return;
+                if (numeric ? HomeFields.NumericText(field) != null : field.ValueKind == JsonValueKind.String)
+                    attributes[key] = field.Clone();
+                else
+                    attributes.Remove(key);
+            }
             var epoch = value.Number("lu") ?? value.Number("lc");
             if (epoch is not >= 0 or > 253402300799)
                 return null;
@@ -230,11 +238,11 @@ sealed class HomeLiveState(string entity)
             entity_id = entity,
             state,
             last_updated = observed,
-            attributes = new { unit_of_measurement = unit },
+            attributes,
         };
         return SourceReader.ParseHome(
             JsonSerializer.SerializeToElement(new[] { new[] { selected } }),
-            entity
+            source
         );
     }
 }

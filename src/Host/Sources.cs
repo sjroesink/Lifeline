@@ -14,7 +14,10 @@ record SourceInput(
     string? Token,
     string Entity,
     DateOnly StartDay,
-    int IntervalMinutes
+    int IntervalMinutes,
+    string? Attribute = null,
+    string? UnitAttribute = null,
+    string? FixedUnit = null
 );
 
 record SourceAction(
@@ -35,7 +38,10 @@ record SourceRow(
     string Secret,
     string Entity,
     int IntervalMinutes,
-    int Failures
+    int Failures,
+    string? Attribute = null,
+    string? UnitAttribute = null,
+    string? FixedUnit = null
 );
 
 static class Sources
@@ -65,9 +71,9 @@ static class Sources
         return uri.AbsoluteUri.TrimEnd('/');
     }
 
-    static void CheckEntity(string entity)
+    internal static void CheckEntity(string entity)
     {
-        if (!Regex.IsMatch(entity ?? "", "^[a-z0-9_]+[.][a-z0-9_]+$"))
+        if (!Regex.IsMatch(entity ?? "", @"\A[a-z0-9_]+[.][a-z0-9_]+\z"))
             throw new ArgumentException("Select a valid entity.");
     }
 
@@ -93,12 +99,13 @@ static class Sources
             Database.List(
                 db,
                 """
-                SELECT id,kind,label,entity,paused,interval_minutes AS "intervalMinutes",last_success AS "lastSuccess",
+                SELECT id,kind,label,entity,h.attribute_name AS attribute,h.unit_attribute AS "unitAttribute",h.fixed_unit AS "fixedUnit",
+                  paused,interval_minutes AS "intervalMinutes",last_success AS "lastSuccess",
                   last_error AS "lastError",next_run AS "nextRun",start_day AS "startDay",
                   live_enabled AS "liveEnabled",live_status AS "liveStatus",live_received_at AS "liveReceivedAt",
                   (SELECT count(*) FROM sync_jobs j WHERE j.source_id=s.id AND j.due_at<=now()) pending,
                   (SELECT min(day) FROM source_windows w WHERE w.source_id=s.id AND record_count>0) oldest
-                FROM sources s ORDER BY label
+                FROM sources s LEFT JOIN home_attributes h ON h.source_id=s.id ORDER BY label
                 """
             )
         ).Produces<SourceStatus[]>();
@@ -141,6 +148,7 @@ static class Sources
                 }
             }
         );
+        api.MapPost("/connections/home-preview", HomeFields.Preview).Produces<HomeFields.PreviewResult>().Produces(400);
         api.MapPost(
             "/connections",
             async (
@@ -176,6 +184,7 @@ static class Sources
                 };
                 if (input.Kind == "ha")
                     CheckEntity(input.Entity);
+                HomeFields.Validate(input.Kind, input.Attribute, input.UnitAttribute, input.FixedUnit);
                 if (input.Kind == "garmin-extra" && !GarminExtra.Datasets.Contains(input.Entity))
                     throw new ArgumentException("Select a Garmin dataset.");
                 var id = Guid.NewGuid();
@@ -241,6 +250,10 @@ static class Sources
                 );
                 if (ok == 0)
                     return Results.Conflict(new { error = "A Garmin connection already exists." });
+                if (input.Attribute != null)
+                    await c.ExecuteAsync(
+                        "INSERT INTO home_attributes(source_id,attribute_name,unit_attribute,fixed_unit) VALUES(@id,@attribute,@unitAttribute,@fixedUnit)",
+                        new { id, input.Attribute, input.UnitAttribute, fixedUnit = input.FixedUnit?.Trim() ?? "" }, tx);
                 await c.ExecuteAsync(
                     """
                     INSERT INTO sync_jobs(source_id,day)

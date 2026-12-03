@@ -48,9 +48,14 @@ sealed class SourceReader(
                 + Uri.EscapeDataString(end.ToString("O"))
                 + "&significant_changes_only=0";
             var data = await Read(client, source.BaseUrl + path, key, ct);
-            var history = ParseHome(data, source.Entity);
+            var history = ParseHome(data, source);
             if (history.Points.Count == 0 && end < DateTime.UtcNow)
+            {
+                // Recorder statistics identified by the entity describe its main state.
+                if (source.Attribute != null)
+                    return [history, new("hourly-unsupported", JsonSerializer.SerializeToElement(Array.Empty<object>()), [])];
                 return [history, await HomeStatistics.Read(source, key, midnight, end, ct)];
+            }
             return [history];
         }
         var date = day.ToString("yyyy-MM-dd");
@@ -138,7 +143,7 @@ sealed class SourceReader(
         data.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined
         || data.ValueKind == JsonValueKind.Array && data.GetArrayLength() == 0;
 
-    internal static Batch ParseHome(JsonElement data, string entity)
+    internal static Batch ParseHome(JsonElement data, SourceRow source)
     {
         var points = new List<Point>();
         var raw = new List<object>();
@@ -146,13 +151,12 @@ sealed class SourceReader(
             foreach (var group in data.EnumerateArray())
             foreach (var row in group.EnumerateArray())
             {
-                if (row.String("entity_id") != entity)
+                if (row.String("entity_id") != source.Entity)
                     continue;
                 var at = row.Instant("last_updated") ?? row.Instant("last_changed");
                 if (at == null)
                     throw new SourceProblem("Home Assistant returned a state without a timestamp.");
-                var state = row.String("state");
-                var unit = row.Child("attributes").String("unit_of_measurement") ?? "";
+                var (state, unit) = HomeFields.Reading(row, source.Attribute, source.UnitAttribute, source.FixedUnit);
                 var numeric =
                     double.TryParse(
                         state,
@@ -160,10 +164,12 @@ sealed class SourceReader(
                         CultureInfo.InvariantCulture,
                         out var number
                     ) && double.IsFinite(number);
-                raw.Add(
+                if (source.Attribute != null)
+                    raw.Add(new { entity_id = source.Entity, attribute = source.Attribute, state, at, unit });
+                else raw.Add(
                     new
                     {
-                        entity_id = entity,
+                        entity_id = source.Entity,
                         state,
                         at,
                         unit,

@@ -238,6 +238,8 @@ try
     start.Environment["LOCAL_HTTP"] = "true";
     start.Environment["KEY_DIRECTORY"] = keyPath.FullName;
     await using var whisper = await DictationChecks.StartFixture();
+    await using var homeFixture = await HomeFieldChecks.StartFixture();
+    start.Environment["HA_URL"] = homeFixture.Urls.Single();
     var speechFile = Environment.GetEnvironmentVariable("LIFE_TEST_WHISPER_WAV");
     start.Environment["WHISPER_URL"] =
         speechFile == null
@@ -531,6 +533,7 @@ try
         var experimentId = await ExperimentChecks.Run(http, sql, garmin);
         var photos = new MealPhotoChecks();
         await photos.Seed(http);
+        var thermostat = await HomeFieldChecks.Run(http, sql, today);
         var archive = await http.GetByteArrayAsync("archive");
         (await http.PostAsJsonAsync("screen/erase", new RoutePeriod(new(2001,2,3),new(2001,2,3)))).EnsureSuccessStatusCode();
         (await http.PostAsJsonAsync("routes/erase", new RoutePeriod(new(2026,3,28),new(2026,3,28)))).EnsureSuccessStatusCode();
@@ -566,6 +569,8 @@ try
         if (!imported.IsSuccessStatusCode)
             throw new Exception("Archive import: " + await imported.Content.ReadAsStringAsync());
         await photos.AfterRestore(http);
+        Check(await sql.ExecuteScalarAsync<bool>("SELECT EXISTS(SELECT FROM home_attributes WHERE source_id=@thermostat AND attribute_name='current_temperature' AND unit_attribute='temperature_unit')", new { thermostat }),
+            "Portable import preserves the selected thermostat field and unit source.");
         Check(await sql.ExecuteScalarAsync<int>("SELECT count(*) FROM screen_intervals")==2,
             "Portable import restores both retained phone intervals and honors a newer screen erasure.");
         Check((await http.GetFromJsonAsync<RouteTotals>("routes/summary?from=2026-03-28&to=2026-03-30"))!.Points==1,

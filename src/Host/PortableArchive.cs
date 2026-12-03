@@ -46,11 +46,16 @@ static class PortableArchive
         ("erased_route_periods", "id,start_ms,end_ms"),
         ("route_points", "device_id,id,session_id,observed_ms,received_ms,elapsed_nanos,latitude,longitude,accuracy_meters,provider,precise_permission,profile,interval_seconds,gap_before,zone,mock,accepted_by,ingested_at"),
     ];
-    static readonly (string Name, string Columns)[] Tables =
+    static readonly (string Name, string Columns)[] VersionFive =
     [
         .. VersionFour,
         ("erased_screen_periods", "id,start_ms,end_ms"),
         ("screen_intervals", "device_id,id,start_ms,end_ms,interactive,accepted_by,ingested_at"),
+    ];
+    static readonly (string Name, string Columns)[] Tables =
+    [
+        .. VersionFive,
+        ("home_attributes", "source_id,attribute_name,unit_attribute,fixed_unit"),
     ];
     const long ArchiveLimit = 32L * 1024 * 1024 * 1024;
 
@@ -89,7 +94,7 @@ static class PortableArchive
                         stream,
                         new
                         {
-                            format = "lifeline-csv-5",
+                            format = "lifeline-csv-6",
                             photos,
                             zone = zone.Id,
                             createdAt = DateTime.UtcNow,
@@ -201,12 +206,13 @@ static class PortableArchive
                 else if (format == "lifeline-csv-2")
                     tables = VersionTwo;
                 else if (
-                    format is "lifeline-csv-3" or "lifeline-csv-4" or "lifeline-csv-5"
+                    format is "lifeline-csv-3" or "lifeline-csv-4" or "lifeline-csv-5" or "lifeline-csv-6"
                     && doc.RootElement.TryGetProperty("photos", out var list)
                 )
                 {
                     if (format == "lifeline-csv-3") tables = VersionThree;
                     if (format == "lifeline-csv-4") tables = VersionFour;
+                    if (format == "lifeline-csv-5") tables = VersionFive;
                     photos = list.Deserialize<MealPhotos.Attachment[]>(Database.Json)
                         ?? throw new InvalidDataException("Missing photo manifest.");
                 }

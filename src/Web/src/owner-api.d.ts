@@ -1336,6 +1336,68 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/connections/home-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-Life-Request": "1";
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["PreviewInput"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PreviewResult"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Owner sign-in required. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Request header missing or invalid. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/days/{day}": {
         parameters: {
             query?: never;
@@ -3590,6 +3652,18 @@ export interface components {
             /** Format: date-time */
             expiresAt: string;
         };
+        PreviewInput: {
+            attribute?: null | string;
+            entity: string;
+            fixedUnit?: null | string;
+            token: string;
+            unitAttribute?: null | string;
+        };
+        PreviewResult: {
+            attributes: string[];
+            unit: string;
+            value: null | string;
+        };
         RoutePeriod: {
             /** Format: date */
             from: string;
@@ -3690,7 +3764,9 @@ export interface components {
             token?: null | string;
         };
         SourceInput: {
+            attribute?: null | string;
             entity: string;
+            fixedUnit?: null | string;
             /** Format: int32 */
             intervalMinutes: number | string;
             kind: string;
@@ -3698,9 +3774,12 @@ export interface components {
             /** Format: date */
             startDay: string;
             token: null | string;
+            unitAttribute?: null | string;
         };
         SourceStatus: {
+            attribute: null | string;
             entity: string;
+            fixedUnit: null | string;
             /** Format: uuid */
             id: string;
             /** Format: int32 */
@@ -3723,6 +3802,7 @@ export interface components {
             pending: number;
             /** Format: date */
             startDay: string;
+            unitAttribute: null | string;
         };
     };
     responses: never;

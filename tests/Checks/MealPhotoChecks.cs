@@ -141,9 +141,9 @@ sealed class MealPhotoChecks
         NpgsqlConnection sql
     )
     {
-        foreach (var format in new[] { "lifeline-csv-4", "lifeline-csv-3", "lifeline-csv-2", "daglicht-csv-1" })
+        foreach (var format in new[] { "lifeline-csv-5", "lifeline-csv-4", "lifeline-csv-3", "lifeline-csv-2", "daglicht-csv-1" })
         {
-            var supportsPhotos = format is "lifeline-csv-3" or "lifeline-csv-4";
+            var supportsPhotos = format is "lifeline-csv-3" or "lifeline-csv-4" or "lifeline-csv-5";
             using var file = new MemoryStream();
             file.Write(archive);
             file.Position = 0;
@@ -155,8 +155,9 @@ sealed class MealPhotoChecks
                 manifestData["format"] = format;
                 foreach (var e in zip.Entries.ToArray())
                     if (
-                        e.FullName is "manifest.json" or "erased_screen_periods.csv" or "screen_intervals.csv"
-                        || (format != "lifeline-csv-4" && e.FullName is ("erased_route_periods.csv" or "route_points.csv"))
+                        e.FullName is "manifest.json" or "home_attributes.csv"
+                        || (format != "lifeline-csv-5" && e.FullName is ("erased_screen_periods.csv" or "screen_intervals.csv"))
+                        || (format is not ("lifeline-csv-4" or "lifeline-csv-5") && e.FullName is ("erased_route_periods.csv" or "route_points.csv"))
                         || (!supportsPhotos && (e.FullName.StartsWith("photos/", StringComparison.Ordinal) || e.FullName == "erased_photos.csv"))
                         || (
                             format == "daglicht-csv-1"
@@ -183,7 +184,7 @@ sealed class MealPhotoChecks
                     "Earlier archive formats must restore entries and their supported attachments."
                 );
             await sql.ExecuteAsync(
-                "TRUNCATE garmin_account,sources,entries,analysis_experiments,route_points CASCADE"
+                "TRUNCATE garmin_account,sources,entries,analysis_experiments,route_points,screen_intervals CASCADE"
             );
         }
     }
