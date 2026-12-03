@@ -45,10 +45,22 @@ data class RoutePoint(
 @Entity(tableName = "route_exclusions")
 data class RouteExclusion(@PrimaryKey val id: String, val startMs: Long, val endMs: Long)
 
-data class MapFix(val latitude: Double, val longitude: Double, val startsSegment: Boolean)
+data class MapFix(val latitude: Double, val longitude: Double, val startsSegment: Boolean,
+    val observedAt: Long, val elapsedNanos: Long, val accuracyMeters: Float?, val intervalSeconds: Int)
+
+@Entity(tableName = "named_places")
+data class NamedPlace(@PrimaryKey val id: String, val name: String, val latitude: Double, val longitude: Double,
+    val radiusMeters: Int)
 
 @Dao
 interface RouteHistory {
+    @Query("SELECT * FROM named_places ORDER BY name COLLATE NOCASE, id")
+    fun places(): Flow<List<NamedPlace>>
+
+    @Upsert suspend fun savePlace(place: NamedPlace)
+
+    @Query("DELETE FROM named_places WHERE id=:id") suspend fun deletePlace(id: String)
+
     @Insert fun begin(session: RouteSession)
     @Insert fun insertPoint(point: RoutePoint)
 
@@ -77,10 +89,11 @@ interface RouteHistory {
     fun recent(): Flow<List<RouteSession>>
 
     @Query("""WITH fixes AS (
-        SELECT sessionId, elapsedNanos, latitude, longitude, observedAt, gapBefore,
+        SELECT sessionId, elapsedNanos, latitude, longitude, observedAt, gapBefore, accuracyMeters, intervalSeconds,
                lag(observedAt) OVER (PARTITION BY sessionId ORDER BY elapsedNanos) AS previousTime
         FROM route_points WHERE observedAt>=:start AND observedAt<:end)
-        SELECT latitude, longitude, (previousTime IS NULL OR gapBefore OR EXISTS (
+        SELECT latitude, longitude, observedAt, elapsedNanos, accuracyMeters, intervalSeconds,
+        (previousTime IS NULL OR gapBefore OR EXISTS (
             SELECT 1 FROM route_exclusions
             WHERE startMs<max(previousTime,observedAt) AND endMs>min(previousTime,observedAt)
         )) AS startsSegment FROM fixes ORDER BY sessionId, elapsedNanos""")

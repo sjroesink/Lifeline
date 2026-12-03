@@ -112,4 +112,26 @@
     <string name="map_remove">Lokale kaart verwijderen</string>
     <string name="map_done">Sluiten</string>
     <string name="map_browser_missing">Er is geen browser beschikbaar om deze link te openen.</string>
+    <string name="place_visits">Plekken en bezoeken</string>
+    <string name="place_show_map">Kaart tonen</string>
+    <string name="place_names">Mijn plekken op dit toestel</string>
+    <string name="place_add">Plek op kaart kiezen</string>
+    <string name="place_pick_hint">Schuif de kaart tot het kruisje op de gewenste plek staat.</string>
+    <string name="place_use_center">Deze plek kiezen</string>
+    <string name="place_details">Plek instellen</string>
+    <string name="place_name">Naam</string>
+    <string name="place_radius">Straal in meters (1–100.000)</string>
+    <string name="place_edit_item">%1$s · %2$d m</string>
+    <string name="place_remove">Plek verwijderen</string>
+    <string name="place_remove_detail">‘%1$s’ en de bijbehorende bezoekweergave verwijderen? De opgenomen route blijft bewaard.</string>
+    <string name="place_save">Plek opslaan</string>
+    <string name="visit_help">Bezoeken zijn geschat uit de route op dit toestel. Tussen twee metingen kan je locatie zijn veranderd. Bij meetgaten, overlappende plekken of onduidelijke grenzen wordt een bezoek onderbroken.</string>
+    <string name="visit_empty">Geen herkenbaar bezoek op deze dag.</string>
+    <string name="visit_uncertain">Meetpunten met onzekere plek: %1$d</string>
+    <string name="visit_single">Eén meting om %1$s · duur onbekend</string>
+    <string name="visit_span">%1$s – %2$s · circa %3$d min op deze dag</string>
+    <string name="visit_arrival">Aankomst tussen %1$s en %2$s</string>
+    <string name="visit_departure">Vertrek tussen %1$s en %2$s</string>
+    <string name="visit_arrival_unknown">Aankomst onbekend op deze dag</string>
+    <string name="visit_departure_unknown">Vertrek onbekend op deze dag</string>
 </resources>
