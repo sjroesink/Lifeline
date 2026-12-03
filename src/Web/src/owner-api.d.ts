@@ -1465,6 +1465,82 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/connections/{id}/interval": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-Life-Request": "1";
+                };
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["IntervalUpdate"];
+                };
+            };
+            responses: {
+                /** @description No Content */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Owner sign-in required. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Request header missing or invalid. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/connections/{id}/sync": {
         parameters: {
             query?: never;
@@ -3550,6 +3626,65 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/series/{source}/bins": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Nonempty elapsed-time bins for one source reporting day. Counts include state changes. Means use finite numeric observations. */
+        get: {
+            parameters: {
+                query: {
+                    dataset: string;
+                    day: string;
+                    metric: string;
+                    minutes: number | string;
+                    /** @description An empty string selects readings recorded without a unit. */
+                    unit: string;
+                };
+                header?: never;
+                path: {
+                    source: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SeriesTimeBin"][];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Owner sign-in required. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/series/{source}/daily": {
         parameters: {
             query?: never;
@@ -4276,6 +4411,12 @@ export interface components {
             /** Format: double */
             upper: number | string;
         };
+        IntervalUpdate: {
+            /** Format: int32 */
+            expectedMinutes: number | string;
+            /** Format: int32 */
+            minutes: number | string;
+        };
         JournalEvent: {
             /** Format: uuid */
             id: string;
@@ -4570,6 +4711,20 @@ export interface components {
             unit: string;
             /** Format: double */
             value: null | number;
+        };
+        SeriesTimeBin: {
+            /** Format: double */
+            maximum: null | number;
+            /** Format: double */
+            mean: null | number;
+            /** Format: double */
+            minimum: null | number;
+            /** Format: int64 */
+            numeric: number;
+            /** Format: int64 */
+            records: number;
+            /** Format: date-time */
+            start: string;
         };
         ShareGrant: {
             grant: string;

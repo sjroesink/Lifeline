@@ -64,6 +64,8 @@ To extend an existing source by months or years, open its details under **Beheer
 
 Open **Beheer → Gegevensbronnen** and choose a source, start date and refresh interval. Source status, coverage, retries, credential rotation and a single-day resync are available on the same screen. A background worker processes days in PostgreSQL. Replaying a day uses stable source identities. Historical availability depends on the device, account and retention at the upstream service.
 
+Open an existing automatic source to change how often Lifeline refreshes today's history. A paused source stays paused. In the timeline, open a series for one day and select individual readings or five- or fifteen-minute intervals. Each interval shows the mean, minimum, maximum and counts. Each numeric reading has equal weight. Intervals without observations are omitted, and the local time includes its UTC offset across clock changes.
+
 On **Vandaag**, **Bron voor deze nacht** lets you inspect each source separately when more than one has recovery data for that date. Sleep stages, HRV and resting heart rate come from the displayed source. The day view uses a sole sleep record by default. When two sources report sleep, choose one to inspect it. This choice applies only to the day view. The trend, caffeine comparison, personal baseline and experiment summaries omit unresolved nights.
 
 In the source coverage view, select up to 366 past or current calendar days and choose **Plan import voor deze periode** to fetch that period again. This also works for dates before the initial import. The queue skips erased days and honors existing retry delays and pauses. After downtime, the worker fills intervening days even if a more recent day has already been queued.

@@ -6,6 +6,7 @@ test("the owner extends an existing paused source after reviewing the additional
 }) => {
   const id = "00000000-0000-4000-8000-000000000002";
   let startDay = "2024-03-01";
+  let intervalMinutes = 60;
   const requests: unknown[] = [];
   await page.route("**/api/v1/connections", (route) =>
     route.fulfill({
@@ -18,13 +19,22 @@ test("the owner extends an existing paused source after reviewing the additional
           paused: true,
           startDay,
           pending: 0,
-          intervalMinutes: 60,
+          intervalMinutes,
           lastSuccess: null,
           lastError: null,
         },
       ],
     }),
   );
+  await page.route("**/api/v1/connections/" + id + "/interval", (route) => {
+    expect(route.request().method()).toBe("PUT");
+    expect(route.request().postDataJSON()).toEqual({
+      minutes: 5,
+      expectedMinutes: 60,
+    });
+    intervalMinutes = 5;
+    return route.fulfill({ status: 204 });
+  });
   await page.route("**/api/v1/connections/" + id + "/sync", (route) => {
     const body = route.request().postDataJSON();
     requests.push(body);
@@ -39,6 +49,19 @@ test("the owner extends an existing paused source after reviewing the additional
     .getByText("Fixture recovery · " + labels.paused, { exact: true })
     .click();
   await page.getByText(labels.extendHistory, { exact: true }).click();
+  const save = page.getByRole("button", { name: labels.saveInterval });
+  const interval = page
+    .locator("form")
+    .filter({ has: save })
+    .getByRole("spinbutton");
+  await expect(save).toBeDisabled();
+  await interval.fill("5");
+  await save.click();
+  await expect(save).toBeDisabled();
+  await expect(interval).toHaveValue("5");
+  await expect(
+    page.getByText("Fixture recovery · " + labels.paused, { exact: true }),
+  ).toBeVisible();
   const schedule = page.getByRole("button", { name: labels.scheduleHistory });
   await expect(schedule).toBeDisabled();
   await page.getByLabel(labels.earlierStartDate).fill("2024-02-01");

@@ -173,6 +173,28 @@ static class Analysis
                 var legacy = await context.GetOrCreateSchemaAsync(typeof(LegacyReading[]), cancellationToken: ct);
                 media.Schema = new Microsoft.OpenApi.OpenApiSchema { OneOf = [media.Schema!, legacy] };
             });
+        api.MapGet("/series/{source:guid}/bins", (Guid source, string metric, string dataset,
+            DateOnly day, int minutes, HttpRequest request, NpgsqlDataSource db) =>
+        {
+            if (minutes is not (5 or 15) || !request.Query.TryGetValue("unit", out var unit) || unit.Count != 1)
+                throw new ArgumentException("Choose a unit and a five- or fifteen-minute resolution.");
+            return Database.List(db, """
+                WITH readings AS (
+                    SELECT date_bin(make_interval(mins=>@minutes),observed_at,timestamptz '2000-01-01 00:00:00+00') AS start,
+                        CASE WHEN value > '-Infinity'::float8 AND value < 'Infinity'::float8 THEN value END AS value
+                    FROM points p WHERE source_id=@source AND day=@day AND dataset=@dataset AND metric=@metric AND unit=@unit
+                        AND NOT EXISTS(SELECT FROM excluded_days x WHERE x.source_id=p.source_id AND x.day=p.day)
+                )
+                SELECT start,count(*) AS records,count(value) AS numeric,avg(value::numeric)::float8 AS mean,
+                    min(value) AS minimum,max(value) AS maximum FROM readings GROUP BY start ORDER BY start
+                """, new { source, metric, dataset, unit = unit.ToString(), day, minutes });
+        }).Produces<SeriesTimeBin[]>().Produces(400)
+            .WithDescription("Nonempty elapsed-time bins for one source reporting day. Counts include state changes. Means use finite numeric observations.")
+            .AddOpenApiOperationTransformer((operation, _, _) =>
+            {
+                operation.Parameters!.Add(ApiContract.Unit(true));
+                return Task.CompletedTask;
+            });
         api.MapGet("/series/{source:guid}/daily", (Guid source, string metric, string dataset,
             DateOnly from, DateOnly to, HttpRequest request, NpgsqlDataSource db) =>
         {

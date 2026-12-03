@@ -23,6 +23,8 @@ sealed record SeriesDescriptor(Guid Source, string Label, string Dataset, string
 sealed record SeriesDaySummary(DateOnly Day, long Records, long Numeric, double? Minimum,
     double? Median, double? Maximum);
 [JsonNumberHandling(JsonNumberHandling.Strict)]
+sealed record SeriesTimeBin(DateTimeOffset Start, long Records, long Numeric, double? Mean, double? Minimum, double? Maximum);
+[JsonNumberHandling(JsonNumberHandling.Strict)]
 sealed record SeriesPeriodSummary(long Records, long Numeric, long DaysWithRecords, long DaysWithNumbers,
     double? Minimum, double? Maximum, double? Mean, double? Median, DateTime? MinimumAt, DateTime? MaximumAt,
     DateTime? LatestAt, double? LatestValue, string? LatestState);
@@ -41,7 +43,7 @@ static class ApiContract
         options.AddSchemaTransformer((schema, context, _) =>
         {
             // These response-only records serialize numeric readings as JSON numbers, including nullable columns.
-            if (context.JsonTypeInfo.Type == typeof(SeriesDaySummary) || context.JsonTypeInfo.Type == typeof(SeriesPeriodSummary) || context.JsonTypeInfo.Type == typeof(SeriesReading)
+            if (context.JsonTypeInfo.Type == typeof(SeriesDaySummary) || context.JsonTypeInfo.Type == typeof(SeriesTimeBin) || context.JsonTypeInfo.Type == typeof(SeriesPeriodSummary) || context.JsonTypeInfo.Type == typeof(SeriesReading)
                 || context.JsonTypeInfo.Type == typeof(LegacyReading))
                 foreach (var property in schema.Properties!.Values.OfType<OpenApiSchema>().Where(p => p.Format == "double"))
                 {

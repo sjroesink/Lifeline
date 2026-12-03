@@ -1,20 +1,151 @@
 import { useEffect, useState } from "react";
 import {
   readMeasurementPage,
+  ownerApi,
+  requireData,
   type MeasurementPage,
   type SeriesDescriptor,
 } from "./data";
 import labels from "./locales/nl.json";
+import type { components } from "./owner-api";
 
-export function SeriesDay({
-  series,
-  day,
-  zone,
-}: {
+type DayProps = {
   series: SeriesDescriptor;
   day: string;
   zone: string;
-}) {
+};
+
+export function SeriesDay(props: DayProps) {
+  const [minutes, setMinutes] = useState(0);
+  return (
+    <>
+      <label>
+        {labels.dayResolution}
+        <select
+          value={minutes}
+          onChange={(event) => setMinutes(Number(event.target.value))}
+        >
+          <option value={0}>{labels.individualReadings}</option>
+          {[5, 15].map((value) => (
+            <option key={value} value={value}>
+              {value} {labels.minutes}
+            </option>
+          ))}
+        </select>
+      </label>
+      {minutes ? (
+        <BinnedDay key={minutes} {...props} minutes={minutes} />
+      ) : (
+        <RecordedDay {...props} />
+      )}
+    </>
+  );
+}
+
+function BinnedDay({
+  series,
+  day,
+  zone,
+  minutes,
+}: DayProps & { minutes: number }) {
+  const [rows, setRows] = useState<components["schemas"]["SeriesTimeBin"][]>();
+  const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState(0);
+  const { source, metric, dataset, unit } = series;
+  useEffect(() => {
+    const controller = new AbortController();
+    ownerApi
+      .GET("/api/v1/series/{source}/bins", {
+        params: {
+          path: { source },
+          query: { metric, dataset, unit, day, minutes },
+        },
+        signal: controller.signal,
+      })
+      .then(requireData)
+      .then((data) => {
+        if (!controller.signal.aborted) setRows(data);
+      })
+      .catch((e: Error) => {
+        if (!controller.signal.aborted) setError(e.message);
+      });
+    return () => controller.abort();
+  }, [source, metric, dataset, unit, day, minutes, attempt]);
+  if (error)
+    return (
+      <p role="alert">
+        {error}{" "}
+        <button
+          onClick={() => {
+            setError("");
+            setAttempt((n) => n + 1);
+          }}
+        >
+          {labels.retryPointPage}
+        </button>
+      </p>
+    );
+  if (!rows) return <p role="status">{labels.loadingMeasurements}</p>;
+  if (!rows.length) return <p>{labels.noReadingsForDay}</p>;
+  const time = new Intl.DateTimeFormat("nl-NL", {
+    timeZone: zone,
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZoneName: "shortOffset",
+  });
+  const number = new Intl.NumberFormat("nl-NL", {
+    maximumSignificantDigits: 6,
+  });
+  return (
+    <>
+      <p>{labels.binMethod}</p>
+      <div className="measurements">
+        <table className="analysis-table">
+          <caption>
+            {day} · {minutes} {labels.minutes} · {zone}
+            {unit && " · " + unit}
+          </caption>
+          <thead>
+            <tr>
+              {[
+                labels.binStart,
+                labels.seriesOperations.mean,
+                labels.minimum,
+                labels.maximum,
+                labels.binCounts,
+              ].map((label) => (
+                <th key={label} scope="col">
+                  {label}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={row.start}>
+                <th scope="row">
+                  <time dateTime={row.start}>
+                    {time.format(new Date(row.start))}
+                  </time>
+                </th>
+                {[row.mean, row.minimum, row.maximum].map((v, i) => (
+                  <td key={i}>{v == null ? "—" : number.format(v)}</td>
+                ))}
+                <td>
+                  {row.numeric} / {row.records}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
+  );
+}
+
+function RecordedDay({ series, day, zone }: DayProps) {
   const [cursors, setCursors] = useState<(string | null)[]>([null]);
   const cursor = cursors[cursors.length - 1];
   const [reply, setReply] = useState<{

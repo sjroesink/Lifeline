@@ -156,6 +156,40 @@ test("the selected series opens a bounded daily chart and exposes gaps in its ta
       })),
     });
   });
+  const resolutions: number[] = [];
+  await page.route("**/api/v1/series/*/bins?*", (route) => {
+    const url = new URL(route.request().url());
+    const minutes = Number(url.searchParams.get("minutes"));
+    resolutions.push(minutes);
+    expect(url.pathname).toBe("/api/v1/series/" + source + "/bins");
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      metric: "environment",
+      dataset: "history",
+      unit: "°C",
+      day: "2024-10-27",
+      minutes: String(minutes),
+    });
+    return route.fulfill({
+      json: [
+        {
+          start: "2024-10-27T00:15:00Z",
+          records: 3,
+          numeric: 2,
+          mean: 19,
+          minimum: 18,
+          maximum: 20,
+        },
+        {
+          start: "2024-10-27T01:15:00Z",
+          records: 1,
+          numeric: 0,
+          mean: null,
+          minimum: null,
+          maximum: null,
+        },
+      ],
+    });
+  });
   await page.route("**/api/v1/series/*/points?*", (route) => {
     const query = new URL(route.request().url()).searchParams;
     expect(query.get("pageSize")).toBe("100");
@@ -190,6 +224,29 @@ test("the selected series opens a bounded daily chart and exposes gaps in its ta
     page.getByRole("button", { name: labels.nextMeasurements }),
   ).toHaveCount(0);
   await page.getByRole("button", { name: labels.previousMeasurements }).click();
+  await expect(page.getByText("18 °C", { exact: true })).toBeVisible();
+  expect(resolutions).toEqual([]);
+  const resolution = page.getByLabel(labels.dayResolution);
+  for (const minutes of [5, 15]) {
+    await resolution.selectOption(String(minutes));
+    const bins = page.getByRole("table").filter({ hasText: labels.binCounts });
+    await expect(bins.getByRole("row").nth(1).getByRole("cell")).toHaveText([
+      "19",
+      "18",
+      "20",
+      "2 / 3",
+    ]);
+    await expect(bins.getByRole("row").nth(2).getByRole("cell")).toHaveText([
+      "—",
+      "—",
+      "—",
+      "0 / 1",
+    ]);
+    const times = await bins.locator("time").allTextContents();
+    expect(new Set(times).size).toBe(2);
+  }
+  expect(resolutions).toEqual([5, 15]);
+  await resolution.selectOption("0");
   await expect(page.getByText("18 °C", { exact: true })).toBeVisible();
   await page
     .getByRole("combobox", { name: labels.period, exact: true })

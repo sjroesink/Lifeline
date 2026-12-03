@@ -32,6 +32,7 @@ record SourceAction(
 );
 
 record DiscoverInput(string Token);
+record IntervalUpdate(int Minutes, int ExpectedMinutes);
 
 record SourceRow(
     Guid Id,
@@ -48,6 +49,34 @@ record SourceRow(
 
 static class Sources
 {
+    static async Task<IResult> ChangeInterval(Guid id, IntervalUpdate input, NpgsqlDataSource db, TimeZoneInfo zone, CancellationToken ct)
+    {
+        if (input.Minutes is < 1 or > 10080 || input.ExpectedMinutes is < 1 or > 10080)
+            throw new ArgumentException("Choose a refresh interval between 1 and 10080 minutes.");
+        await using var connection = await db.OpenConnectionAsync(ct);
+        await using var tx = await connection.BeginTransactionAsync(ct);
+        var source = await connection.QuerySingleOrDefaultAsync<IntervalSource>(new CommandDefinition(
+            "SELECT kind,interval_minutes AS minutes FROM sources WHERE id=@id FOR UPDATE", new { id }, tx, cancellationToken: ct));
+        if (source == null) return Results.NotFound();
+        if (source.Kind == "garmin-file") throw new ArgumentException("File imports have no refresh interval.");
+        if (source.Minutes != input.Minutes)
+        {
+            if (source.Minutes != input.ExpectedMinutes)
+                return Results.Conflict(new { error = "The refresh interval changed. Reload the source settings." });
+            var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, zone));
+            await connection.ExecuteAsync(new CommandDefinition("""
+                UPDATE sources SET interval_minutes=@minutes WHERE id=@id;
+                UPDATE sync_jobs SET due_at=greatest(now(),due_at+make_interval(mins=>@delta))
+                WHERE source_id=@id AND day=@today AND last_error IS NULL AND due_at>now()
+                    AND EXISTS(SELECT FROM source_windows WHERE source_id=@id AND day=@today AND dataset<>'live');
+                """, new { id, input.Minutes, today, delta = input.Minutes - source.Minutes }, tx, cancellationToken: ct));
+        }
+        await tx.CommitAsync(ct);
+        return Results.NoContent();
+    }
+
+    sealed record IntervalSource(string Kind, int Minutes);
+
     static bool UsesGarminAccount(string kind) => kind is "garmin" or "garmin-extra";
 
     static string ProtectKey(IDataProtectionProvider keys, string? token)
@@ -273,6 +302,8 @@ static class Sources
                 return Results.Ok(new { id });
             }
         );
+        api.MapPut("/connections/{id:guid}/interval", ChangeInterval)
+            .Produces(204).Produces(400).Produces(404).Produces(409);
         api.MapPost(
             "/connections/{id:guid}/sync",
             async (

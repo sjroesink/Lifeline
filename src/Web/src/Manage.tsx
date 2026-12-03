@@ -5,6 +5,7 @@ import {
   Field,
   api,
   ownerApi,
+  writeHeaders,
   requireData,
   type SourceStatus,
   dayShift,
@@ -21,6 +22,60 @@ import { HomeEntityMapping } from "./HomeEntityMapping";
 import { RouteManager } from "./RouteManager";
 import { ScreenErasure } from "./ScreenTime";
 type Source = SourceStatus;
+function RefreshInterval({
+  source,
+  act,
+}: {
+  source: Source;
+  act: (work: () => Promise<unknown>) => Promise<void>;
+}) {
+  const [minutes, setMinutes] = useState(String(source.intervalMinutes));
+  const [busy, setBusy] = useState(false);
+  return (
+    <form
+      onSubmit={async (event) => {
+        event.preventDefault();
+        setBusy(true);
+        try {
+          await act(() =>
+            ownerApi.PUT("/api/v1/connections/{id}/interval", {
+              params: { path: { id: source.id }, header: writeHeaders },
+              body: {
+                minutes: Number(minutes),
+                expectedMinutes: source.intervalMinutes,
+              },
+            }),
+          );
+        } finally {
+          setBusy(false);
+        }
+      }}
+    >
+      <label>
+        {labels.intervalMinutes}
+        <input
+          type="number"
+          min={1}
+          max={10080}
+          step={1}
+          required
+          value={minutes}
+          disabled={busy}
+          onChange={(event) => setMinutes(event.target.value)}
+        />
+      </label>
+      {source.kind === "ha" && <p>{labels.homeIntervalMethod}</p>}
+      <button
+        disabled={
+          busy || !minutes || Number(minutes) === source.intervalMinutes
+        }
+      >
+        {labels.saveInterval}
+      </button>
+    </form>
+  );
+}
+
 function EarlierHistory({
   source,
   reload,
@@ -238,7 +293,10 @@ export function Manage({
               />
             )}
             {s.kind !== "garmin-file" && (
-              <EarlierHistory source={s} reload={load} />
+              <>
+                <RefreshInterval key={s.intervalMinutes} source={s} act={act} />
+                <EarlierHistory source={s} reload={load} />
+              </>
             )}
             <button
               onClick={() => {
