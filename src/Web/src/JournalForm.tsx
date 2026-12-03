@@ -6,6 +6,7 @@ import {
   Favorite,
   Ingredient,
   Values,
+  latestEntryTypes,
   localDate,
   isPeriod,
   repeatValues,
@@ -95,9 +96,7 @@ export function JournalForm({
     [busy, setBusy] = useState(false);
   const [fav, setFav] = useState(""),
     [confirm, setConfirm] = useState(false);
-  const latest = types.filter(
-    (t, i) => types.findIndex((v) => v.key === t.key) === i,
-  );
+  const latest = latestEntryTypes(types);
   const type = types.find(
     (t) =>
       t.key === key &&

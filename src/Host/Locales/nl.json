@@ -1,5 +1,8 @@
 {
-  "Explicit absence pattern": "^(?:(?:vandaag|gisteren|vanmiddag|vanmorgen|vanavond)\\s+)?(?:ik\\s+(?:heb|had|dronk|at|nam)\\s+)?(?:vandaag\\s+|gisteren\\s+)?geen\\s+(?:enkele\\s+)?{0}(?:\\s+(?:gedronken|gehad|genomen|gegeten))?[.!]?\\s*$",
+  "Third person journal clause pattern": "^(?:hij|zij|ze|(?:mijn|onze)\\s+(?:partner|vriend(?:in)?|man|vrouw|kind|dochter|zoon|vader|moeder|broer|zus|collega))\\s+(?:at|dronk|sliep|trainde|sportte|nam|voelde|had)\\b(?![^.!?;,\\n]*\\b(?:ik|mij|me|wij|we|ons|mijn|onze|samen)\\b)[^.!?;,\\n]*[.!?]?$",
+  "Relative day clock prefix": "^(?:(?<today>vandaag)|(?<yesterday>gisteren)|(?<twoDaysAgo>eergisteren))\\s+om\\s+(?<clock>(?:[01]\\d|2[0-3]):[0-5]\\d)\\s+",
+  "Clock expression pattern": "\\b(?:[01]?\\d|2[0-3])[:.][0-5]\\d\\b|\\b(?:middernacht|middaguur|zojuist|daarnet|nu)\\b|\\b(?:om\\s+|half\\s+|kwart\\s+(?:over|voor)\\s+)(?:\\d{1,2}|een|één|twee|drie|vier|vijf|zes|zeven|acht|negen|tien|elf|twaalf)\\b|\\b(?:\\d+|een|één|twee|drie|vier|vijf|zes|zeven|acht|negen|tien|elf|twaalf)\\s+(?:uur|minuten?\\s+geleden)\\b",
+  "Explicit absence pattern": "^(?:(?:maar|en)\\s+)?(?:(?:vandaag|gisteren|vanmiddag|vanmorgen|vanavond)\\s+)?(?:ik\\s+(?:heb|had|dronk|at|nam)\\s+)?(?:vandaag\\s+|gisteren\\s+)?geen\\s+(?:enkele\\s+)?{0}(?:\\s+(?:gedronken|gehad|genomen|gegeten))?[.!]?\\s*$",
   "Coffee": "Koffie",
   "Cups": "Koppen",
   "Kind": "Soort",

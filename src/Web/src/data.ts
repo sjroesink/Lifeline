@@ -49,7 +49,14 @@ export type EntryType = {
   version: number;
   fields: Field[];
   builtIn?: boolean;
+  dayConfirmation?: boolean;
 };
+export function latestEntryTypes(types: EntryType[]) {
+  // The catalog returns versions in descending order for each key.
+  return types.filter(
+    (type, index) => types.findIndex((t) => t.key === type.key) === index,
+  );
+}
 export type Entry = {
   id: string;
   type: string;

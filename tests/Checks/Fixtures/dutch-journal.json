@@ -21,5 +21,24 @@
   {
     "name": "observed event alongside denied exposure", "text": "Geen alcohol gedronken. Om 15:10 dronk ik een halve liter water.",
     "expected": [{ "type": "water", "observedAt": "2026-03-29T15:10:00+02:00", "values": {"ml": 500} }]
+  },
+  {
+    "name": "affirmed drink and denied symptom in one sentence", "text": "Om 09:00 dronk ik twee koppen koffie, maar ik had geen hoofdpijn.",
+    "expected": [{ "type": "coffee", "observedAt": "2026-03-29T09:00:00+02:00", "values": {"cups": 2} }]
+  },
+  {
+    "name": "a quantity correction refers to the same event", "text": "Om 08:15 dronk ik drie koppen thee. Correctie: het waren er twee.",
+    "expected": [{ "type": "tea", "observedAt": "2026-03-29T08:15:00+02:00", "values": {"cups": 2} }]
+  },
+  {
+    "name": "only the owner's drink belongs in the journal", "text": "Mijn partner dronk om 08:00 twee koppen koffie. Zelf dronk ik om 08:30 één kop thee.",
+    "expected": [{ "type": "tea", "observedAt": "2026-03-29T08:30:00+02:00", "values": {"cups": 1} }]
+  },
+  {
+    "name": "separate servings keep their own times", "text": "Om 08:00 dronk ik één kop koffie en om 10:00 nog een kop.",
+    "expected": [
+      { "type": "coffee", "observedAt": "2026-03-29T08:00:00+02:00", "values": {"cups": 1} },
+      { "type": "coffee", "observedAt": "2026-03-29T10:00:00+02:00", "values": {"cups": 1} }
+    ]
   }
 ]

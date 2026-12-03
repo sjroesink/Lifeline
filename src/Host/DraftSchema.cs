@@ -27,7 +27,7 @@ static class DraftSchema
             _ => new { type = "string" },
         };
 
-    static object EntrySchema(EntryType entryType) =>
+    static object EntrySchema(EntryType entryType, bool photo) =>
         new
         {
             type = "object",
@@ -36,19 +36,26 @@ static class DraftSchema
                 status = new
                 {
                     type = "string",
-                    @enum = new[] { "observed", "negated", "planned", "hypothetical" },
+                    @enum = photo
+                        ? new[] { "observed" }
+                        : new[] { "observed", "other_person", "negated", "planned", "hypothetical" },
                 },
                 type = new { type = "string", @enum = new[] { entryType.Key } },
                 fragment = new { type = "string" },
+                timeQuote = new { type = new[] { "string", "null" } },
                 values = new
                 {
                     type = "object",
                     properties = entryType.Fields.ToDictionary(f => f.Key, FieldSchema),
                     additionalProperties = false,
                 },
-                observedAt = new { type = new[] { "string", "null" } },
+                observedAt = new
+                {
+                    type = new[] { "string", "null" },
+                    pattern = "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}$",
+                },
             },
-            required = new[] { "status", "type", "fragment", "values", "observedAt" },
+            required = new[] { "status", "type", "fragment", "values", "timeQuote", "observedAt" },
             additionalProperties = false,
         };
 
@@ -57,16 +64,14 @@ static class DraftSchema
         .Select(t => t with { Fields = t.Fields.Where(f => f.Kind != "recipe").ToArray() })
         .ToArray();
 
-    internal static readonly object Format = For(
-        Types,
-        24
-    );
+    internal static readonly object Format = For(Types, 24, false);
     internal static readonly object MealFormat = For(
         Types.Where(t => t.Key == "meal"),
-        1
+        1,
+        true
     );
 
-    static object For(IEnumerable<EntryType> types, int maximum) =>
+    static object For(IEnumerable<EntryType> types, int maximum, bool photo) =>
         new
         {
             type = "object",
@@ -76,7 +81,7 @@ static class DraftSchema
                 {
                     type = "array",
                     maxItems = maximum,
-                    items = new { anyOf = types.Select(EntrySchema).ToArray() },
+                    items = new { anyOf = types.Select(t => EntrySchema(t, photo)).ToArray() },
                 },
             },
             required = new[] { "entries" },

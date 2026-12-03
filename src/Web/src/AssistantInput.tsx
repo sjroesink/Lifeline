@@ -1,6 +1,6 @@
 import labels from "./locales/nl.json";
 import { useEffect, useState } from "react";
-import { EntryType, Values, api } from "./data";
+import { EntryType, Values, api, latestEntryTypes } from "./data";
 import { Modal, InputFields } from "./JournalForm";
 import { MomentField, momentAt, type EntryMoment } from "./EntryMoment";
 import { VoiceInput } from "./VoiceInput";
@@ -19,7 +19,10 @@ type Preview = {
   provider: string;
   model: string;
 };
-type ReviewedDraft = Omit<Draft, "observedAt"> & { moment: EntryMoment };
+type ReviewedDraft = Omit<Draft, "observedAt"> & {
+  moment: EntryMoment;
+  previousTypes: Map<string, Pick<Draft, "values" | "typeVersion">>;
+};
 export function AssistantInput({
   types,
   zone,
@@ -97,6 +100,9 @@ function DraftDialog({
     [drafts, setDrafts] = useState<ReviewedDraft[]>([]),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
+  const reviewTypes = latestEntryTypes(types).filter(
+    (type) => !type.dayConfirmation,
+  );
   const run = async (action: () => Promise<void>) => {
     setBusy(true);
     setError("");
@@ -208,6 +214,7 @@ function DraftDialog({
                     setDrafts(
                       result.map(({ observedAt, ...d }) => ({
                         ...d,
+                        previousTypes: new Map(),
                         moment: momentAt(observedAt, zone),
                       })),
                     );
@@ -248,13 +255,18 @@ function DraftDialog({
             run(async () => {
               if (drafts.some((d) => !d.moment.instant))
                 throw new Error(labels.chooseValidTime);
-              const items = drafts.map(({ moment, ...d }) => ({
-                ...d,
-                photo: photoMode && keepPhoto ? photo?.pixels : undefined,
-                zone,
-                recordedAt: reference,
-                observedAt: moment.instant,
-              }));
+              const items = drafts.map(
+                ({ id, type, typeVersion, values, moment }) => ({
+                  id,
+                  type,
+                  typeVersion,
+                  values,
+                  photo: photoMode && keepPhoto ? photo?.pixels : undefined,
+                  zone,
+                  recordedAt: reference,
+                  observedAt: moment.instant,
+                }),
+              );
               await api(
                 photoMode
                   ? "/ai/drafts/confirm?source=photo"
@@ -283,6 +295,40 @@ function DraftDialog({
               <fieldset key={d.id}>
                 <legend>{t.label}</legend>
                 <p>{d.fragment}</p>
+                {!photoMode && (
+                  <label>
+                    {labels.entryType}
+                    <select
+                      value={d.type}
+                      disabled={busy}
+                      onChange={(event) => {
+                        const next = reviewTypes.find(
+                          (type) => type.key === event.target.value,
+                        );
+                        if (!next) return;
+                        const previousTypes = new Map(d.previousTypes);
+                        previousTypes.set(d.type, {
+                          typeVersion: d.typeVersion,
+                          values: d.values,
+                        });
+                        update({
+                          type: next.key,
+                          ...(previousTypes.get(next.key) ?? {
+                            typeVersion: next.version,
+                            values: {},
+                          }),
+                          previousTypes,
+                        });
+                      }}
+                    >
+                      {reviewTypes.map((type) => (
+                        <option key={type.key} value={type.key}>
+                          {type.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
                 <MomentField
                   label={labels.confirmTime}
                   zone={zone}

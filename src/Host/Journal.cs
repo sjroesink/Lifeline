@@ -35,8 +35,16 @@ static class Journal
         api.MapGet("/entry-types", (NpgsqlDataSource db) =>
             Database.List(
                 db,
-                """SELECT key,version,label,fields,key=ANY(@keys) AS "builtIn" FROM entry_types ORDER BY key,version DESC""",
-                new { keys = Catalog.Builtins.Select(type => type.Key).ToArray() }
+                """
+                SELECT key,version,label,fields,key=ANY(@keys) AS "builtIn",
+                       key=ANY(@dayKeys) AS "dayConfirmation"
+                FROM entry_types ORDER BY key,version DESC
+                """,
+                new
+                {
+                    keys = Catalog.Builtins.Select(type => type.Key).ToArray(),
+                    dayKeys = Catalog.Builtins.Select(type => type.Key).Where(Catalog.IsDayConfirmation).ToArray(),
+                }
             )
         );
         api.MapPost("/entry-types", async (EntryType input, NpgsqlDataSource db) =>
@@ -122,6 +130,8 @@ static class Journal
                     || items.Select(e => e.Id).Distinct().Count() != items.Length
                 )
                     throw new ArgumentException("Select 1 to 24 separate drafts.");
+                if (items.Any(item => Catalog.IsDayConfirmation(item.Type)))
+                    throw new ArgumentException("Record day confirmations directly in the journal.");
                 if (
                     source != null
                     && (source != "photo" || items.Length != 1 || items[0].Type != "meal")

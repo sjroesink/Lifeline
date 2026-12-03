@@ -94,13 +94,41 @@ try
         "AI portions remain estimated until review and unsupported nutrition claims are discarded"
     );
     Check(
-        DraftAssistant.ExplicitlyAbsent(coffeeLabel, "Ik heb geen koffie gedronken.")
-            && !DraftAssistant.ExplicitlyAbsent(coffeeLabel, "Ik dronk koffie zonder suiker.")
-            && !DraftAssistant.ExplicitlyAbsent(
+        DraftAssistant.ShouldSkipFragment(coffeeLabel, "Ik heb geen koffie gedronken.", "Ik heb geen koffie gedronken.")
+            && DraftAssistant.ShouldSkipFragment(coffeeLabel, "koffie", "Thee gedronken, maar ik had geen koffie.")
+            && !DraftAssistant.ShouldSkipFragment(coffeeLabel, "koffie", "Ik had geen koffie. Later dronk ik koffie.")
+            && !DraftAssistant.ShouldSkipFragment(coffeeLabel, "koffie", "Ik dronk koffie zonder suiker.")
+            && !DraftAssistant.ShouldSkipFragment(
                 coffeeLabel,
+                "Geen koffie bij het ontbijt, maar later wel een kop.",
                 "Geen koffie bij het ontbijt, maar later wel een kop."
             ),
         "explicit absence applies only to a whole negative statement about the same entry type"
+    );
+    Check(
+        DraftAssistant.ShouldSkipFragment(coffeeLabel, "koffie", "Mijn partner dronk koffie.")
+            && !DraftAssistant.ShouldSkipFragment(coffeeLabel, "Mijn partner dronk koffie", "Mijn partner dronk koffie samen met mij.")
+            && !DraftAssistant.ShouldSkipFragment(coffeeLabel, "koffie", "Mijn partner en ik dronken koffie.")
+            && !DraftAssistant.ShouldSkipFragment(coffeeLabel, "koffie", "Hij dronk koffie. Daarna dronk ik koffie."),
+        "clear third-person events are excluded while shared events and ambiguous repeated excerpts stay reviewable"
+    );
+    Check(
+        DraftAssistant.HasQuotedTime("08:15", "Om 08:15 thee.")
+            && DraftAssistant.HasQuotedTime("half negen", "Gisteren om half negen.")
+            && !DraftAssistant.HasQuotedTime("08:15", "Vanmiddag thee.")
+            && !DraftAssistant.HasQuotedTime("Vanmiddag", "Vanmiddag thee."),
+        "draft timestamps need a clock expression quoted from the owner's original text"
+    );
+    var timeDraft = JsonSerializer.SerializeToElement(new
+    {
+        fragment = "dronk ik water", timeQuote = "08:15", observedAt = "2026-03-29T19:00",
+    });
+    var timingInput = new DraftRequest("local", "Gisteren om 08:15 dronk ik water.", "2026-03-29T17:00:00Z");
+    Check(
+        DraftAssistant.ResolveQuotedTime(timingInput, timeDraft, zone)?.UtcDateTime == new DateTime(2026, 3, 28, 7, 15, 0)
+            && DraftAssistant.ResolveQuotedTime(timingInput with { Text = "Vandaag om 02:15 dronk ik water." }, timeDraft, zone) == null
+            && DraftAssistant.ResolveQuotedTime(timingInput with { Text = "Om 08:15 dronk ik water." }, timeDraft, zone) == null,
+        "explicit source dates use historical zone rules and a mismatched model clock stays unknown"
     );
     Check(
         DraftAssistant.ResolveLocalTime("2026-03-28T08:15", zone)?.UtcDateTime
@@ -408,6 +436,17 @@ try
             "numeric field limits enforced"
         );
         var good = entry with { id = Guid.NewGuid() };
+        var dayConfirmation = new
+        {
+            id = Guid.NewGuid(), type = "journal.headache_free", entry.typeVersion,
+            entry.observedAt, entry.recordedAt, entry.zone, values = new { day = "2026-03-28" },
+        };
+        Check(
+            (await http.PostAsJsonAsync("ai/drafts/confirm", new object[] { good, dayConfirmation })).StatusCode
+                == HttpStatusCode.BadRequest
+                && await sql.ExecuteScalarAsync<int>("SELECT count(*) FROM entries WHERE id=@id", new { good.id }) == 0,
+            "a day confirmation requires manual entry and rejects the whole draft batch"
+        );
         var failedBatch = await http.PostAsJsonAsync("ai/drafts/confirm", new[] { good, invalid });
         Check(
             failedBatch.StatusCode == HttpStatusCode.BadRequest
