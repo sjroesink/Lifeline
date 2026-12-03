@@ -1,4 +1,5 @@
 using System.Data;
+using Dapper;
 using Npgsql;
 
 namespace Life;
@@ -11,6 +12,14 @@ static class PeriodReports
 
     record Period(DateOnly From, DateOnly To, int Days, Metric[] Metrics);
 
+    static Metric SummarizeMetric(string key, string unit, double?[] daily)
+    {
+        var values = daily.OfType<double>().ToArray();
+        return new(key, unit, values.Length, daily.Length - values.Length,
+            values.Length >= MinimumDays ? Statistics.Median(values) : null,
+            values.Length >= MinimumDays ? values.Average() : null);
+    }
+
     public static void Map(RouteGroupBuilder api)
     {
         api.MapGet("/analyses/recovery-year", RecoveryCalendar.Read);
@@ -21,11 +30,21 @@ static class PeriodReports
                 DateOnly to,
                 DateOnly? referenceFrom,
                 DateOnly? referenceTo,
+                Guid? source,
+                string? metric,
+                string? dataset,
+                HttpRequest request,
                 NpgsqlDataSource db,
-                TimeZoneInfo zone
+                TimeZoneInfo zone,
+                CancellationToken ct
             ) =>
             {
                 ValidateRange(from, to);
+                var hasUnit = request.Query.TryGetValue("unit", out var unit);
+                var hasSeries = source.HasValue || dataset != null || metric != null || hasUnit;
+                if (hasSeries && (source == null || source == Guid.Empty || string.IsNullOrWhiteSpace(dataset)
+                    || string.IsNullOrWhiteSpace(metric) || !hasUnit || unit.Count != 1))
+                    throw new ArgumentException("Select a series with its source, dataset, metric and unit.");
                 if (referenceFrom.HasValue != referenceTo.HasValue)
                     throw new ArgumentException("Provide both reference dates.");
                 if (referenceFrom is DateOnly start && referenceTo is DateOnly end)
@@ -36,28 +55,23 @@ static class PeriodReports
                             "The reference period must end before the selected period begins."
                         );
                 }
-                await using var connection = await db.OpenConnectionAsync();
+                await using var connection = await db.OpenConnectionAsync(ct);
                 await using var snapshot = await connection.BeginTransactionAsync(
-                    IsolationLevel.RepeatableRead
+                    IsolationLevel.RepeatableRead, ct
                 );
                 async Task<Period> Summarize(DateOnly start, DateOnly end)
                 {
+                    if (hasSeries)
+                    {
+                        var medians = (await connection.QueryAsync<double?>(new CommandDefinition(
+                            "SELECT median FROM (" + DailySeries.Query + ") d ORDER BY day",
+                            new { source, dataset, metric, unit = unit.ToString(), from = start, to = end },
+                            snapshot, cancellationToken: ct))).ToArray();
+                        return new Period(start, end, medians.Length, [SummarizeMetric(metric!, unit.ToString(), medians)]);
+                    }
                     var days = await RecoveryDay.Load(connection, start, end, snapshot);
                     var metrics = RecoveryDay
-                        .Units.Select(metric =>
-                        {
-                            var values = days.Select(d => d.Value(metric.Key))
-                                .OfType<double>()
-                                .ToArray();
-                            return new Metric(
-                                metric.Key,
-                                metric.Value,
-                                values.Length,
-                                days.Length - values.Length,
-                                values.Length >= MinimumDays ? Statistics.Median(values) : null,
-                                values.Length >= MinimumDays ? values.Average() : null
-                            );
-                        })
+                        .Units.Select(item => SummarizeMetric(item.Key, item.Value, days.Select(d => d.Value(item.Key)).ToArray()))
                         .ToArray();
                     return new Period(start, end, days.Length, metrics);
                 }
@@ -77,7 +91,8 @@ static class PeriodReports
                 return Results.Ok(
                     new
                     {
-                        method = "daily-period-summary-v1",
+                        method = hasSeries ? "period-series-day-median-v1" : "daily-period-summary-v1",
+                        series = hasSeries ? new { source, dataset, metric, unit = unit.ToString() } : null,
                         zone = zone.Id,
                         minimumDays = MinimumDays,
                         selected,
@@ -86,7 +101,11 @@ static class PeriodReports
                     }
                 );
             }
-        );
+        ).AddOpenApiOperationTransformer((operation, _, _) =>
+        {
+            operation.Parameters!.Add(ApiContract.Unit(false));
+            return Task.CompletedTask;
+        });
     }
 
     internal static void ValidateRange(DateOnly from, DateOnly to)

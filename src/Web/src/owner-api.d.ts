@@ -838,10 +838,15 @@ export interface paths {
         get: {
             parameters: {
                 query: {
+                    dataset?: string;
                     from: string;
+                    metric?: string;
                     referenceFrom?: string;
                     referenceTo?: string;
+                    source?: string;
                     to: string;
+                    /** @description An empty string selects readings recorded without a unit. */
+                    unit?: string;
                 };
                 header?: never;
                 path?: never;

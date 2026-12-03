@@ -1,5 +1,13 @@
-import { useRef, useState } from "react";
-import { api } from "./data";
+import { useEffect, useRef, useState } from "react";
+import {
+  api,
+  ownerApi,
+  requireData,
+  seriesKey,
+  seriesLabel,
+  type SeriesDescriptor,
+} from "./data";
+import { ShareReport } from "./ReportApproval";
 import labels from "./locales/nl.json";
 
 type Preset = "week" | "month" | "year";
@@ -137,9 +145,8 @@ const metrics = {
   rest: labels.restingHeartRate,
   score: labels.sleepScore,
 };
-type Key = keyof typeof metrics;
 type Metric = {
-  key: Key;
+  key: string;
   unit: string;
   n: number;
   missing: number;
@@ -150,25 +157,65 @@ type Period = { days: number; metrics: Metric[] };
 type Comparison = {
   selected: Period;
   reference: Period;
-  differences: { key: Key; medianChange: number | null }[];
+  differences: { key: string; medianChange: number | null }[];
+  method: string;
+  zone: string;
+  minimumDays: number;
 };
-const number = (value: number | null) =>
-  value === null
-    ? "—"
-    : value.toLocaleString("nl-NL", { maximumFractionDigits: 1 });
 
 export function PeriodComparison({ day }: { day: string }) {
   const [dates, setDates] = useState(() => previousPeriods(day, "month"));
   const [result, setResult] = useState<Comparison | null>(null);
+  const [useSeries, setUseSeries] = useState(false);
+  const [catalog, setCatalog] = useState<SeriesDescriptor[]>();
+  const [catalogError, setCatalogError] = useState("");
+  const [selection, setSelection] = useState("");
+  const selectedSeries = useSeries
+    ? catalog?.find((s) => seriesKey(s) === selection)
+    : undefined;
+  const labelCounts = new Map<string, number>();
+  for (const series of catalog ?? []) {
+    const name = seriesLabel(series);
+    labelCounts.set(name, (labelCounts.get(name) ?? 0) + 1);
+  }
+  const format = new Intl.NumberFormat(
+    "nl-NL",
+    selectedSeries
+      ? { maximumSignificantDigits: 6 }
+      : { maximumFractionDigits: 1 },
+  );
+  const number = (value: number | null) =>
+    value == null ? "—" : format.format(value);
+  useEffect(() => {
+    if (!useSeries) return;
+    const controller = new AbortController();
+    setCatalogError("");
+    ownerApi
+      .GET("/api/v1/series", {
+        params: { query: { numericOnly: true } },
+        signal: controller.signal,
+      })
+      .then(requireData)
+      .then((rows) => {
+        if (!controller.signal.aborted) setCatalog(rows);
+      })
+      .catch((e: Error) => {
+        if (!controller.signal.aborted) setCatalogError(e.message);
+      });
+    return () => controller.abort();
+  }, [useSeries]);
   const [loading, setLoading] = useState(false),
     [error, setError] = useState("");
   const revision = useRef(0);
-  function change(next: PeriodDates) {
+  function resetResult() {
     revision.current++;
-    setDates(next);
     setResult(null);
     setLoading(false);
     setError("");
+  }
+  function change(next: PeriodDates) {
+    setDates(next);
+    resetResult();
   }
   async function compare() {
     const current = ++revision.current;
@@ -176,7 +223,12 @@ export function PeriodComparison({ day }: { day: string }) {
     setError("");
     setResult(null);
     try {
-      const response = await api<Comparison>(periodPath(dates, true));
+      let path = periodPath(dates, true);
+      if (selectedSeries) {
+        const { source, dataset, metric, unit } = selectedSeries;
+        path += "&" + new URLSearchParams({ source, dataset, metric, unit });
+      }
+      const response = await api<Comparison>(path);
       if (current === revision.current) setResult(response);
     } catch (e) {
       if (current === revision.current) setError((e as Error).message);
@@ -203,8 +255,54 @@ export function PeriodComparison({ day }: { day: string }) {
       <details>
         <summary>{labels.selectPeriods}</summary>
         <PeriodFields day={day} dates={dates} comparison change={change} />
+        <label>
+          <input
+            type="checkbox"
+            checked={useSeries}
+            onChange={(event) => {
+              setUseSeries(event.target.checked);
+              resetResult();
+            }}
+          />
+          {labels.compareImportedPeriods}
+        </label>
+        {useSeries && (
+          <>
+            <label>
+              {labels.selectQuestionSeries}
+              <select
+                value={selection}
+                onChange={(event) => {
+                  setSelection(event.target.value);
+                  resetResult();
+                }}
+              >
+                <option value="">{labels.selectQuestionSeries}</option>
+                {catalog?.map((s) => (
+                  <option key={seriesKey(s)} value={seriesKey(s)}>
+                    {seriesLabel(s)}
+                    {(labelCounts.get(seriesLabel(s)) ?? 0) > 1
+                      ? " · " + s.source
+                      : ""}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {catalogError ? (
+              <p role="alert">{catalogError}</p>
+            ) : !catalog ? (
+              <p role="status">{labels.calculating}</p>
+            ) : (
+              !catalog.length && <p>{labels.noSeries}</p>
+            )}
+          </>
+        )}
         <button
-          disabled={loading || !validPeriods(dates, true)}
+          disabled={
+            loading ||
+            !validPeriods(dates, true) ||
+            (useSeries && !selectedSeries)
+          }
           onClick={compare}
         >
           {loading ? labels.calculating : labels.comparePeriods}
@@ -232,9 +330,14 @@ export function PeriodComparison({ day }: { day: string }) {
                 {result.selected.metrics.map((metric, i) => (
                   <tr key={metric.key}>
                     <th scope="row">
-                      {metrics[metric.key]} (
-                      {metric.unit === "score" ? labels.scoreUnit : metric.unit}
-                      )
+                      {selectedSeries
+                        ? seriesLabel(selectedSeries)
+                        : metrics[metric.key as keyof typeof metrics] +
+                          " (" +
+                          (metric.unit === "score"
+                            ? labels.scoreUnit
+                            : metric.unit) +
+                          ")"}
                     </th>
                     {cell(result.reference.metrics[i])}
                     {cell(metric)}
@@ -243,7 +346,30 @@ export function PeriodComparison({ day }: { day: string }) {
                 ))}
               </tbody>
             </table>
-            <p>{labels.periodMethod}</p>
+            <p>
+              {selectedSeries ? labels.seriesPeriodMethod : labels.periodMethod}
+            </p>
+            {selectedSeries && (
+              <ShareReport
+                title={labels.shareSeriesComparison}
+                preview={{
+                  tool: "compare_periods",
+                  selection: "series",
+                  result: {
+                    method: result.method,
+                    zone: result.zone,
+                    minimumDays: result.minimumDays,
+                    source: selectedSeries.label,
+                    metric: selectedSeries.metric,
+                    dataset: selectedSeries.dataset,
+                    unit: selectedSeries.unit,
+                    selected: result.selected,
+                    reference: result.reference,
+                    differences: result.differences,
+                  },
+                }}
+              />
+            )}
           </div>
         )}
       </details>

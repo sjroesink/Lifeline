@@ -66,6 +66,35 @@ static class PeriodReportChecks
         )
             if ((await api.GetAsync(query)).StatusCode != HttpStatusCode.BadRequest)
                 throw new Exception("Invalid or overlapping reports must be rejected.");
+        await sql.ExecuteAsync("""
+            INSERT INTO points(source_id,dataset,day,metric,observed_at,value,unit)
+            SELECT @ha,'history',date_key,'fixture.index',(date_key::timestamp AT TIME ZONE 'UTC')+i*interval '1 minute',v,''
+            FROM (SELECT '2012-02-24'::date+d AS date_key,2*d AS v FROM generate_series(0,4)d
+                  UNION ALL SELECT '2012-03-01'::date+d,2+2*d FROM generate_series(0,4)d) dates
+            CROSS JOIN LATERAL generate_series(0,CASE WHEN v=10 THEN 20 ELSE 0 END)i;
+            INSERT INTO points(source_id,dataset,day,metric,observed_at,value,state,unit) VALUES
+                (@ha,'history','2012-03-06','fixture.index','2012-03-06T01:00Z',null,'unavailable',''),
+                (@ha,'history','2012-03-07','fixture.index','2012-03-07T01:00Z',80,null,''),
+                (@ha,'history','2012-03-02','fixture.index','2012-03-02T03:00Z',90,null,'other'),
+                (@ha,'statistics','2012-03-02','fixture.index','2012-03-02T04:00Z',120,null,''),
+                (@garmin,'history','2012-03-02','fixture.index','2012-03-02T05:00Z',130,null,'');
+            INSERT INTO excluded_days(source_id,day) VALUES(@ha,'2012-03-07');
+            """, new { ha, garmin });
+        var series = selected + $"&referenceFrom=2012-02-24&referenceTo=2012-02-29&source={ha}&dataset=history&metric=fixture.index";
+        var imported = await api.GetFromJsonAsync<JsonElement>(series + "&unit=");
+        var measured = Metric(imported.GetProperty("selected"), "fixture.index");
+        if (imported.GetProperty("method").GetString() != "period-series-day-median-v1"
+            || imported.GetProperty("series").GetProperty("source").GetGuid() != ha
+            || measured.GetProperty("median").GetDouble() != 6 || measured.GetProperty("mean").GetDouble() != 6
+            || measured.GetProperty("n").GetInt32() != 5 || measured.GetProperty("missing").GetInt32() != 2
+            || Metric(imported.GetProperty("reference"), "fixture.index").GetProperty("median").GetDouble() != 4
+            || imported.GetProperty("differences")[0].GetProperty("medianChange").GetDouble() != 2)
+            throw new Exception("Period comparisons must give retained numeric days equal weight within the exact series.");
+        var sparse = await api.GetFromJsonAsync<JsonElement>(series.Replace("to=2012-03-07","to=2012-03-04") + "&unit=");
+        if (sparse.GetProperty("differences")[0].GetProperty("medianChange").ValueKind != JsonValueKind.Null
+            || (await api.GetAsync(series)).StatusCode != HttpStatusCode.BadRequest
+            || (await api.GetAsync(selected + "&unit=C")).StatusCode != HttpStatusCode.BadRequest)
+            throw new Exception("A sparse period must suppress differences and partial series selections must fail.");
         Console.WriteLine(
             "OK unequal calendar periods, leap day, duplicate readings, bounded aggregate-only summaries and sparse estimates"
         );
