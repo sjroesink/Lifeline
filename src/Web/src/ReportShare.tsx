@@ -11,6 +11,7 @@ import {
 } from "./data";
 import { coveragePath } from "./SourceCoverage";
 import { JournalFinder } from "./JournalFinder";
+import { ReportApproval } from "./ReportApproval";
 import {
   PeriodFields,
   periodPath,
@@ -67,13 +68,11 @@ export function ReportShare({
       page?: number;
       result: unknown;
     } | null>(null),
-    [grant, setGrant] = useState(""),
     [error, setError] = useState("");
   const reset = () => {
     revision.current++;
     setPointPage(null);
     setResult(null);
-    setGrant("");
     setError("");
   };
   const [studies, setStudies] = useState<
@@ -430,46 +429,7 @@ export function ReportShare({
             )}
           </div>
         )}
-        {result != null && (
-          <>
-            <pre
-              className="report-preview"
-              tabIndex={0}
-              aria-label={labels.reportPreview}
-            >
-              {JSON.stringify(result, null, 2)}
-            </pre>
-            <button
-              disabled={!!grant}
-              onClick={async () => {
-                const current = revision.current;
-                try {
-                  const issued = await api<{ grant: string }>(
-                    "/shares",
-                    "POST",
-                    {
-                      tool: result.tool,
-                      result,
-                      client: client || null,
-                    },
-                  );
-                  if (current === revision.current) setGrant(issued.grant);
-                } catch (e) {
-                  if (current === revision.current)
-                    setError((e as Error).message);
-                }
-              }}
-            >
-              {labels.grantOnce}
-            </button>
-          </>
-        )}
-        {grant && (
-          <label>
-            {labels.mcpCode}
-            <input readOnly value={grant} onFocus={(e) => e.target.select()} />
-          </label>
-        )}
+        {result && <ReportApproval key={revision.current} preview={result} client={client} />}
         <button
           onClick={async () => {
             try {

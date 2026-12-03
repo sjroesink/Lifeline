@@ -33,11 +33,26 @@ test("the owner resolves a free-form measurement question and sends only bounded
   await expect(page.locator('time[datetime="2024-10-27T01:15:00Z"]')).toContainText("02:15");
   expect(Object.fromEntries(calls[0].searchParams)).toEqual({ dataset: "history", metric: "environment", unit: "ppm",
     from: "2024-10-01", to: "2024-10-31", fromClock: "22:00", untilClock: "07:00" });
+  await page.getByText(labels.shareSeriesAnswer, { exact: true }).click();
+  const preview = JSON.parse(await page.getByLabel(labels.reportPreview).innerText());
+  expect(preview).toEqual({ tool: "summarize_period", selection: "series", result: {
+    method: "observed-series-summary-v1", source: "CO₂ slaapkamer", dataset: "history", metric: "environment", unit: "ppm",
+    from: "2024-10-01", to: "2024-10-31", zone: "Europe/Amsterdam", fromClock: "22:00", untilClock: "07:00",
+    operation: "maximum", value: 802, resultUnit: "ppm", records: 5, numeric: 4, daysWithRecords: 3, daysWithNumbers: 2,
+  } });
+  await page.getByRole("button", { name: labels.grantOnce }).click();
+  const code = page.getByLabel(labels.mcpCode);
+  await expect(code).toBeVisible();
+  const data = { tool: "summarize_period", grant: await code.inputValue() };
+  const redeem = () => page.request.post("/api/v1/shares/redeem", { headers: { "X-Life-Request": "1" }, data });
+  expect(await (await redeem()).json()).toEqual(preview);
+  expect((await redeem()).status()).toBe(404);
   await finder.fill("Wat was de laatste waarde van CO₂ history na 14:00 gisteren?");
   await expect(page.getByLabel(labels.seriesOperation)).toHaveValue("latest");
   await expect(page.getByText("802 ppm", { exact: true })).toHaveCount(0);
   await calculate.click();
   await expect(page.getByText("unknown", { exact: true })).toBeVisible();
+  await expect(page.getByText(labels.shareSeriesAnswer, { exact: true })).toHaveCount(0);
   expect(calls[1].searchParams.get("strictStart")).toBe("true");
   await finder.fill("Wat was de hoogste CO2 vanaf 25:90?");
   await expect(page.getByText(labels.seriesClockHelp)).toBeVisible();

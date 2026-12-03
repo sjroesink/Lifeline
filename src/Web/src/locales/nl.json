@@ -469,6 +469,7 @@
   "selectSeriesOperation": "Kies een berekening",
   "selectQuestionSeries": "Kies een meetreeks",
   "computeSeriesAnswer": "Bereken voor deze meetreeks",
+  "shareSeriesAnswer": "Deze berekening delen met een agent",
   "noQuestionSeries": "Er zijn nog geen meetreeksen om te bevragen.",
   "seriesSummaryScope": "De berekening gebruikt alle registraties in de gekozen reeks en periode.",
   "seriesSampleMean": "Elke numerieke meting telt één keer mee. Dagen met meer metingen wegen daardoor zwaarder.",

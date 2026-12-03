@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
-import { listSeries, ownerApi, requireData, seriesKey, seriesLabel, type SeriesDescriptor } from "./data";
+import { api, listSeries, ownerApi, requireData, seriesKey, seriesLabel, type SeriesDescriptor } from "./data";
 import type { components } from "./owner-api";
 import labels from "./locales/nl.json";
 import type { ClockWindow } from "./questionClock";
+import { ReportApproval } from "./ReportApproval";
 
 type Summary = components["schemas"]["SeriesPeriodSummary"];
 type Operation = keyof typeof labels.seriesOperations;
@@ -97,7 +98,50 @@ function QuestionForm({ series, query, inferred, from, to, days, zone, clock, ca
     {error && <p role="alert">{error}</p>}
     {busy && <p role="status">{labels.calculating}</p>}
     {result && op && current && <Answer report={result} op={op} unit={current.unit} days={days} zone={zone} />}
+    {result && op && op !== "latest" && current && <ShareAnswer summary={result} op={op} series={current}
+      from={from} to={to} clock={clock} zone={zone} />}
   </>;
+}
+
+function ShareAnswer({ summary, op, series, from, to, clock, zone }: {
+  summary: Summary; op: Exclude<Operation, "latest">; series: SeriesDescriptor;
+  from: string; to: string; clock: ClockWindow; zone: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [clients, setClients] = useState<string[]>();
+  const [client, setClient] = useState("");
+  const [error, setError] = useState("");
+  useEffect(() => {
+    if (!open) return;
+    let active = true;
+    setError("");
+    setClients(undefined);
+    setClient("");
+    api<string[]>("/mcp/clients").then(ids => { if (active) setClients(ids); })
+      .catch((e: Error) => { if (active) setError(e.message); });
+    return () => { active = false; };
+  }, [open]);
+  // An aggregate grant contains the chosen statistic and its coverage, without individual observations.
+  const preview = { tool: "summarize_period", selection: "series", result: {
+    method: "observed-series-summary-v1", source: series.label, dataset: series.dataset,
+    metric: series.metric, unit: series.unit, from, to, zone, ...clock, operation: op,
+    value: op === "count" ? summary.records : summary[op], resultUnit: op === "count" ? "records" : series.unit,
+    records: summary.records, numeric: summary.numeric, daysWithRecords: summary.daysWithRecords,
+    daysWithNumbers: summary.daysWithNumbers,
+  } };
+  return <details onToggle={e => setOpen(e.currentTarget.open)}>
+    <summary>{labels.shareSeriesAnswer}</summary>
+    {open && clients && <>
+      <label>{labels.reportRecipient}
+        <select value={client} onChange={e => setClient(e.target.value)}>
+          <option value="">{labels.localStdioClient}</option>
+          {clients.map(id => <option key={id} value={id}>{id}</option>)}
+        </select>
+      </label>
+      <ReportApproval key={client} preview={preview} client={client} />
+    </>}
+    {error && <p role="alert">{error}</p>}
+  </details>;
 }
 
 function Answer({ report, op, unit, days, zone }: { report: Summary; op: Operation; unit: string; days: number; zone: string }) {
