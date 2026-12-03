@@ -63,6 +63,7 @@ class JournalActivity : ComponentActivity() {
                             startActivity(Intent(this@JournalActivity, CheckInActivity::class.java))
                         }) { Text(stringResource(R.string.checkin_day)) }
                         RoutePanel()
+                        ScreenPanel()
                         Text(stringResource(R.string.pending_entries, count))
                         if (rejected > 0) Text(stringResource(R.string.rejected_entries, rejected))
                         if (recent.isNotEmpty()) Text(stringResource(R.string.recent_entries),

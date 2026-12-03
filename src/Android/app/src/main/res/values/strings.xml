@@ -176,4 +176,21 @@
     <string name="checkin_open">Begonnen op %1$s · eindtijd nog onbekend</string>
     <string name="checkin_span">%1$s – %2$s · totaal %3$d min</string>
     <string name="checkin_save">Registratie opslaan</string>
+    <string name="screen_title">Schermtijd</string>
+    <string name="screen_active">Schermtijd · opname actief</string>
+    <string name="screen_detail">Meet wanneer het scherm beschikbaar is voor interactie, ook op het vergrendelscherm. Geef eerst gebruikstoegang en start daarna de opname. Lifeline bewaart alleen de begin- en eindtijden en de schermtoestand op deze telefoon.</string>
+    <string name="screen_permission">Gebruikstoegang instellen</string>
+    <string name="screen_settings_missing">Open de Android-instellingen en zoek naar Gebruikstoegang.</string>
+    <string name="screen_start">Schermtijd opnemen</string>
+    <string name="screen_pause">Schermtijd pauzeren</string>
+    <string name="screen_collect">Nu uitlezen</string>
+    <string name="screen_checked">Uitgelezen tot %1$s</string>
+    <string name="screen_empty">Er zijn nog geen afgesloten schermintervallen.</string>
+    <string name="screen_period">%1$s · %2$s – %3$s</string>
+    <string name="screen_on">Interactief</string>
+    <string name="screen_off">Niet interactief</string>
+    <string name="screen_failed">Wijzigen is mislukt. Probeer het opnieuw.</string>
+    <string name="screen_erase">Lokale schermtijd wissen</string>
+    <string name="screen_erase_confirm">Schermtijd wissen</string>
+    <string name="screen_erase_detail">Alle opgenomen schermintervallen op deze telefoon worden verwijderd.</string>
 </resources>
