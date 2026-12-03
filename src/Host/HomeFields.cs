@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -9,6 +10,19 @@ static class HomeFields
 {
     internal sealed record PreviewInput(string Token, string Entity, string? Attribute = null, string? UnitAttribute = null, string? FixedUnit = null);
     internal sealed record PreviewResult(string[] Attributes, string? Value, string Unit);
+
+    internal static IResult UpstreamFailure(HttpStatusCode status)
+    {
+        var (code, error) = status switch
+        {
+            HttpStatusCode.Unauthorized => ("homeTokenRejected", "Home Assistant rejected the access token (HTTP 401)."),
+            HttpStatusCode.Forbidden => ("homeAccessForbidden", "Home Assistant or its proxy denied access (HTTP 403)."),
+            HttpStatusCode.NotFound => ("homeResourceMissing", "The requested Home Assistant API resource was not found (HTTP 404)."),
+            _ => ("homeUpstreamFailure", "Home Assistant could not complete the request.")
+        };
+        // Keep upstream authentication distinct from the owner's Lifeline session.
+        return Results.BadRequest(new { code, error });
+    }
 
     static bool ValidKey(string key) => Regex.IsMatch(key, @"\A[A-Za-z0-9_]{1,128}\z");
 
@@ -62,7 +76,7 @@ static class HomeFields
         try
         {
             using var response = await client.SendAsync(request, ct);
-            if (!response.IsSuccessStatusCode) return Results.BadRequest(new { error = "Home Assistant could not read this entity." });
+            if (!response.IsSuccessStatusCode) return UpstreamFailure(response.StatusCode);
             var row = await response.Content.ReadFromJsonAsync<JsonElement>(ct);
             if (row.String("entity_id") != input.Entity) return Results.BadRequest(new { error = "Home Assistant returned another entity." });
             var reading = Reading(row, input.Attribute, input.UnitAttribute, input.FixedUnit);

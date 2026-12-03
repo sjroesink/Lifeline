@@ -127,9 +127,7 @@ static class Sources
                 {
                     using var response = await clients.CreateClient("sources").SendAsync(req, ct);
                     if (!response.IsSuccessStatusCode)
-                        return Results.BadRequest(
-                            new { error = "Home Assistant rejected the request." }
-                        );
+                        return HomeFields.UpstreamFailure(response.StatusCode);
                     var items = await response.Content.ReadFromJsonAsync<JsonElement>(ct);
                     return Results.Ok(
                         items

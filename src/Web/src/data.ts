@@ -188,7 +188,14 @@ export async function api<T>(
 async function checkResponse(response: Response) {
   if (!response.ok) {
     const body = await response.json().catch(() => ({}));
+    const sourceErrors = new Map([
+      ["homeTokenRejected", labels.homeTokenRejected],
+      ["homeAccessForbidden", labels.homeAccessForbidden],
+      ["homeResourceMissing", labels.homeResourceMissing],
+      ["homeUpstreamFailure", labels.homeUpstreamFailure],
+    ]);
     const message =
+      sourceErrors.get(body.code) ??
       body.error ??
       (
         {

@@ -6,6 +6,8 @@ test("the owner previews a thermostat field and schedules only the selected meas
   await page.route("**/api/v1/connections/home-preview", async route => {
     const body = route.request().postDataJSON();
     expect(route.request().headers()["x-life-request"]).toBe("1");
+    if (body.token === "proxy-fixture")
+      return route.fulfill({ status: 400, json: { code: "homeAccessForbidden", error: "Upstream access denied." } });
     const main = !body.attribute;
     await route.fulfill({ json: {
       attributes: ["current_temperature", "temperature"],
@@ -22,6 +24,9 @@ test("the owner previews a thermostat field and schedules only the selected meas
   await page.getByText(labels.connectOtherSource, { exact: true }).click();
   const form = page.locator("form").filter({ has: page.getByLabel(labels.entityId, { exact: true }) });
   await form.getByLabel(labels.entityId).fill("climate.fixture");
+  await form.getByLabel(labels.apiKeyOrToken).fill("proxy-fixture");
+  await form.getByRole("button", { name: labels.homePreview }).click();
+  await expect(form.getByRole("status")).toHaveText(labels.homeAccessForbidden);
   await form.getByLabel(labels.apiKeyOrToken).fill("synthetic-fixture");
   await form.getByRole("button", { name: labels.homePreview }).click();
   await expect(form.getByRole("status")).toHaveText("heat");

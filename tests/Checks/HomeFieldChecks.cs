@@ -45,6 +45,10 @@ static class HomeFieldChecks
         using var sample = await api.PostAsJsonAsync("connections/home-preview", input);
         sample.EnsureSuccessStatusCode();
         var preview = await sample.Content.ReadFromJsonAsync<JsonElement>();
+        using var rejected = await api.PostAsJsonAsync("connections/home-preview", new { input.entity, token = "invalid-fixture-token" });
+        if (rejected.StatusCode != HttpStatusCode.BadRequest ||
+            (await rejected.Content.ReadFromJsonAsync<JsonElement>()).String("code") != "homeTokenRejected")
+            throw new Exception("A rejected upstream token must preserve the owner's active session.");
         if (preview.String("value") != "19.25" || preview.String("unit") != "°C"
             || preview.GetProperty("attributes").GetArrayLength() != 2 || preview.GetRawText().Contains("unselected-detail"))
             throw new Exception("The owner preview must expose only the selected measurement and numeric field names.");
