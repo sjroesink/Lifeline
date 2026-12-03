@@ -79,8 +79,43 @@ static class AnomalyChecks
         var refs = revised.GetProperty("flagged")[0].GetProperty("references").EnumerateArray().ToArray();
         if (refs.Length != 26 || refs.Any(r => r.GetProperty("day").GetString() is "2011-03-11" or "2011-03-12"))
             throw new Exception("An excluded reference day must disappear from the calculation and drill-down.");
+        await CheckDailyBaseline(api, garmin, other, revised);
         Console.WriteLine(
             "OK aggregate anomaly counts across a clock change, both tails, source switches, missing days and zero dispersion"
         );
+    }
+
+    static async Task CheckDailyBaseline(HttpClient api, Guid first, Guid second, JsonElement anomalyReport)
+    {
+        Task<JsonElement> Baseline(string day, string metric = "rest", Guid? source = null) =>
+            api.GetFromJsonAsync<JsonElement>($"analyses/baseline?day={day}&metric={metric}" +
+                (source.HasValue ? $"&source={source}" : ""));
+
+        var flagged = anomalyReport.GetProperty("flagged")[0];
+        var baseline = await Baseline("2011-03-29");
+        if (baseline.GetProperty("references").GetRawText() != flagged.GetProperty("references").GetRawText()
+            || baseline.GetProperty("median").GetDouble() != flagged.GetProperty("median").GetDouble()
+            || baseline.GetProperty("mad").GetDouble() != flagged.GetProperty("mad").GetDouble()
+            || baseline.GetProperty("value").GetDouble() != 85 || baseline.GetProperty("source").GetGuid() != first
+            || Math.Abs(baseline.GetProperty("robustZ").GetDouble() - .67448975 * 25) > 1e-8)
+            throw new Exception("Daily baselines and flagged days must use identical reference readings, median and dispersion.");
+
+        var switched = await Baseline("2011-04-03");
+        var ambiguous = await Baseline("2011-04-01");
+        var chosen = await Baseline("2011-04-01", source: second);
+        var absent = await Baseline("2011-04-03", source: Guid.NewGuid());
+        if (switched.GetProperty("count").GetInt32() != 0 || switched.GetProperty("median").ValueKind != JsonValueKind.Null
+            || switched.GetProperty("value").GetDouble() != 77 || switched.GetProperty("sources").GetArrayLength() != 2
+            || ambiguous.GetProperty("source").ValueKind != JsonValueKind.Null || ambiguous.GetProperty("value").ValueKind != JsonValueKind.Null
+            || chosen.GetProperty("value").GetDouble() != 61 || absent.GetProperty("count").GetInt32() != 0
+            || absent.GetProperty("value").ValueKind != JsonValueKind.Null)
+            throw new Exception("A switched or explicitly selected device must never inherit values from another source.");
+        var overlapping = await Baseline("2011-04-03", source: second);
+        if (overlapping.GetProperty("count").GetInt32() != 1 || overlapping.GetProperty("references")[0].GetProperty("day").GetString() != "2011-04-01")
+            throw new Exception("Explicit source selection must recover unambiguous readings from that source on overlapping days.");
+        var sleep = await Baseline("2011-03-29", "sleep");
+        if (sleep.GetProperty("unit").GetString() != "s" || sleep.GetProperty("median").GetDouble() != 24000
+            || sleep.GetProperty("mad").GetDouble() != 0 || sleep.GetProperty("robustZ").ValueKind != JsonValueKind.Null)
+            throw new Exception("The baseline API must preserve seconds and leave a constant reference unscored.");
     }
 }

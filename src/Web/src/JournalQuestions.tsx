@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "./data";
+import { BaselineDay } from "./BaselineDay";
 import { AnomalyDays } from "./AnomalyDays";
 import { BedroomTemperature } from "./BedroomTemperature";
 import { CorrelationExplorer } from "./CorrelationExplorer";
@@ -116,6 +117,7 @@ export function JournalQuestions({
         return;
       }
       if (
+        topic === "heart" ||
         topic === "anomalies" ||
         topic === "training" ||
         topic === "food" ||
@@ -178,19 +180,6 @@ export function JournalQuestions({
               ? labels.needFiveNights
               : Math.round(data.differenceMinutes) + " min",
           ],
-        ]);
-      } else {
-        const data = await api<{
-          count: number;
-          median: number | null;
-          value: number | null;
-        }>("/analyses/baseline?metric=rest&day=" + day);
-        const rate = (value: number | null) =>
-          value == null ? labels.unknown : value + " bpm";
-        setResult([
-          [labels.selectedDay, rate(data.value)],
-          [labels.referenceDays, data.count],
-          [labels.baselineMedian, rate(data.median)],
         ]);
       }
     } catch (reason) {
@@ -268,6 +257,7 @@ export function JournalQuestions({
         period.explicit && <small>{labels.questionBaselineWindow}</small>}
       {busy && <p role="status">{labels.calculating}</p>}
       {error && <p role="alert">{error}</p>}
+      {selection === "heart" && <BaselineDay day={day} query={period.search} />}
       {selection === "anomalies" && <AnomalyDays end={day} days={days} onDay={onDay} />}
       {selection === "energy" && <EnergyWeekdays day={day} days={days} />}
       {selection === "food" && <FoodHeadache day={day} days={days} />}
@@ -283,7 +273,7 @@ export function JournalQuestions({
         <div aria-live="polite">
           <h3>{questions[selection]}</h3>
           <small>
-            {labels.throughDay} {day} · {selection === "heart" ? 28 : days}{" "}
+            {labels.throughDay} {day} · {days}{" "}
             {labels.days}
           </small>
           <dl>

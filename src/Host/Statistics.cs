@@ -1,69 +1,13 @@
-using Dapper;
-using Npgsql;
-
 namespace Life;
 
 static class Statistics
 {
-    static readonly Dictionary<string, string> Columns = new()
-    {
-        ["sleep"] = "seconds",
-        ["hrv"] = "hrv",
-        ["rest"] = "\"restingHeart\"",
-        ["score"] = "score",
-    };
-
     public static void Map(RouteGroupBuilder api)
     {
         Correlations.Map(api);
         PeriodReports.Map(api);
         AnomalyReports.Map(api);
-        api.MapGet(
-            "/analyses/baseline",
-            async (string metric, DateOnly day, NpgsqlDataSource db, TimeZoneInfo zone) =>
-            {
-                if (!Columns.TryGetValue(metric, out var field))
-                    throw new ArgumentException("Unknown metric.");
-                await using var c = await db.OpenConnectionAsync();
-                var values = (
-                    await c.QueryAsync<double?>(
-                        "SELECT " + field + "::float8 FROM (" + Analysis.Daily + ") d ORDER BY day",
-                        Analysis.Parameters(
-                            new
-                            {
-                                from = day.AddDays(-28),
-                                to = day,
-                                zone = zone.Id,
-                            }
-                        )
-                    )
-                ).ToArray();
-                var previous = values.SkipLast(1).OfType<double>().ToArray();
-                double? median = null,
-                    mad = null,
-                    z = null;
-                if (previous.Length >= 14)
-                {
-                    median = Median(previous);
-                    mad = Median(previous.Select(v => Math.Abs(v - median.Value)).ToArray());
-                    if (mad > 0 && values[^1] is double now)
-                        z = .67448975 * (now - median) / mad;
-                }
-                return Results.Ok(
-                    new
-                    {
-                        metric,
-                        day,
-                        count = previous.Length,
-                        median,
-                        mad,
-                        value = values[^1],
-                        robustZ = z,
-                        method = "prior-28d-mad-v2",
-                    }
-                );
-            }
-        );
+        api.MapGet("/analyses/baseline", RecoveryBaseline.ReadDay);
     }
 
     internal static double Median(double[] values)

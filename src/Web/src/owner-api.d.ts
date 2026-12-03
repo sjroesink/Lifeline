@@ -463,6 +463,7 @@ export interface paths {
                 query: {
                     day: string;
                     metric: string;
+                    source?: string;
                 };
                 header?: never;
                 path?: never;
@@ -475,7 +476,9 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["BaselineReport"];
+                    };
                 };
                 /** @description Owner sign-in required. */
                 401: {
@@ -3865,6 +3868,27 @@ export interface components {
             localVision: boolean;
             speech: boolean;
         };
+        BaselineReport: {
+            /** Format: int32 */
+            count: number | string;
+            /** Format: date */
+            day: string;
+            /** Format: double */
+            mad: null | number | string;
+            /** Format: double */
+            median: null | number | string;
+            method: string;
+            metric: string;
+            references: components["schemas"]["Reference"][];
+            /** Format: double */
+            robustZ: null | number | string;
+            /** Format: uuid */
+            source: null | string;
+            sources: components["schemas"]["SourceOption"][];
+            unit: string;
+            /** Format: double */
+            value: null | number | string;
+        };
         CorrelationAxis: {
             dataset?: null | string;
             metric?: null | string;
@@ -4169,6 +4193,12 @@ export interface components {
             /** Format: double */
             servings: number | string;
         };
+        Reference: {
+            /** Format: date */
+            day: string;
+            /** Format: double */
+            value: number | string;
+        };
         RoutePeriod: {
             /** Format: date */
             from: string;
@@ -4330,6 +4360,11 @@ export interface components {
             startDay: string;
             token: null | string;
             unitAttribute?: null | string;
+        };
+        SourceOption: {
+            /** Format: uuid */
+            id: string;
+            label: string;
         };
         SourceStatus: {
             attribute: null | string;

@@ -737,7 +737,16 @@
   "scatterPlot": "Spreiding van de gekoppelde metingen",
   "pairedReadings": "Bekijk de meetwaarden per dagpaar",
   "correlationCaution": "Een positieve ρ betekent dat hogere waarden vaak samengaan, een negatieve ρ dat hogere waarden bij de ene meting samengaan met lagere bij de andere. Bij minder dan vijf paren of een constante reeks ontbreekt ρ. Het interval gebruikt blokken van zeven dagen. Seizoen, ziekte en training kunnen beide reeksen beïnvloeden. Veel combinaties bekijken vergroot de kans op toevallige patronen.",
-  "heartQuestion": "Hoe verhoudt mijn rusthartslag zich tot de voorgaande vier weken?",
+  "heartQuestion": "Hoe verhoudt mijn rusthartslag, HRV, slaapduur of slaapscore zich tot de voorgaande vier weken?",
+  "baselineMetricTerms": {
+    "rest": ["rusthartslag", "hartslag", "rustpols"],
+    "hrv": ["hrv", "hartslagvariabiliteit"],
+    "sleep": ["slaapduur", "slaaptijd"],
+    "score": ["slaapscore"]
+  },
+  "uniqueDailyReadings": "Automatisch op basis van eenduidige dagen",
+  "baselineBySource": "De referentie gebruikt eerdere metingen van dezelfde bron. De mediaan en spreiding verschijnen vanaf 14 bruikbare dagen in de voorafgaande 28 kalenderdagen. Kies een bron om ook de dagen te bekijken waarop twee apparaten hebben gemeten.",
+  "viewReferenceDays": "Bekijk de gebruikte referentiedagen",
   "illnessQuestion": "Hoe veranderde mijn rusthartslag in de week voordat ik ziek werd?",
   "illnessStarts": "Geregistreerde begindagen",
   "eligibleEpisodes": "Begindagen met een bruikbare referentie",
