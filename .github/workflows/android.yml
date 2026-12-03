@@ -22,4 +22,4 @@ jobs:
         with:
           persist-credentials: false
       - name: Compile the app and device tests
-        run: JAVA_HOME="$JAVA_HOME_17_X64" ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease
+        run: JAVA_HOME="$JAVA_HOME_17_X64" bash ci-build.sh :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease

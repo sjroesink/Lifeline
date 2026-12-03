@@ -6,7 +6,7 @@ plugins {
     id("com.google.devtools.ksp") version "2.1.21-2.0.2"
 }
 
-val releaseVersion = providers.gradleProperty("lifelineVersion").orElse("0.1.0").get()
+val releaseVersion = providers.gradleProperty("lifelineVersion").orElse("0.1.1").get()
 val parts = Regex("""(0|[1-9]\d{0,3})\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})""")
     .matchEntire(releaseVersion)?.destructured ?: error("Use a numeric major.minor.patch Android version.")
 val (major, minor, patch) = parts

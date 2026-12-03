@@ -19,7 +19,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30af803 # v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
       - name: Build the tagged release
@@ -32,7 +32,7 @@ jobs:
             "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'build-tools;35.0.0'
           fi
           ORG_GRADLE_PROJECT_lifelineVersion="$version" JAVA_HOME="$JAVA_HOME_17_X64" \
-            ./gradlew --no-daemon :app:assembleRelease :app:lintRelease
+            bash ci-build.sh --no-daemon :app:assembleRelease :app:lintRelease
           package=$("$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging app/build/outputs/apk/release/app-release-unsigned.apk | sed -n '1p')
           [[ "$package" == *"name='ink.roes.lifeline'"* && "$package" == *"versionName='$version'"* ]]
       - name: Sign and verify the APK
