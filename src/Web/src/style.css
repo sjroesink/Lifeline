@@ -217,6 +217,11 @@ h3 {
 .period-table small {
   display: block;
 }
+.calendar-coverage {
+  display: block;
+  width: min(100%, 8rem);
+  height: 0.65rem;
+}
 .period-table {
   table-layout: fixed;
   overflow-wrap: anywhere;

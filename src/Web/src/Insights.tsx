@@ -1,6 +1,7 @@
 import labels from "./locales/nl.json";
 import { ExperimentPanel } from "./ExperimentPanel";
 import { PeriodComparison } from "./PeriodComparison";
+import { RecoveryYearPanel } from "./RecoveryYearPanel";
 import { JournalQuestions } from "./JournalQuestions";
 import { ScreenSleep } from "./ScreenTime";
 import { useEffect, useState } from "react";
@@ -134,6 +135,7 @@ export function Insights({
         </p>
       </section>
       <PeriodComparison key={day} day={day} />
+      <RecoveryYearPanel key={"calendar-" + day} day={day} zone={zone} />
       <ScreenSleep key={"screen-" + day + "-" + days} day={day} days={days} zone={zone} />
       <ExperimentPanel />
       <JournalQuestions key={day + days} day={day} days={days} zone={zone} onDay={onDay} />

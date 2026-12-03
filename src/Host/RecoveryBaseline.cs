@@ -47,6 +47,8 @@ sealed class RecoveryBaseline
         return new(rows.ToArray());
     }
 
+    internal bool HasMultipleSources(DateOnly day) => byDay[day].Count() > 1;
+
     internal Reading? On(DateOnly day, Guid? selected)
     {
         var candidates = byDay[day];

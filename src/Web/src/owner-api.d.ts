@@ -862,6 +862,52 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/analyses/recovery-year": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query: {
+                    metric: string;
+                    source?: string;
+                    year: number | string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RecoveryYear"];
+                    };
+                };
+                /** @description Owner sign-in required. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/analyses/rest-before-illness": {
         parameters: {
             query?: never;
@@ -3891,6 +3937,18 @@ export interface components {
             /** Format: double */
             value: null | number | string;
         };
+        CalendarCoverage: {
+            /** Format: int32 */
+            available: number;
+            /** Format: int32 */
+            elapsed: number;
+            /** Format: double */
+            median: null | number | string;
+            /** Format: int32 */
+            missing: number;
+            /** Format: int32 */
+            overlapping: number;
+        };
         CorrelationAxis: {
             dataset?: null | string;
             metric?: null | string;
@@ -4200,6 +4258,27 @@ export interface components {
             observedAt: string;
             /** Format: double */
             servings: number | string;
+        };
+        RecoveryMonth: {
+            coverage: components["schemas"]["CalendarCoverage"];
+            /** Format: int32 */
+            month: number;
+        };
+        RecoveryYear: {
+            metric: string;
+            /** Format: int32 */
+            minimumDays: number;
+            months: components["schemas"]["RecoveryMonth"][];
+            /** Format: uuid */
+            source: null | string;
+            sources: components["schemas"]["SourceOption"][];
+            /** Format: date */
+            through: string;
+            total: components["schemas"]["CalendarCoverage"];
+            unit: string;
+            /** Format: int32 */
+            year: number;
+            zone: string;
         };
         Reference: {
             /** Format: date */

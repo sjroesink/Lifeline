@@ -5,12 +5,15 @@ namespace Life;
 
 static class PeriodReports
 {
+    internal const int MinimumDays = 5;
+
     record Metric(string Key, string Unit, int N, int Missing, double? Median, double? Mean);
 
     record Period(DateOnly From, DateOnly To, int Days, Metric[] Metrics);
 
     public static void Map(RouteGroupBuilder api)
     {
+        api.MapGet("/analyses/recovery-year", RecoveryCalendar.Read);
         api.MapGet(
             "/analyses/periods",
             async (
@@ -51,8 +54,8 @@ static class PeriodReports
                                 metric.Value,
                                 values.Length,
                                 days.Length - values.Length,
-                                values.Length >= 5 ? Statistics.Median(values) : null,
-                                values.Length >= 5 ? values.Average() : null
+                                values.Length >= MinimumDays ? Statistics.Median(values) : null,
+                                values.Length >= MinimumDays ? values.Average() : null
                             );
                         })
                         .ToArray();
@@ -76,7 +79,7 @@ static class PeriodReports
                     {
                         method = "daily-period-summary-v1",
                         zone = zone.Id,
-                        minimumDays = 5,
+                        minimumDays = MinimumDays,
                         selected,
                         reference,
                         differences,
