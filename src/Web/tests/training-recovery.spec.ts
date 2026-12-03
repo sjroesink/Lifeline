@@ -11,9 +11,8 @@ test("the owner sees sleep coverage and can switch the recovery outcome to energ
   await page
     .getByRole("button", { name: labels.trainingRecoveryQuestion })
     .click();
-  await expect(
-    page.getByText(labels.needFiveNights, { exact: true }),
-  ).toBeVisible();
+  const difference = page.getByText(labels.trainingDifference, { exact: true }).locator("..").locator("dd");
+  await expect(difference).toHaveText(labels.needFiveNights);
   await page.getByText(labels.trainingCoverage, { exact: true }).click();
   await expect(
     page.getByText(labels.missingWakeWindow).locator("..").locator("dd"),
