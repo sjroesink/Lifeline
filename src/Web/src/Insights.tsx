@@ -14,7 +14,7 @@ export function Insights({
   day,
   zone,
 }: {
-  onDay: (d: string) => void;
+  onDay: (d: string, night?: boolean) => void;
   day: string;
   zone: string;
 }) {
@@ -82,7 +82,7 @@ export function Insights({
                   key={r.day}
                   aria-label={r.day + " · " + duration(r.seconds)}
                   title={r.day + " · " + duration(r.seconds)}
-                  onClick={() => onDay(r.day)}
+                  onClick={() => onDay(r.day, true)}
                   style={{
                     height:
                       r.seconds == null
@@ -136,7 +136,7 @@ export function Insights({
       <PeriodComparison key={day} day={day} />
       <ScreenSleep key={"screen-" + day + "-" + days} day={day} days={days} zone={zone} />
       <ExperimentPanel />
-      <JournalQuestions key={day + days} day={day} days={days} zone={zone} />
+      <JournalQuestions key={day + days} day={day} days={days} zone={zone} onDay={onDay} />
     </>
   );
 }

@@ -35,6 +35,12 @@ Open **Vandaag → Mijn recepten → Bereid recept vastleggen**. Enter the ingre
 
 The meal stores a copy of the original ingredients and yield. A serving assumes the batch was evenly divided. Known ingredient weights are scaled and marked as estimates. Unknown weights stay empty. Changing a preparation later affects portions created from it in the future. Open **Portie uit recept** on a saved meal to recalculate its ingredients from its own copy. Both records can be corrected, deleted and exported individually. Preparing a batch and logging a serving from the offline journal work after initial sign-in. Searching past batches requires a connection to Lifeline.
 
+### Review meal nutrition across days
+
+In **Inzichten**, ask a dated question such as *Hoeveel eiwit at ik vorige maand?* and select the meal nutrition report. Choose energy, protein, carbohydrate or fat. Each day shows the subtotal from known ingredient weights and nutrient values. Select the date to open the journal and use **Voedingsdagboek bevestigen** after checking the meals and snacks for that day.
+
+The daily mean uses confirmed days with complete coverage for the selected nutrient. A confirmed day without meals contributes zero. Unconfirmed days, meals without ingredient lists and missing weights or nutrient values remain visible in the coverage table. Recipe preparation and drinks logged separately are outside the calculation. The optional MCP preview shares the period mean and coverage counts for one nutrient.
+
 ## Connect data sources
 
 ### Test Garmin locally on Windows

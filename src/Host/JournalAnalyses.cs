@@ -16,6 +16,7 @@ static class JournalAnalyses
 
     internal static void Map(RouteGroupBuilder api)
     {
+        api.MapGet("/analyses/meal-nutrition", MealNutrition.Read).Produces<MealNutritionReport>().Produces(400);
         api.MapGet(
             "/analyses/training-recovery",
             (

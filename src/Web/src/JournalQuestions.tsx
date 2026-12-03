@@ -3,6 +3,7 @@ import { api } from "./data";
 import { BedroomTemperature } from "./BedroomTemperature";
 import { CorrelationExplorer } from "./CorrelationExplorer";
 import { FoodHeadache } from "./FoodHeadache";
+import { MealNutrition } from "./MealNutrition";
 import { TrainingRecovery } from "./TrainingRecovery";
 import { questionRange } from "./questionRange";
 import { SeriesQuestion, seriesOperations } from "./SeriesQuestion";
@@ -12,6 +13,7 @@ import labels from "./locales/nl.json";
 const questions = {
   training: labels.trainingRecoveryQuestion,
   food: labels.foodHeadacheQuestion,
+  nutrition: labels.mealNutritionQuestion,
   caffeine: labels.caffeineQuestion,
   correlation: labels.correlationQuestion,
   heart: labels.heartQuestion,
@@ -31,10 +33,12 @@ export function JournalQuestions({
   day: anchor,
   days: defaultDays,
   zone,
+  onDay,
 }: {
   day: string;
   days: number;
   zone: string;
+  onDay: (day: string) => void;
 }) {
   const [query, setQuery] = useState("");
   const [selection, setSelection] = useState<Topic | null>(null);
@@ -132,6 +136,7 @@ export function JournalQuestions({
       if (
         topic === "training" ||
         topic === "food" ||
+        topic === "nutrition" ||
         topic === "energy" ||
         topic === "temperature" ||
         topic === "correlation"
@@ -282,6 +287,7 @@ export function JournalQuestions({
       {error && <p role="alert">{error}</p>}
       {selection === "energy" && <EnergyWeekdays day={day} days={days} />}
       {selection === "food" && <FoodHeadache day={day} days={days} />}
+      {selection === "nutrition" && <MealNutrition end={day} days={days} query={period.search} onDay={onDay} />}
       {selection === "training" && <TrainingRecovery day={day} days={days} />}
       {selection === "correlation" && (
         <CorrelationExplorer day={day} days={days} />

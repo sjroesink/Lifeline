@@ -699,6 +699,59 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/analyses/meal-nutrition": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query: {
+                    days: number | string;
+                    end: string;
+                    nutrient: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MealNutritionReport"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Owner sign-in required. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/analyses/periods": {
         parameters: {
             query?: never;
@@ -3797,6 +3850,39 @@ export interface components {
         JsonElement: unknown;
         Login: {
             password: string;
+        };
+        MealNutritionDay: {
+            confirmed: boolean;
+            day: string;
+            /** Format: int32 */
+            estimatedIngredients: number | string;
+            /** Format: int32 */
+            ingredients: number | string;
+            /** Format: double */
+            knownAmount: null | number | string;
+            /** Format: int32 */
+            knownIngredients: number | string;
+            /** Format: int32 */
+            meals: number | string;
+            /** Format: double */
+            total?: null | number | string;
+            /** Format: int32 */
+            unlistedMeals: number | string;
+        };
+        MealNutritionReport: {
+            /** Format: int32 */
+            completeDays: number | string;
+            /** Format: double */
+            dailyMean: null | number | string;
+            days: components["schemas"]["MealNutritionDay"][];
+            /** Format: date */
+            from: string;
+            method: string;
+            nutrient: string;
+            /** Format: date */
+            to: string;
+            unit: string;
+            zone: string;
         };
         MealPixels: {
             /** Format: int32 */

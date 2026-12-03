@@ -730,6 +730,7 @@ try
         await CorrelationChecks.Run(http, sql, garmin, ha);
         await DailyRecoveryChecks.Run(http, sql, db, garmin, ha);
         await PeriodReportChecks.Run(http, sql, garmin, ha);
+        await MealNutritionChecks.Run(http);
         await AnomalyChecks.Run(http, sql, garmin, ha);
         await CoverageReportChecks.Run(http, sql, ha, garmin);
         await GarminRecoveryCoverageChecks.Run(http, sql, garmin, ha);

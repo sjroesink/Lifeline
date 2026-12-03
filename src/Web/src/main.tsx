@@ -674,18 +674,15 @@ function App() {
             <section className="panel">
               <h2>{labels.entries}</h2>
               {list}
-              <button
-                onClick={() =>
-                  setEditing({
-                    type: "complete",
-                    values: { day },
-                    zone,
-                    moment: momentFromWall(day + "T23:59", zone),
-                  })
-                }
-              >
-                {labels.drinksComplete}
-              </button>
+              {[
+                ["complete", labels.drinksComplete],
+                ["journal.food_complete", labels.confirmFoodDay],
+              ].map(([type, label]) => (
+                <button key={type} onClick={() => setEditing({
+                  type, values: { day }, zone,
+                  moment: momentFromWall(day + "T23:59", zone),
+                })}>{label}</button>
+              ))}
             </section>
           </>
         )}
@@ -719,10 +716,10 @@ function App() {
           <Insights
             day={day}
             zone={zone}
-            onDay={(d) => {
+            onDay={(d, night = false) => {
               pickDay(d);
               setPage("timeline");
-              setNight(true);
+              setNight(night);
             }}
           />
         )}

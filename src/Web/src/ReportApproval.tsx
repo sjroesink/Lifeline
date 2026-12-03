@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api } from "./data";
 import labels from "./locales/nl.json";
 
@@ -29,4 +29,34 @@ export function ReportApproval({ preview, client }: { preview: Preview; client: 
     </label>}
     {error && <p role="alert">{error}</p>}
   </>;
+}
+
+export function ShareReport({ title, preview }: { title: string; preview: Preview }) {
+  const [open, setOpen] = useState(false);
+  const [clients, setClients] = useState<string[]>();
+  const [client, setClient] = useState("");
+  const [error, setError] = useState("");
+  useEffect(() => {
+    if (!open) return;
+    let active = true;
+    setError("");
+    setClients(undefined);
+    setClient("");
+    api<string[]>("/mcp/clients").then(ids => { if (active) setClients(ids); })
+      .catch((e: Error) => { if (active) setError(e.message); });
+    return () => { active = false; };
+  }, [open]);
+  return <details onToggle={e => setOpen(e.currentTarget.open)}>
+    <summary>{title}</summary>
+    {open && clients && <>
+      <label>{labels.reportRecipient}
+        <select value={client} onChange={e => setClient(e.target.value)}>
+          <option value="">{labels.localStdioClient}</option>
+          {clients.map(id => <option key={id} value={id}>{id}</option>)}
+        </select>
+      </label>
+      <ReportApproval key={JSON.stringify([client, preview])} preview={preview} client={client} />
+    </>}
+    {error && <p role="alert">{error}</p>}
+  </details>;
 }
