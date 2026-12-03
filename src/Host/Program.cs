@@ -164,6 +164,14 @@ app.MapOpenApi("/api/v1/openapi/{documentName}.json").RequireAuthorization();
 var api = app.MapGroup("/api/v1").RequireAuthorization();
 api.MapGet("/mcp/clients", () => mcp.Clients);
 api.MapGet("/session", () => new OwnerSession("owner", zone.Id));
+api.MapGet("/maintenance/backup-status", async (NpgsqlDataSource database, CancellationToken ct) =>
+{
+    await using var connection = await database.OpenConnectionAsync(ct);
+    return await connection.QuerySingleAsync<BackupStatus>(new CommandDefinition("""
+        SELECT now() AS CheckedAt,last_backup_at AS LastBackupAt,last_verified_restore_at AS LastVerifiedRestoreAt,
+            verified_snapshot_at AS VerifiedSnapshotAt FROM maintenance_status WHERE singleton
+        """, cancellationToken: ct));
+});
 api.MapPost("/logout", async (HttpContext ctx) =>
 {
     await ctx.SignOutAsync();

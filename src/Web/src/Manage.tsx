@@ -11,6 +11,7 @@ import {
   localDate,
 } from "./data";
 import { ReportShare } from "./ReportShare";
+import { BackupStatusPanel } from "./BackupStatusPanel";
 import { SourceCoverage } from "./SourceCoverage";
 import { GarminAccount } from "./GarminAccount";
 import { GarminFileImport } from "./GarminFiles";
@@ -645,6 +646,7 @@ export function Manage({
       </section>
       <section className="panel">
         <h2>{labels.myData}</h2>
+        <BackupStatusPanel zone={zone} />
         <div className="actions">
           <a className="button" href="/api/v1/archive" download>
             {labels.downloadCsv}

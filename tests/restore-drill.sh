@@ -68,12 +68,19 @@ for id in "$photo_keep" "$photo_remove"; do
     "${request[@]}" -d @- "$base/entries" > /dev/null
 done
 photo_hash=$("${request[@]}" "$base/entries/$photo_keep/photo" | sha256sum)
+if RESTIC_REPOSITORY="$scratch/missing" sh deploy/backup.sh; then
+  echo 'A missing restic repository must fail the backup.' >&2; exit 1
+fi
+"${request[@]}" "$base/maintenance/backup-status" | jq -e '.lastBackupAt == null and .lastVerifiedRestoreAt == null'
 sh deploy/backup.sh
 # Preserve the first same-day snapshot across the production retention policy.
 first=$(restic snapshots --json | jq -er '.[0].id')
 restic tag --add drill-baseline "$first"
 snapshot=$(restic snapshots --json --tag drill-baseline | jq -er '.[0].id')
 [[ $(restic dump "$snapshot" /app-image.id) == "$original_image" ]]
+captured=$(restic dump "$snapshot" /backup-time)
+"${request[@]}" "$base/maintenance/backup-status" | jq -e --arg captured "$captured" \
+  '.lastBackupAt == $captured and .lastVerifiedRestoreAt == null'
 docker compose up -d --no-build --no-deps --pull never app
 ready 5080
 [[ $(app_image) != "$original_image" ]]
@@ -92,9 +99,12 @@ restic check --read-data
 
 export COMPOSE_PROJECT_NAME=lifeline-ci-recovery LIFE_PORT=5081
 start=$SECONDS
-sh deploy/restore.sh "$snapshot"
+LIFE_DRILL_SOURCE_PROJECT=lifeline-ci LIFE_DRILL_SOURCE_CONTEXT=default sh deploy/restore.sh "$snapshot"
 base='http://127.0.0.1:5081/api/v1'
 ready 5081
+"${request[@]}" "$base/maintenance/backup-status" | jq -e '.lastBackupAt == null and .lastVerifiedRestoreAt == null'
+"${request[@]}" "http://127.0.0.1:5080/api/v1/maintenance/backup-status" | jq -e --arg captured "$captured" \
+  '.verifiedSnapshotAt == $captured and .lastVerifiedRestoreAt != null and .lastBackupAt >= $captured'
 [[ $(sql -c "SELECT count(*) FROM mobile_devices") == 0 ]]
 [[ $(sql -c "SELECT count(*) FROM mobile_pairing") == 0 ]]
 [[ $(sql -c "SELECT count(*) FROM route_points WHERE observed_ms=1735819200000") == 0 ]]

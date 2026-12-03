@@ -332,6 +332,12 @@ try
                 await File.WriteAllTextAsync(destination, schema);
         }
         await MobileDeviceChecks.Run(http, sql);
+        var maintenance = await http.GetFromJsonAsync<JsonElement>("maintenance/backup-status");
+        Check(maintenance.EnumerateObject().Select(p => p.Name).ToHashSet().SetEquals([
+                "checkedAt", "lastBackupAt", "lastVerifiedRestoreAt", "verifiedSnapshotAt"])
+            && maintenance.GetProperty("lastBackupAt").ValueKind == JsonValueKind.Null
+            && maintenance.GetProperty("lastVerifiedRestoreAt").ValueKind == JsonValueKind.Null,
+            "owner backup status reports only timestamps and starts without local evidence");
         var mealId = Guid.NewGuid();
         var portions = JsonSerializer.Deserialize<JsonElement>(
             """[{"name":"oats"},{"name":"milk","grams":80,"portionOrigin":"estimated","kcal":65,"nutritionOrigin":"reference","reference":"fixture label v1"}]"""

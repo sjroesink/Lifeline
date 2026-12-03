@@ -1,6 +1,6 @@
 services:
   db:
-    image: postgres:18.7-bookworm
+    image: ${LIFELINE_POSTGRES_IMAGE:-postgres:18.7-bookworm}
     restart: unless-stopped
     environment:
       POSTGRES_DB: life

@@ -6,6 +6,7 @@ using Microsoft.OpenApi;
 namespace Life;
 
 sealed record OwnerSession(string Owner, string Zone);
+sealed record BackupStatus(DateTime CheckedAt, DateTime? LastBackupAt, DateTime? LastVerifiedRestoreAt, DateTime? VerifiedSnapshotAt);
 sealed record SavedEntry(Guid Id);
 [JsonNumberHandling(JsonNumberHandling.Strict)]
 sealed record EntryReceipt(int Version);

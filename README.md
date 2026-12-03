@@ -189,6 +189,10 @@ PostgreSQL stores versioned entry types, revisions, normalized observations, sou
 
 ### Nightly backups on Linux
 
+**Beheer → Mijn gegevens → Back-ups en herstelproeven** shows the capture time and age of the last successful encrypted backup reported by this installation. A successful restore drill is listed separately with the capture time of the snapshot it tested. Older scripts and external backup tools do not report these timestamps. An empty field means that no result has been reported.
+
+To record a drill, use a fresh recovery project, an unused loopback port and the source project's restic settings. Run `COMPOSE_PROJECT_NAME=lifeline-drill LIFE_PORT=5081 LIFE_DRILL_SOURCE_PROJECT=lifeline sh deploy/restore.sh SNAPSHOT_ID`, substituting your actual project names, port and snapshot ID. When running on a separate recovery host, set `LIFE_DRILL_SOURCE_CONTEXT` to an existing Docker context for the source host. Use a snapshot made with the status-aware app and backup script. The drill uses this repository's Compose file, fresh named volumes and the source project's PostgreSQL image. It checks the recovered app image, readiness, installation identity, paused integrations and absence of mobile credentials before recording the result on the source. The recovered installation starts with empty operational timestamps. Allow disk space for the separate copy and keep it private. The source's backup schedule is independent of the drill.
+
 The supplied systemd user timer runs at 02:00 UTC. A missed run starts when the timer becomes active again. A failed service retries after 15 minutes, up to three starts in six hours. Run it as the account that manages the Compose project and has access to Docker, the initialized restic repository and its password file. [systemd timer behavior](https://www.freedesktop.org/software/systemd/man/latest/systemd.timer.html#Persistent=)
 
 From the repository, install the units and open the backup settings:

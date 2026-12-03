@@ -7,6 +7,29 @@ cd "$(dirname "$0")/.."
 : "${LIFE_PORT:?Choose an available loopback port}"
 snapshot=${1:?Provide a snapshot ID}
 case "$COMPOSE_PROJECT_NAME" in *[!a-z0-9_-]*|'') exit 2;; esac
+source_project=${LIFE_DRILL_SOURCE_PROJECT:-}
+source_docker() {
+  if [ -n "${LIFE_DRILL_SOURCE_CONTEXT:-}" ]; then
+    docker --context "$LIFE_DRILL_SOURCE_CONTEXT" "$@"
+  else
+    docker "$@"
+  fi
+}
+if [ -n "$source_project" ]; then
+  case "$source_project" in *[!a-z0-9_-]*) echo 'Invalid source project name.' >&2; exit 2;; esac
+  [ "$source_project" != "$COMPOSE_PROJECT_NAME" ] || { echo 'Choose a separate recovery project.' >&2; exit 2; }
+  source_db=$(source_docker ps -q --filter "label=com.docker.compose.project=$source_project" --filter "label=com.docker.compose.service=db")
+  : "${source_db:?Start the source project before recording a recovery drill}"
+  # Production overrides can bind live host directories. The drill uses fresh project volumes.
+  export COMPOSE_FILE="$PWD/compose.yaml"
+  LIFELINE_POSTGRES_IMAGE=$(source_docker container inspect --format '{{.Config.Image}}' "$source_db")
+  export LIFELINE_POSTGRES_IMAGE
+  for volume in "${COMPOSE_PROJECT_NAME}_database" "${COMPOSE_PROJECT_NAME}_keys"; do
+    if docker volume inspect "$volume" >/dev/null 2>&1; then
+      echo 'The recovery project requires unused database and key volumes.' >&2; exit 1
+    fi
+  done
+fi
 volumes=$(docker volume ls -q --filter "label=com.docker.compose.project=$COMPOSE_PROJECT_NAME")
 containers=$(docker compose ps -aq)
 if [ -n "$volumes" ] || [ -n "$containers" ]; then
@@ -14,13 +37,16 @@ if [ -n "$volumes" ] || [ -n "$containers" ]; then
 fi
 umask 077
 staging=$(mktemp -d)
-trap 'rm -f "$staging/database.dump" "$staging/keys.tar" "$staging/latest-keys.tar" "$staging/app-image.id" "$staging/app-image.tar"; rmdir "$staging"' EXIT
-restic restore "$snapshot" --target "$staging" --include /database.dump --include /keys.tar --include /app-image.id --include /app-image.tar
+trap 'rm -f "$staging/database.dump" "$staging/keys.tar" "$staging/latest-keys.tar" "$staging/app-image.id" "$staging/app-image.tar" "$staging/backup-time"; rmdir "$staging"' EXIT
+restic restore "$snapshot" --target "$staging" --include /database.dump --include /keys.tar --include /app-image.id --include /app-image.tar --include /backup-time
 if [ ! -s "$staging/database.dump" ] || [ ! -s "$staging/keys.tar" ]; then
   echo 'The snapshot is missing its database dump or key archive.' >&2
   exit 1
 fi
 restic dump --tag daglicht latest /keys.tar > "$staging/latest-keys.tar"
+if [ -n "$source_project" ] && { [ ! -s "$staging/backup-time" ] || [ ! -s "$staging/app-image.id" ]; }; then
+  echo 'Recording a drill requires a snapshot with its capture time and application image.' >&2; exit 1
+fi
 pull_policy=missing
 if [ -e "$staging/app-image.id" ] || [ -e "$staging/app-image.tar" ]; then
   image=$(cat "$staging/app-image.id")
@@ -47,5 +73,29 @@ docker compose run --pull "$pull_policy" --rm --no-deps -T --entrypoint tar app 
 # Apply later erasures before the restored application becomes accessible.
 docker compose run --pull "$pull_policy" --rm --no-deps -T --entrypoint tar app -C /state/keys -xf - ./privacy < "$staging/latest-keys.tar"
 docker compose exec -T db psql -v ON_ERROR_STOP=1 -U life -d life -c 'UPDATE sources SET paused=true'
+# Operational timestamps belong to the running installation that recorded them.
+has_status=$(docker compose exec -T db psql -XAt -v ON_ERROR_STOP=1 -U life -d life -c "SELECT to_regclass('public.maintenance_status') IS NOT NULL")
+if [ "$has_status" = t ]; then
+  docker compose exec -T db psql -Xq -v ON_ERROR_STOP=1 -U life -d life -c 'UPDATE maintenance_status SET last_backup_at=NULL,last_verified_restore_at=NULL,verified_snapshot_at=NULL'
+fi
 docker compose up -d --no-deps --no-build --pull never app
+if [ -n "$source_project" ]; then
+  restored_app=$(docker compose ps -q app)
+  [ "$(docker container inspect --format '{{.Image}}' "$restored_app")" = "$image" ] ||
+    { echo 'The recovery application image differs from the snapshot.' >&2; exit 1; }
+  curl --retry 20 --retry-all-errors --retry-delay 2 -fsS "http://127.0.0.1:$LIFE_PORT/health/ready" > /dev/null
+  restored_id=$(docker compose exec -T db psql -XAt -v ON_ERROR_STOP=1 -U life -d life -c \
+    "SELECT installation_id FROM maintenance_status WHERE singleton AND NOT EXISTS(SELECT FROM sources WHERE NOT paused)
+     AND NOT EXISTS(SELECT FROM mobile_devices) AND NOT EXISTS(SELECT FROM mobile_pairing)")
+  : "${restored_id:?The recovered installation did not pass the integration and device checks}"
+  recorded=$(source_docker exec -i "$source_db" psql -XAtq -v ON_ERROR_STOP=1 -U life -d life \
+    -v restored_id="$restored_id" -v captured="$(cat "$staging/backup-time")" <<'SQL'
+UPDATE maintenance_status SET last_verified_restore_at=now(),verified_snapshot_at=:'captured'::timestamptz
+WHERE singleton AND installation_id=:'restored_id'::uuid AND last_backup_at>=:'captured'::timestamptz
+RETURNING 'verified';
+SQL
+  )
+  [ "$recorded" = verified ] || { echo 'The source installation did not match the recovered backup.' >&2; exit 1; }
+  echo 'Recorded the successful recovery drill in the source installation.'
+fi
 echo 'Sources are paused. Verify row counts, erasures and a known night before reconnecting them.'
