@@ -545,6 +545,7 @@ try
         var photos = new MealPhotoChecks();
         await photos.Seed(http);
         var thermostat = await HomeFieldChecks.Run(http, sql, today);
+        await HomeEntityHistoryChecks.Run(http, sql, thermostat);
         var recipes = new RecipeChecks();
         await recipes.Seed(http);
         Check(await sql.ExecuteScalarAsync<bool>("""
@@ -590,6 +591,7 @@ try
         await ExperimentChecks.VerifySeries(http, seriesExperiment);
         Check(await sql.ExecuteScalarAsync<bool>("SELECT EXISTS(SELECT FROM home_attributes WHERE source_id=@thermostat AND attribute_name='current_temperature' AND unit_attribute='temperature_unit')", new { thermostat }),
             "Portable import preserves the selected thermostat field and unit source.");
+        await HomeEntityHistoryChecks.VerifyStored(sql, thermostat);
         Check(await sql.ExecuteScalarAsync<int>("SELECT count(*) FROM screen_intervals")==2,
             "Portable import restores both retained phone intervals and honors a newer screen erasure.");
         Check((await http.GetFromJsonAsync<RouteTotals>("routes/summary?from=2026-03-28&to=2026-03-30"))!.Points==1,

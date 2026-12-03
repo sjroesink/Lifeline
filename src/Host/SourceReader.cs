@@ -29,7 +29,8 @@ sealed class SourceReader(
         cachedSecret;
     DateTime tokenUntil;
 
-    public async Task<List<Batch>> Fetch(SourceRow source, DateOnly day, CancellationToken ct)
+    public async Task<List<Batch>> Fetch(SourceRow source, DateOnly day, CancellationToken ct,
+        IReadOnlyList<HomeEntityPeriod>? earlierEntities = null)
     {
         using var client = factory.CreateClient("sources");
         if (source.Kind is "weather" or "air")
@@ -39,24 +40,35 @@ sealed class SourceReader(
         {
             var key = keys.CreateProtector("source-credentials").Unprotect(source.Secret);
             var end = Database.Midnight(day.AddDays(1), zone);
-            var path =
-                "/api/history/period/"
-                + Uri.EscapeDataString(midnight.ToString("O"))
-                + "?filter_entity_id="
-                + Uri.EscapeDataString(source.Entity)
-                + "&end_time="
-                + Uri.EscapeDataString(end.ToString("O"))
-                + "&significant_changes_only=0";
-            var data = await Read(client, source.BaseUrl + path, key, ct);
-            var history = ParseHome(data, source);
-            if (history.Points.Count == 0 && end < DateTime.UtcNow)
+            var start = midnight;
+            var batches = new List<Batch>();
+            foreach (var period in earlierEntities ?? [])
             {
-                // Recorder statistics identified by the entity describe its main state.
-                if (source.Attribute != null)
-                    return [history, new("hourly-unsupported", JsonSerializer.SerializeToElement(Array.Empty<object>()), [])];
-                return [history, await HomeStatistics.Read(source, key, midnight, end, ct)];
+                if (period.Until <= start) continue;
+                var until = period.Until < end ? period.Until : end;
+                await ReadWindow(source with { Entity = period.Entity }, start, until);
+                start = until;
+                if (start == end) break;
             }
-            return [history];
+            if (start < end) await ReadWindow(source, start, end);
+            return batches;
+
+            async Task ReadWindow(SourceRow mapped, DateTime from, DateTime until)
+            {
+                var path = "/api/history/period/" + Uri.EscapeDataString(from.ToString("O"))
+                    + "?filter_entity_id=" + Uri.EscapeDataString(mapped.Entity)
+                    + "&end_time=" + Uri.EscapeDataString(until.ToString("O"))
+                    + "&significant_changes_only=0";
+                var data = await Read(client, mapped.BaseUrl + path, key, ct);
+                var bounded = earlierEntities is { Count: > 0 };
+                var history = ParseHome(data, mapped, bounded ? from : null, bounded ? until : null);
+                batches.Add(history);
+                if (history.Points.Count > 0 || until >= DateTime.UtcNow) return;
+                // Recorder statistics describe the main state, even for an entity with numeric attributes.
+                batches.Add(mapped.Attribute != null
+                    ? new("hourly-unsupported", JsonSerializer.SerializeToElement(Array.Empty<object>()), [])
+                    : await HomeStatistics.Read(mapped, key, from, until, ct));
+            }
         }
         var date = day.ToString("yyyy-MM-dd");
         Task<JsonElement> Get(string path) => Garmin(client, source.BaseUrl, source.Secret, path, ct);
@@ -143,7 +155,7 @@ sealed class SourceReader(
         data.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined
         || data.ValueKind == JsonValueKind.Array && data.GetArrayLength() == 0;
 
-    internal static Batch ParseHome(JsonElement data, SourceRow source)
+    internal static Batch ParseHome(JsonElement data, SourceRow source, DateTime? from = null, DateTime? until = null)
     {
         var points = new List<Point>();
         var raw = new List<object>();
@@ -156,6 +168,7 @@ sealed class SourceReader(
                 var at = row.Instant("last_updated") ?? row.Instant("last_changed");
                 if (at == null)
                     throw new SourceProblem("Home Assistant returned a state without a timestamp.");
+                if (at < from || at >= until) continue;
                 var (state, unit) = HomeFields.Reading(row, source.Attribute, source.UnitAttribute, source.FixedUnit);
                 var numeric =
                     double.TryParse(

@@ -99,7 +99,7 @@ static class HomeStatistics
         {
             var at = row.Instant("start")
                 ?? throw new SourceProblem("Recorder returned an invalid hourly timestamp.");
-            if (at < start || at >= end)
+            if (at < start || at > end.AddHours(-1))
                 continue;
             selectedRows.Add(row);
             foreach (var name in Aggregates)

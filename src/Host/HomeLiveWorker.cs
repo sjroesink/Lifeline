@@ -153,6 +153,7 @@ sealed class HomeLiveWorker(
         await using var tx = await c.BeginTransactionAsync(ct);
         var args = new DynamicParameters(source);
         args.Add("day", day);
+        args.Add("observed", batch.Points[0].At);
         if (
             await c.QuerySingleOrDefaultAsync<Guid?>(
                 "SELECT id FROM sources WHERE " + Current + " AND start_day<=@day FOR UPDATE",
@@ -163,7 +164,10 @@ sealed class HomeLiveWorker(
             return;
         if (
             await c.ExecuteScalarAsync<bool>(
-                "SELECT EXISTS(SELECT FROM excluded_days WHERE source_id=@id AND day=@day)",
+                """
+                SELECT EXISTS(SELECT FROM excluded_days WHERE source_id=@id AND day=@day)
+                    OR EXISTS(SELECT FROM home_entity_periods WHERE source_id=@id AND until_at>@observed)
+                """,
                 args,
                 tx
             )

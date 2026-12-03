@@ -141,9 +141,9 @@ sealed class MealPhotoChecks
         NpgsqlConnection sql
     )
     {
-        foreach (var format in new[] { "lifeline-csv-5", "lifeline-csv-4", "lifeline-csv-3", "lifeline-csv-2", "daglicht-csv-1" })
+        foreach (var format in new[] { "lifeline-csv-6", "lifeline-csv-5", "lifeline-csv-4", "lifeline-csv-3", "lifeline-csv-2", "daglicht-csv-1" })
         {
-            var supportsPhotos = format is "lifeline-csv-3" or "lifeline-csv-4" or "lifeline-csv-5";
+            var supportsPhotos = format is "lifeline-csv-3" or "lifeline-csv-4" or "lifeline-csv-5" or "lifeline-csv-6";
             using var file = new MemoryStream();
             file.Write(archive);
             file.Position = 0;
@@ -155,9 +155,10 @@ sealed class MealPhotoChecks
                 manifestData["format"] = format;
                 foreach (var e in zip.Entries.ToArray())
                     if (
-                        e.FullName is "manifest.json" or "home_attributes.csv"
-                        || (format != "lifeline-csv-5" && e.FullName is ("erased_screen_periods.csv" or "screen_intervals.csv"))
-                        || (format is not ("lifeline-csv-4" or "lifeline-csv-5") && e.FullName is ("erased_route_periods.csv" or "route_points.csv"))
+                        e.FullName is "manifest.json" or "home_entity_periods.csv"
+                        || (format != "lifeline-csv-6" && e.FullName == "home_attributes.csv")
+                        || (format is not ("lifeline-csv-5" or "lifeline-csv-6") && e.FullName is ("erased_screen_periods.csv" or "screen_intervals.csv"))
+                        || (format is not ("lifeline-csv-4" or "lifeline-csv-5" or "lifeline-csv-6") && e.FullName is ("erased_route_periods.csv" or "route_points.csv"))
                         || (!supportsPhotos && (e.FullName.StartsWith("photos/", StringComparison.Ordinal) || e.FullName == "erased_photos.csv"))
                         || (
                             format == "daglicht-csv-1"

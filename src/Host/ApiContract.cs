@@ -14,7 +14,8 @@ sealed record GarminAccountStatus(bool Configured);
 sealed record SourceStatus(Guid Id, string Kind, string Label, string Entity, bool Paused,
     int IntervalMinutes, DateTime? LastSuccess, DateTime NextRun, string? LastError,
     DateOnly? Oldest, DateOnly StartDay, long Pending, bool LiveEnabled, string LiveStatus, DateTime? LiveReceivedAt,
-    string? Attribute, string? UnitAttribute, string? FixedUnit);
+    string? Attribute, string? UnitAttribute, string? FixedUnit, HomeEntityPeriod[] EarlierEntities);
+sealed record HomeEntityPeriod(DateTime Until, string Entity);
 sealed record SeriesDescriptor(Guid Source, string Label, string Dataset, string Metric, string Unit,
     DateOnly First, DateOnly Last);
 [JsonNumberHandling(JsonNumberHandling.Strict)]

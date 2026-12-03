@@ -16,6 +16,7 @@ import { GarminAccount } from "./GarminAccount";
 import { GarminFileImport } from "./GarminFiles";
 import { MobileDevices } from "./MobileDevices";
 import { HomeFieldSelector, homeFields, mainState } from "./HomeFieldSelector";
+import { HomeEntityMapping } from "./HomeEntityMapping";
 import { RouteManager } from "./RouteManager";
 import { ScreenErasure } from "./ScreenTime";
 type Source = SourceStatus;
@@ -127,7 +128,6 @@ export function Manage({
     [typeKey, setTypeKey] = useState("");
   const [range, setRange] = useState(today),
     [rotation, setRotation] = useState(""),
-    [mapping, setMapping] = useState(""),
     [coverageSource, setCoverageSource] = useState("");
   const weather = kind === "weather" || kind === "air";
   async function load() {
@@ -327,26 +327,7 @@ export function Manage({
                         new Date(s.liveReceivedAt).toLocaleString("nl-NL")}
                   </p>
                 )}
-                <label>
-                  {labels.renamedEntityId}
-                  <input
-                    value={mapping}
-                    placeholder={s.entity}
-                    onChange={(e) => setMapping(e.target.value)}
-                  />
-                </label>
-                <button
-                  onClick={() =>
-                    act(() =>
-                      api("/connections/" + s.id + "/sync", "POST", {
-                        action: "rename",
-                        entity: mapping,
-                      }),
-                    )
-                  }
-                >
-                  {labels.reconnect}
-                </button>
+                <HomeEntityMapping key={s.entity} source={s} zone={zone} reload={load} />
               </>
             )}
           </details>

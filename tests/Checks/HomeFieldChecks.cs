@@ -30,8 +30,10 @@ static class HomeFieldChecks
             request.Headers.Authorization == "Bearer " + Credential ? Results.Ok(Row(DateTime.UtcNow)) : Results.Unauthorized());
         app.MapGet("/api/history/period/{from}", (HttpRequest request, DateTimeOffset from) =>
         {
-            if (request.Query["filter_entity_id"] != Entity || request.Query["significant_changes_only"] != "0"
+            if (request.Query["significant_changes_only"] != "0"
                 || request.Headers.Authorization != "Bearer " + Credential) return Results.BadRequest();
+            if (from.Year == 2012) return HomeEntityHistoryChecks.History(request, from);
+            if (request.Query["filter_entity_id"] != Entity) return Results.BadRequest();
             return from < DateTimeOffset.UtcNow.AddDays(-2) ? Results.Ok(Array.Empty<object>())
                 : Results.Ok(new[] { new[] { Row(from.UtcDateTime.AddMinutes(2)) } });
         });

@@ -68,7 +68,9 @@ sealed class SyncWorker(
         List<Batch> batches;
         try
         {
-            batches = await reader.Fetch(s, day, ct);
+            var earlierEntities = s.Kind == "ha" ? (await c.QueryAsync<HomeEntityPeriod>(
+                "SELECT until_at AS until,entity FROM home_entity_periods WHERE source_id=@id ORDER BY until_at", s, tx)).AsList() : null;
+            batches = await reader.Fetch(s, day, ct, earlierEntities);
         }
         catch (Exception e) when (!ct.IsCancellationRequested)
         {
@@ -105,8 +107,12 @@ sealed class SyncWorker(
             await tx.CommitAsync(ct);
             return true;
         }
-        foreach (var batch in batches)
-            await Store(c, tx, s, day, batch);
+        foreach (var group in batches.GroupBy(batch => batch.Dataset))
+        {
+            var total = group.Sum(batch => batch.Points.Count + (batch.Night == null ? 0 : 1));
+            foreach (var batch in group)
+                await Store(c, tx, s, day, batch, windowRecords: total);
+        }
         var age = today.DayNumber - day.DayNumber;
         var next =
             age == 0 ? TimeSpan.FromMinutes(s.IntervalMinutes)
@@ -166,7 +172,8 @@ sealed class SyncWorker(
         SourceRow source,
         DateOnly day,
         Batch batch,
-        bool completeWindow = true
+        bool completeWindow = true,
+        int? windowRecords = null
     )
     {
         var raw = batch.Raw.GetRawText();
@@ -264,7 +271,7 @@ sealed class SyncWorker(
                 source.Id,
                 dataset = activityList ? GarminExtra.VerifiedActivityWindow : batch.Dataset,
                 day,
-                count = batch.Points.Count + (batch.Night == null ? 0 : 1),
+                count = windowRecords ?? (batch.Points.Count + (batch.Night == null ? 0 : 1)),
             },
             tx
         );

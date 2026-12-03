@@ -51,6 +51,8 @@ Een venster begrenst de aanvraag. Bepaal de vroegste gevulde datum per dataset m
 
 **Voorstel.** Gebruik in de MVP REST voor ontdekking en historische wijzigingen. De eigenaar kiest een entity, geeft die een betekenis en ziet enkele voorbeeldwaarden vóór opslag. Elke mapping heeft een stabiel intern ID, waardetype, broneenheid, doelmetriek, ruimte en gevoeligheidsklasse. Ondersteun numerieke metingen, tellers en toestanden. Een gewijzigde entity-ID is opnieuw te koppelen. Een vervangende sensor krijgt een nieuw bronsegment voor latere vergelijking.
 
+**Geïmplementeerd.** Bij een hernoeming blijft de interne bron-ID gelijk. Als Recorder de historie overzet, kan de eigenaar de huidige naam vervangen. Als oude metingen onder de eerdere naam staan, legt de eigenaar het exacte wisselmoment vast in de tijdzone van Lifeline. De historische import splitst de dag op dat moment. Een uurstatistiek telt alleen mee als het hele uur binnen dezelfde naamperiode ligt. De liveverbinding volgt de actuele naam. Eerdere naamperioden en oorspronkelijke entity-ID’s in bronrecords gaan mee in het overdraagbare archief.
+
 | Methode | Gebruik en beperkingen |
 |---|---|
 | REST | Ontdek met `GET /api/states`. Gebruik `GET /api/history/period/{start}` met expliciete `filter_entity_id`, `end_time` en waar nodig `significant_changes_only=0`. Gebruik een afzonderlijke HA-gebruiker met zo beperkt mogelijke rechten en een backend-token. [REST API](https://developers.home-assistant.io/docs/api/rest/) |

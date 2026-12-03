@@ -26,7 +26,9 @@ record SourceAction(
     string? Token = null,
     string? Entity = null,
     DateOnly? From = null,
-    DateOnly? To = null
+    DateOnly? To = null,
+    string? ExpectedEntity = null,
+    DateTimeOffset? EffectiveAt = null
 );
 
 record DiscoverInput(string Token);
@@ -100,6 +102,8 @@ static class Sources
                 db,
                 """
                 SELECT id,kind,label,entity,h.attribute_name AS attribute,h.unit_attribute AS "unitAttribute",h.fixed_unit AS "fixedUnit",
+                  coalesce((SELECT jsonb_agg(jsonb_build_object('until',p.until_at,'entity',p.entity) ORDER BY p.until_at)
+                    FROM home_entity_periods p WHERE p.source_id=s.id),'[]') AS "earlierEntities",
                   paused,interval_minutes AS "intervalMinutes",last_success AS "lastSuccess",
                   last_error AS "lastError",next_run AS "nextRun",start_day AS "startDay",
                   live_enabled AS "liveEnabled",live_status AS "liveStatus",live_received_at AS "liveReceivedAt",
@@ -338,8 +342,22 @@ static class Sources
                                 "This action requires a Home Assistant entity."
                             );
                         CheckEntity(input.Entity!);
+                        var current = await c.QuerySingleAsync<string>("SELECT entity FROM sources WHERE id=@id", new { id }, tx);
+                        if (input.ExpectedEntity != null && input.ExpectedEntity != current)
+                            return Results.Conflict(new { error = "The entity was changed. Reload the source." });
+                        if (input.Entity == current) break;
+                        if (input.EffectiveAt is { } time)
+                        {
+                            var until = time.UtcDateTime;
+                            if (until.Year < 1990 || until > DateTime.UtcNow || await c.ExecuteScalarAsync<bool>(
+                                "SELECT EXISTS(SELECT FROM home_entity_periods WHERE source_id=@id AND until_at>=@until)",
+                                new { id, until }, tx))
+                                throw new ArgumentException("Choose a past change time after the last recorded change.");
+                            await c.ExecuteAsync("INSERT INTO home_entity_periods(source_id,until_at,entity) VALUES(@id,@until,@current)",
+                                new { id, until, current }, tx);
+                        }
                         await c.ExecuteAsync(
-                            "UPDATE sources SET entity=@entity WHERE id=@id",
+                            "UPDATE sources SET entity=@entity,live_status=CASE WHEN live_enabled THEN 'connecting' ELSE 'off' END WHERE id=@id",
                             new { id, input.Entity },
                             tx
                         );

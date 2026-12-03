@@ -24,6 +24,7 @@ static class HomeStatisticsChecks
         InvalidConversion,
         Empty,
         Unsupported,
+        PartialHour,
     }
 
     internal static async Task Run(
@@ -133,7 +134,7 @@ static class HomeStatisticsChecks
             var query = await Command("recorder/statistics_during_period");
             if (
                 query.Instant("start_time") != start
-                || query.Instant("end_time") != end
+                || query.Instant("end_time") != (scenario == Mode.PartialHour ? start.AddHours(3.5) : end)
                 || query.String("period") != "hour"
             )
                 throw new Exception("Hourly imports must follow the actual local calendar day.");
@@ -294,6 +295,10 @@ static class HomeStatisticsChecks
                     "A selected series must contain only the requested unit, including a missing unit."
                 );
         }
+        mode = Mode.PartialHour;
+        var partial = await HomeStatistics.Read(source, "synthetic-fixture", start, start.AddHours(3.5), default);
+        if (partial.Points.Count != 0 || partial.Raw.Child("rows").GetArrayLength() != 0)
+            throw new Exception("An hourly aggregate crossing an entity change must remain outside the stored and normalized evidence.");
         if ((await api.GetFromJsonAsync<JsonElement>(path)).GetArrayLength() != 3)
             throw new Exception(
                 "Unfiltered series must retain distinct instants across the autumn clock change."

@@ -4058,6 +4058,11 @@ export interface components {
         GarminAccountStatus: {
             configured: boolean;
         };
+        HomeEntityPeriod: {
+            entity: string;
+            /** Format: date-time */
+            until: string;
+        };
         Interval: {
             /** Format: int32 */
             blockDays: number | string;
@@ -4344,7 +4349,10 @@ export interface components {
             action: string;
             /** Format: date */
             day?: null | string;
+            /** Format: date-time */
+            effectiveAt?: null | string;
             entity?: null | string;
+            expectedEntity?: null | string;
             /** Format: date */
             from?: null | string;
             /** Format: date */
@@ -4371,6 +4379,7 @@ export interface components {
         };
         SourceStatus: {
             attribute: null | string;
+            earlierEntities: components["schemas"]["HomeEntityPeriod"][];
             entity: string;
             fixedUnit: null | string;
             /** Format: uuid */
