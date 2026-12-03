@@ -534,6 +534,14 @@ label {
   font-weight: 550;
   font-size: 0.9rem;
 }
+.correlation-selectors {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: 12px;
+}
+.correlation-selectors label {
+  min-width: 0;
+}
 input,
 select,
 textarea {

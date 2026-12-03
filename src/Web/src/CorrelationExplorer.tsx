@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api } from "./data";
+import { api, seriesKey, seriesLabel, type SeriesDescriptor } from "./data";
 import labels from "./locales/nl.json";
 
 const names = {
@@ -20,14 +20,15 @@ type Cell = {
 type Matrix = { metrics: Metric[]; cells: Cell[] };
 type Point = { xDay: string; yDay: string; x: number; y: number };
 type Detail = {
-  summary: Cell & { interval: { lower: number; upper: number } | null };
+  summary: Pick<Cell, "n" | "missing" | "rho"> & {
+    interval: { lower: number; upper: number } | null;
+  };
   points: Point[];
 };
 const format = (v: number) =>
   v.toLocaleString("nl-NL", { maximumFractionDigits: 2 });
-const axis = (key: Metric) => names[key] + " (" + units[key] + ")";
-
-function useReport<T>(path: string) {
+function useReport<T>(path: string, body?: string) {
+  const key = JSON.stringify([path, body]);
   const [response, setResponse] = useState<{
     path: string;
     value?: T;
@@ -35,18 +36,18 @@ function useReport<T>(path: string) {
   }>();
   useEffect(() => {
     let active = true;
-    api<T>(path)
+    api<T>(path, body ? "POST" : "GET", body ? JSON.parse(body) : undefined)
       .then((value) => {
-        if (active) setResponse({ path, value });
+        if (active) setResponse({ path: key, value });
       })
       .catch((e: Error) => {
-        if (active) setResponse({ path, error: e.message });
+        if (active) setResponse({ path: key, error: e.message });
       });
     return () => {
       active = false;
     };
-  }, [path]);
-  return response?.path === path ? response : undefined;
+  }, [path, body, key]);
+  return response?.path === key ? response : undefined;
 }
 
 export function CorrelationExplorer({
@@ -57,7 +58,29 @@ export function CorrelationExplorer({
   days: number;
 }) {
   const [lag, setLag] = useState(0);
-  const [[x, y], select] = useState<[Metric, Metric]>(["sleep", "hrv"]);
+  const [[x, y], select] = useState<[string, string]>(["sleep", "hrv"]);
+  const catalog = useReport<SeriesDescriptor[]>("/series");
+  const options = [
+    ...(Object.keys(names) as Metric[]).map((metric) => ({
+      key: metric,
+      label: names[metric],
+      axis: names[metric] + " (" + units[metric] + ")",
+      request: { recovery: metric },
+    })),
+    ...(catalog?.value ?? []).map((s) => ({
+      key: seriesKey(s),
+      label: seriesLabel(s),
+      axis: s.metric + (s.unit ? " (" + s.unit + ")" : ""),
+      request: {
+        source: s.source,
+        dataset: s.dataset,
+        metric: s.metric,
+        unit: s.unit,
+      },
+    })),
+  ];
+  const first = options.find((option) => option.key === x)!;
+  const second = options.find((option) => option.key === y)!;
   const query = new URLSearchParams({
     end: day,
     days: String(days),
@@ -65,7 +88,14 @@ export function CorrelationExplorer({
   });
   const matrix = useReport<Matrix>("/analyses/correlation-matrix?" + query);
   const detail = useReport<Detail>(
-    "/analyses/correlation?" + query + "&detail=true&x=" + x + "&y=" + y,
+    "/analyses/series-correlation",
+    JSON.stringify({
+      end: day,
+      days,
+      lag,
+      x: first.request,
+      y: second.request,
+    }),
   );
   const report = detail?.value;
   return (
@@ -85,8 +115,8 @@ export function CorrelationExplorer({
           ))}
         </select>
       </label>
-      {(matrix?.error || detail?.error) && (
-        <p role="alert">{matrix?.error || detail?.error}</p>
+      {(matrix?.error || detail?.error || catalog?.error) && (
+        <p role="alert">{matrix?.error || detail?.error || catalog?.error}</p>
       )}
       {(!matrix || !detail) && <p role="status">{labels.calculating}</p>}
       {matrix?.value && (
@@ -128,10 +158,34 @@ export function CorrelationExplorer({
           </table>
         </div>
       )}
+      <p>{labels.seriesCorrelationDays}</p>
+      <div className="correlation-selectors">
+        {[labels.firstMetric, labels.secondMetric].map((label, index) => (
+          <label key={label}>
+            {label}
+            <select
+              value={index === 0 ? x : y}
+              onChange={(event) =>
+                select(
+                  index === 0
+                    ? [event.target.value, y]
+                    : [x, event.target.value],
+                )
+              }
+            >
+              {options.map((option) => (
+                <option key={option.key} value={option.key}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        ))}
+      </div>
       {report && (
         <div aria-live="polite">
           <h4>
-            {names[x]} → {names[y]}
+            {first.label} → {second.label}
           </h4>
           <dl>
             <div>
@@ -162,7 +216,7 @@ export function CorrelationExplorer({
             </div>
           </dl>
           {report.points.length > 0 && (
-            <Scatter points={report.points} x={x} y={y} />
+            <Scatter points={report.points} x={first.axis} y={second.axis} />
           )}
           <p>{labels.correlationCaution}</p>
         </div>
@@ -171,7 +225,7 @@ export function CorrelationExplorer({
   );
 }
 
-function Scatter({ points, x, y }: { points: Point[]; x: Metric; y: Metric }) {
+function Scatter({ points, x, y }: { points: Point[]; x: string; y: string }) {
   const limits = (key: "x" | "y") =>
     [
       Math.min(...points.map((p) => p[key])),
@@ -185,13 +239,9 @@ function Scatter({ points, x, y }: { points: Point[]; x: Metric; y: Metric }) {
     <>
       <figure className="correlation-plot">
         <figcaption>{labels.scatterPlot}</figcaption>
-        <svg
-          viewBox="0 0 400 225"
-          role="img"
-          aria-label={axis(x) + " → " + axis(y)}
-        >
+        <svg viewBox="0 0 400 225" role="img" aria-label={x + " → " + y}>
           <text x="54" y="16">
-            {axis(y)}
+            {y}
           </text>
           <path d="M56 30 V178 H380" fill="none" stroke="currentColor" />
           <text
@@ -219,7 +269,7 @@ function Scatter({ points, x, y }: { points: Point[]; x: Metric; y: Metric }) {
             </text>
           )}
           <text x="218" y="217" textAnchor="middle">
-            {axis(x)}
+            {x}
           </text>
           {points.map((p) => (
             <circle
@@ -240,13 +290,11 @@ function Scatter({ points, x, y }: { points: Point[]; x: Metric; y: Metric }) {
         <table className="analysis-table">
           <thead>
             <tr>
-              {[labels.firstDay, axis(x), labels.secondDay, axis(y)].map(
-                (s, i) => (
-                  <th key={i} scope="col">
-                    {s}
-                  </th>
-                ),
-              )}
+              {[labels.firstDay, x, labels.secondDay, y].map((s, i) => (
+                <th key={i} scope="col">
+                  {s}
+                </th>
+              ))}
             </tr>
           </thead>
           <tbody>

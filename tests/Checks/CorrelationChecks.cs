@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Dapper;
+using Life;
 using Npgsql;
 
 static class CorrelationChecks
@@ -88,8 +89,51 @@ static class CorrelationChecks
             throw new Exception(
                 "Correlation reports must enforce the minimum sample and lag limits."
             );
+        await CheckSelectedSeries(api, sql, garmin, ha);
         Console.WriteLine(
             "OK lagged matrix, dated scatter pairs, block uncertainty, ambiguous days and aggregate-only sharing"
         );
+    }
+
+    static async Task CheckSelectedSeries(HttpClient api, NpgsqlConnection sql, Guid garmin, Guid ha)
+    {
+        await sql.ExecuteAsync("""
+            WITH days AS (SELECT date '2014-10-21'+i d,i FROM generate_series(0,8) i)
+            INSERT INTO points(source_id,dataset,day,metric,observed_at,value,unit)
+            SELECT s.source,s.dataset,d,'fixture.correlation',d::timestamp AT TIME ZONE 'Europe/Amsterdam'
+                + s.hours * interval '1 hour', s.reading,s.unit FROM days
+            CROSS JOIN LATERAL (VALUES
+                (@ha,'history',0,i-1,''),(@ha,'history',1,i+1,''),
+                (@ha,'history',2,80,'F'),(@ha,'hourly',3,90,''),(@garmin,'history',4,1-i,'')
+            ) s(source,dataset,hours,reading,unit);
+            INSERT INTO nights(source_id,day,seconds) SELECT @garmin,date '2014-10-21'+i,60*(350+i)
+                FROM generate_series(0,8) i;
+            INSERT INTO excluded_days VALUES(@ha,date '2014-10-24');
+            """, new { garmin, ha });
+        var first = new { source = ha, dataset = "history", metric = "fixture.correlation", unit = "" };
+        var second = first with { source = garmin };
+        async Task<JsonElement> Report(object y)
+        {
+            using var response = await api.PostAsJsonAsync("analyses/series-correlation",
+                new { end = "2014-10-29", days = 9, lag = 1, x = first, y });
+            response.EnsureSuccessStatusCode();
+            return await response.Content.ReadFromJsonAsync<JsonElement>();
+        }
+        var cross = await Report(second);
+        var summary = cross.Child("summary");
+        var points = cross.Child("points");
+        if (summary.Number("n") != 7 || summary.Number("missing") != 1 || summary.Number("rho") != -1
+            || points[0].Number("x") != 0 || points[0].Number("y") != 0
+            || points[4].String("xDay") != "2014-10-26" || points[4].String("yDay") != "2014-10-27"
+            || summary.Child("interval").ValueKind != JsonValueKind.Null)
+            throw new Exception("Cross-source correlations must isolate units and datasets, preserve zeros and shift by calendar days across DST.");
+        var recovery = await Report(new { recovery = "sleep" });
+        if (recovery.Child("summary").Number("rho") != 1 || recovery.Child("points")[0].Number("y") != 351)
+            throw new Exception("Recovery outcomes must pair with selected source medians in display units.");
+        var invalid = await api.PostAsJsonAsync("analyses/series-correlation", new {
+            end = "2014-10-29", days = 9, lag = 1, x = first, y = new { recovery = "hrv", source = garmin }
+        });
+        if (invalid.StatusCode != HttpStatusCode.BadRequest)
+            throw new Exception("A correlation axis must identify exactly one metric.");
     }
 }

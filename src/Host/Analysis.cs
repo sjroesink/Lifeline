@@ -163,21 +163,7 @@ static class Analysis
             PeriodReports.ValidateRange(from, to);
             if (!request.Query.TryGetValue("unit", out var unit) || unit.Count != 1)
                 throw new ArgumentException("Select the measurement unit for this series.");
-            return Database.List(db, """
-                WITH daily AS (
-                    SELECT day,count(*) AS records,count(value) AS numeric,
-                        min(value) AS minimum,percentile_cont(0.5) WITHIN GROUP (ORDER BY value) AS median,
-                        max(value) AS maximum FROM points
-                    WHERE source_id=@source AND dataset=@dataset AND metric=@metric AND unit=@unit
-                        AND day BETWEEN @from AND @to
-                        AND NOT EXISTS(SELECT FROM excluded_days x WHERE x.source_id=@source AND x.day=points.day)
-                    GROUP BY day
-                )
-                SELECT dates.day,coalesce(d.records,0) AS records,coalesce(d.numeric,0) AS numeric,
-                    d.minimum,d.median,d.maximum
-                FROM (SELECT @from::date+i AS day FROM generate_series(0,@to::date-@from::date) i) dates
-                LEFT JOIN daily d USING(day) ORDER BY dates.day
-                """, new { source, metric, dataset, unit = unit.ToString(), from, to });
+            return Database.List(db, DailySeries.Query, new { source, metric, dataset, unit = unit.ToString(), from, to });
         }).Produces<SeriesDaySummary[]>().Produces(400)
             .AddOpenApiOperationTransformer((operation, _, _) =>
             {

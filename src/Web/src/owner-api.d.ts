@@ -887,6 +887,68 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/analyses/series-correlation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-Life-Request": "1";
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CorrelationSelection"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SeriesCorrelationReport"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Owner sign-in required. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Request header missing or invalid. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/analyses/training-recovery": {
         parameters: {
             query?: never;
@@ -3701,6 +3763,24 @@ export interface components {
             localVision: boolean;
             speech: boolean;
         };
+        CorrelationAxis: {
+            dataset?: null | string;
+            metric?: null | string;
+            recovery?: null | string;
+            /** Format: uuid */
+            source?: null | string;
+            unit?: null | string;
+        };
+        CorrelationSelection: {
+            /** Format: int32 */
+            days: number | string;
+            /** Format: date */
+            end: string;
+            /** Format: int32 */
+            lag: number | string;
+            x: components["schemas"]["CorrelationAxis"];
+            y: components["schemas"]["CorrelationAxis"];
+        };
         DeviceLabel: {
             label: string;
         };
@@ -3834,6 +3914,16 @@ export interface components {
         GarminAccountStatus: {
             configured: boolean;
         };
+        Interval: {
+            /** Format: int32 */
+            blockDays: number | string;
+            /** Format: double */
+            lower: number | string;
+            /** Format: int32 */
+            replicates: number | string;
+            /** Format: double */
+            upper: number | string;
+        };
         JournalEvent: {
             /** Format: uuid */
             id: string;
@@ -3899,6 +3989,16 @@ export interface components {
         OwnerSession: {
             owner: string;
             zone: string;
+        };
+        Pair: {
+            /** Format: double */
+            x: number | string;
+            /** Format: date */
+            xDay: string;
+            /** Format: double */
+            y: number | string;
+            /** Format: date */
+            yDay: string;
         };
         PairedDevice: {
             /** Format: uuid */
@@ -3995,6 +4095,29 @@ export interface components {
             sources: components["schemas"]["ScreenOption"][];
             /** Format: int32 */
             usableNights: number | string;
+        };
+        SeriesCorrelationReport: {
+            points: components["schemas"]["Pair"][];
+            summary: components["schemas"]["SeriesCorrelationSummary"];
+        };
+        SeriesCorrelationSummary: {
+            /** Format: date */
+            end: string;
+            /** Format: date */
+            from: string;
+            interval: null | components["schemas"]["Interval"];
+            /** Format: int32 */
+            lag: number | string;
+            method: string;
+            /** Format: int32 */
+            missing: number | string;
+            /** Format: int32 */
+            n: number | string;
+            /** Format: double */
+            rho: null | number | string;
+            x: components["schemas"]["CorrelationAxis"];
+            y: components["schemas"]["CorrelationAxis"];
+            zone: string;
         };
         SeriesDaySummary: {
             /** Format: date */
