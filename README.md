@@ -208,3 +208,9 @@ The implemented vertical slice spans offline entry, correction, source ingestion
 The Linux release workflow exercises an encrypted restic backup and restore on fresh volumes. It verifies an original session key, a journal hash, a known night, a later erasure and paused integrations. The Garmin importer accepts uploads up to 1 GiB and individual FIT files up to 64 MiB. It inventories unrelated and invalid files, retains selected measurements by source digest and excludes erased days on replay. Keep the original export for future decoders.
 
 Later work includes a community adapter if a real data gap warrants one and open-ended natural-language analysis. MCP supports per-report grants over stdio and private OAuth-protected HTTP. See the [implementation plan](docs/plan/README.md) and [roadmap acceptance criteria](docs/plan/06-roadmap-en-tests.md).
+
+## Native Android preview
+
+The Android client currently records one caffeinated coffee at a time in a persistent on-device queue. Open **Dagboek** and tap **Toon koffie op vergrendelscherm** to enable the notification action. The device's lock-screen notification settings control its visibility. This first A1 checkpoint uses local storage only. Server pairing, upload and correction belong to the remaining A1 work in the [Android roadmap](docs/plan/06-roadmap-en-tests.md#native-android-voor-de-eigenaar).
+
+Build from `src/Android` with JDK 17, Android SDK Platform 35 and `./gradlew :app:assembleDebug` (Windows: `.\gradlew.bat :app:assembleDebug`). The APK is written to `app/build/outputs/apk/debug/app-debug.apk` and uses a separate debug application ID. Run `./gradlew :app:connectedDebugAndroidTest` on a disposable Android 12+ emulator to verify two independent notification actions. These tests write synthetic entries to the test device.

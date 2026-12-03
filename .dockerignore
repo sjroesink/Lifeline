@@ -8,3 +8,4 @@ src/Host/wwwroot
 .git
 docs
 tests
+src/Android

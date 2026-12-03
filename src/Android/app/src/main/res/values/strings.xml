@@ -1,0 +1,16 @@
+<resources>
+    <string name="app_name">Lifeline</string>
+    <string name="coffee">Koffie</string>
+    <string name="coffee_choice">Cafeïnehoudend</string>
+    <string name="today">Dagboek</string>
+    <string name="record_coffee">Kop koffie vastleggen</string>
+    <string name="pending_coffees">Lokaal bewaarde koppen koffie: %1$d</string>
+    <string name="local_only">Deze proefversie bewaart invoer op deze telefoon.</string>
+    <string name="quick_channel">Snel vastleggen</string>
+    <string name="enable_shortcut">Toon koffie op vergrendelscherm</string>
+    <string name="disable_shortcut">Verberg koffiemelding</string>
+    <string name="notification_disabled">Sta meldingen voor Lifeline toe in Android om de snelknop te gebruiken.</string>
+    <string name="save_failed">Opslaan mislukt. Probeer het opnieuw.</string>
+    <string name="last_entry">Laatst vastgelegd: %1$s</string>
+    <string name="saved">Op dit toestel opgeslagen</string>
+</resources>
