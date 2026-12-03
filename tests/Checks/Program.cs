@@ -73,6 +73,15 @@ try
             && !ValidFood("""[{"name":"oats","nutritionOrigin":"reference","reference":" "}]"""),
         "ingredient amounts can be unknown, and measured portions and reference values retain their provenance"
     );
+    const string householdEstimate = """
+        [{"name":"greens","grams":15,"portionOrigin":"estimated","portionReference":{"source":"fixture","foodId":1,"portionId":2,"description":"cup","referenceAmount":0.5,"referenceGrams":10,"quantity":0.75}}]
+        """;
+    Check(ValidFood(householdEstimate)
+        && !ValidFood(householdEstimate.Replace("\"grams\":15", "\"grams\":16"))
+        && !ValidFood(householdEstimate.Replace("\"estimated\"", "\"measured\""))
+        && !ValidFood(householdEstimate.Replace("\"referenceAmount\":0.5", "\"referenceAmount\":0"))
+        && !ValidFood(householdEstimate.Replace("\"portionId\":2", "\"portionId\":null")),
+        "household portion snapshots must identify their source and reproduce the estimated weight");
     var reviewedFood = DraftAssistant.ReviewPortions(
         JsonSerializer.Deserialize<JsonElement>(
             """[{"name":"oats"},{"name":"milk","grams":100,"portionOrigin":"measured","kcal":60}]"""

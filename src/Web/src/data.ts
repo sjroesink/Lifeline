@@ -6,6 +6,15 @@ export type Ingredient = {
   name: string;
   grams?: number;
   portionOrigin?: "measured" | "estimated" | "reported";
+  portionReference?: {
+    source: string;
+    foodId: number;
+    portionId: number;
+    description: string;
+    referenceAmount: number;
+    referenceGrams: number;
+    quantity: number;
+  };
   nutritionOrigin?: "reference" | "estimated";
   reference?: string;
   kcal?: number;

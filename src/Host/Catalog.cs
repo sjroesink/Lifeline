@@ -322,6 +322,9 @@ static class Catalog
                 )
             )
                 return false;
+            var portion = item.Child("portionReference");
+            if (portion.ValueKind != JsonValueKind.Undefined && !ValidPortionReference(item, portion))
+                return false;
             if (
                 item.Child("nutritionOrigin").ValueKind != JsonValueKind.Undefined
                 && item.String("nutritionOrigin") is not ("reference" or "estimated")
@@ -347,5 +350,30 @@ static class Catalog
             }
         }
         return true;
+    }
+
+    static bool ValidPortionReference(JsonElement ingredient, JsonElement portion)
+    {
+        static bool PositiveId(JsonElement field) =>
+            field.ValueKind == JsonValueKind.Number && field.TryGetInt32(out var id) && id > 0;
+
+        if (
+            ingredient.String("portionOrigin") != "estimated"
+            || ingredient.Number("grams") is not double grams
+            || portion.String("source") is not { Length: > 0 and <= 120 } source
+            || string.IsNullOrWhiteSpace(source)
+            || portion.String("description") is not { Length: > 0 and <= 200 } description
+            || string.IsNullOrWhiteSpace(description)
+            || !PositiveId(portion.Child("foodId"))
+            || !PositiveId(portion.Child("portionId"))
+            || portion.Number("referenceAmount") is not double amount
+            || portion.Number("referenceGrams") is not double weight
+            || portion.Number("quantity") is not double quantity
+            || !double.IsFinite(amount) || !double.IsFinite(weight) || !double.IsFinite(quantity)
+            || amount <= 0 || weight <= 0 || quantity <= 0
+        )
+            return false;
+        var estimate = Math.Round(quantity / amount * weight * 100, MidpointRounding.AwayFromZero) / 100;
+        return grams == estimate;
     }
 }

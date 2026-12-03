@@ -27,6 +27,8 @@ Open a meal, add an ingredient and choose **Voedingswaarden opzoeken**. Search b
 
 The bundled catalog contains 7,793 foods from USDA FoodData Central, SR Legacy (April 2018, CC0). Energy, protein, fat and carbohydrate by difference are per 100 g of edible portion. US carbohydrate by difference includes dietary fiber. A missing nutrient stays unknown. The meal stores the FDC ID, release and original description alongside the values. To reproduce the catalog, download the SR Legacy April 2018 CSV archive and run `python src/Web/compile-food-reference.py PATH_TO_ZIP` with Python 3.10 or later. The compiler verifies the archive checksum. [USDA datasets](https://fdc.nal.usda.gov/download-datasets/) · [USDA licensing](https://fdc.nal.usda.gov/api-guide/#licensing)
 
+For 7,526 foods, **Portie omrekenen naar gram** also offers household measures from the same release. Select the measure, enter how much you ate in that unit, then apply the displayed weight. For example, the source lists half a cup of raw arugula at 10 g, so three quarters of a cup gives an estimated 15 g. The journal and exports retain the original measure, its weight, the consumed quantity and both source IDs. Entering a weighed amount replaces that estimate. The catalog excludes 18 source portions with a reference quantity of zero.
+
 ## Connect data sources
 
 ### Test Garmin locally on Windows

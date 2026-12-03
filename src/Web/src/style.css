@@ -566,6 +566,15 @@ fieldset {
   display: grid;
   gap: 10px;
 }
+dialog form,
+dialog fieldset,
+dialog label {
+  min-inline-size: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+dialog .analysis-table {
+  overflow-wrap: anywhere;
+}
 .panel details,
 dialog details {
   border-top: 1px solid var(--line);

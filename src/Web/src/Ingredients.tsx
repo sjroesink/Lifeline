@@ -45,29 +45,41 @@ export function Ingredients({
                   patch(
                     i,
                     e.target.value === ""
-                      ? { grams: undefined, portionOrigin: undefined }
-                      : { grams: +e.target.value },
+                      ? {
+                          grams: undefined,
+                          portionOrigin: undefined,
+                          portionReference: undefined,
+                        }
+                      : {
+                          grams: +e.target.value,
+                          ...(r.portionReference
+                            ? {
+                                portionOrigin: undefined,
+                                portionReference: undefined,
+                              }
+                            : {}),
+                        },
                   )
                 }
               />
             </label>
           </div>
-          <FoodReference
-            apply={(food) => {
-              const previousFoodName = r.reference?.startsWith(
-                foodReferencePrefix,
-              )
-                ? r.reference.split(" · ").slice(2).join(" · ").slice(0, 150)
-                : undefined;
-              patch(i, {
-                ...food,
-                name:
-                  r.name.trim() && r.name !== previousFoodName
-                    ? r.name
-                    : food.name,
-              });
-            }}
-          />
+          <FoodReference ingredient={r} apply={(change) => patch(i, change)} />
+          {r.portionReference && (
+            <p>
+              {labels.portionCalculation}{" "}
+              {r.portionReference.quantity.toLocaleString("nl-NL")}{" "}
+              {r.portionReference.description}
+              {" ≈ "}
+              {r.grams?.toLocaleString("nl-NL")} g{" · "}
+              {labels.referenceMeasure}{" "}
+              {r.portionReference.referenceAmount.toLocaleString("nl-NL")}{" "}
+              {r.portionReference.description} ={" "}
+              {r.portionReference.referenceGrams.toLocaleString("nl-NL")} g
+              {" · "}
+              {r.portionReference.source} · FDC {r.portionReference.foodId}
+            </p>
+          )}
           {r.grams != null && (
             <label>
               {labels.portionOrigin}
@@ -75,6 +87,7 @@ export function Ingredients({
                 value={r.portionOrigin ?? ""}
                 onChange={(e) =>
                   patch(i, {
+                    portionReference: undefined,
                     portionOrigin:
                       (e.target.value as Ingredient["portionOrigin"]) ||
                       undefined,
