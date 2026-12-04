@@ -23,6 +23,8 @@ Open **Bekijk invoer** in the queue to review a pending or rejected entry. If a 
 
 In **Beheer**, open the custom entry type editor to add a field, change its unit or try the form before saving. Preview values stay in the editor. When a saved web shortcut uses an earlier type version, Lifeline opens the form for review, including when offline. For example, changing a field from kilograms to grams clears the quantity and retains compatible fields. Enter the new amount and save the favorite under its existing name to use it with one tap again.
 
+Each custom field can have a default. In **Beheer**, enter it under **Standaardwaarde bij nieuwe invoer** and use **Formulier uitproberen** to check the result. Selecting the type for a new journal entry prefills those values offline. Clearing an optional value leaves it absent from the saved entry, even when you reopen or repeat it. On Android, a new favorite starts with the defaults for fields its editor supports.
+
 ### Look up an ingredient
 
 Open a meal, add an ingredient and choose **Voedingswaarden opzoeken**. Search by English food name or a common Dutch term such as *banaan*. Select the preparation that matches and enter the portion in grams. Lifeline keeps the ingredient name you entered and copies the source values into the meal. Editing a copied nutrient marks the values as estimated. After the first online load the lookup works offline.

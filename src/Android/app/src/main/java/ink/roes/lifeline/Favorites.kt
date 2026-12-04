@@ -3,6 +3,7 @@ package ink.roes.lifeline
 import android.content.Context
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
 import org.json.JSONObject
 import java.io.IOException
 import java.util.UUID
@@ -10,13 +11,18 @@ import java.util.UUID
 @Serializable
 internal data class FavoriteField(
     val key: String, val label: String, val kind: String, val required: Boolean = false,
-    val min: Double? = null, val max: Double? = null, val options: List<String>? = null, val unit: String? = null
+    val min: Double? = null, val max: Double? = null, val options: List<String>? = null, val unit: String? = null,
+    val defaultValue: JsonPrimitive? = null
 ) {
     val repeatable get() = kind in setOf("number", "scale", "choice", "text", "bool")
 }
 
 @Serializable
 internal data class FavoriteType(val key: String, val version: Int, val label: String, val fields: List<FavoriteField>) {
+    fun defaultInputs() = fields.filter { it.repeatable }.mapNotNull { field ->
+        field.defaultValue?.let { field.key to it.content }
+    }.toMap()
+
     fun values(inputs: Map<String, String>): JSONObject? {
         val result = JSONObject()
         for (field in fields) {

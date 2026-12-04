@@ -1071,7 +1071,7 @@ private fun FavoriteEditorDialog(
                 HashMap(obj.keys().asSequence().associateWith { obj.get(it).toString() })
             }
             template != null && template.type.key == type.key -> HashMap(template.inputs)
-            else -> hashMapOf()
+            else -> HashMap(type.defaultInputs())
         }
     }
     var inputs by rememberSaveable(existing?.id, template?.name, type.key, type.version) { mutableStateOf(initial) }

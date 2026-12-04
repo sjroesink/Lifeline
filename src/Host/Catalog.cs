@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 
 namespace Life;
@@ -11,7 +12,8 @@ record Field(
     double? Min = null,
     double? Max = null,
     string[]? Options = null,
-    string? Unit = null
+    string? Unit = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] JsonElement? DefaultValue = null
 );
 
 record EntryType(string Key, string Label, Field[] Fields, int Version = 1);
@@ -255,6 +257,8 @@ static class Catalog
                 )
             )
                 throw new ArgumentException("Invalid field definition.");
+            if (f.DefaultValue is { } value && !Accepts(f, value))
+                throw new ArgumentException("The default value must match the field definition.");
         }
     }
 

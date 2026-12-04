@@ -42,7 +42,15 @@ export type Field = {
   max?: number;
   options?: string[];
   unit?: string;
+  defaultValue?: string | number | boolean;
 };
+export function fieldDefaults(fields: Field[]): Values {
+  const values: Values = {};
+  for (const field of fields) {
+    if (field.defaultValue != null) values[field.key] = field.defaultValue;
+  }
+  return values;
+}
 export type EntryType = {
   key: string;
   label: string;

@@ -350,6 +350,7 @@
   "previewEntryType": "Formulier uitproberen",
   "backToTypeEditor": "Terug naar type bewerken",
   "fieldUnit": "Meeteenheid · optioneel",
+  "fieldDefault": "Standaardwaarde bij nieuwe invoer",
   "removeTypeField": "Veld verwijderen",
   "nightDetails": "De nacht in detail",
   "slept": "Geslapen",

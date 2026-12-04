@@ -4659,6 +4659,7 @@ export interface components {
             washoutDays?: number | string;
         };
         Field: {
+            defaultValue?: unknown;
             key: string;
             kind: string;
             label: string;

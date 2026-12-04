@@ -45,7 +45,9 @@ static class MobileDeviceChecks
         const string customKey = "mobile_test_rating";
         foreach (var version in new[] { 1, 2 })
         {
-            var type = new EntryType(customKey, "Synthetic rating", [new Field("rating", "Rating", "scale", true, 1, 5)], version);
+            var field = new Field("rating", "Rating", "scale", true, 1, 5);
+            if (version == 2) field = field with { DefaultValue = System.Text.Json.JsonSerializer.SerializeToElement(3) };
+            var type = new EntryType(customKey, "Synthetic rating", [field], version);
             (await owner.PostAsJsonAsync("entry-types", type)).EnsureSuccessStatusCode();
         }
         const string definitions = "/api/mobile/v1/entry-types";
@@ -53,6 +55,8 @@ static class MobileDeviceChecks
         var coffee = catalog.GetProperty("types").EnumerateArray().Single(t => t.String("key") == "coffee");
         var current = catalog.GetProperty("types").EnumerateArray().Single(t => t.String("key") == customKey);
         Expect(current.GetProperty("version").GetInt32() == 2, "New favorites use the latest custom definition.");
+        Expect(current.GetProperty("fields")[0].GetProperty("defaultValue").GetInt32() == 3,
+            "Paired phones receive the typed default of the current definition.");
         var oldFavorite = new { id = Guid.NewGuid(), type = customKey, typeVersion = 1, entry.zone,
             entry.observedAt, entry.recordedAt, values = new { rating = 4 } };
         (await phone.PostAsJsonAsync(upload, oldFavorite)).EnsureSuccessStatusCode();

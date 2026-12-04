@@ -84,6 +84,8 @@ Een snelknop met voldoende ingevulde velden slaat meteen op. Als een verplichte 
 - **Een type definiëren.** Geef in *Beheer* bijvoorbeeld ‘Werkdruk’ een verplicht schaalveld 1–5 en een optioneel tekstveld. Probeer het formulier in de voorvertoning. De voorbeeldwaarden verdwijnen bij het sluiten. Bestaande registraties houden hun oorspronkelijke definitie. Een favoriet met een oudere definitie opent ook offline ter controle. Bij een overstap van kilogram naar gram wordt de hoeveelheid leeggemaakt en kan de eigenaar de aangepaste favoriet onder dezelfde naam bewaren.
 - **Mobiele bediening.** Geef bedieningselementen een leesbare naam, toon de gekozen eenheid naast het invoerveld en zet focus op het eerste ongeldige veld met een concrete herstelactie. Een status als *Op dit toestel* blijft leesbaar zonder kleur. Grafiekpunten zijn ook als datum, waarde en eenheid beschikbaar in de detailweergave.
 
+Bij een eigen type kan de eigenaar per veld een standaardwaarde vastleggen, bijvoorbeeld een portie van 250 ml. De voorvertoning en een nieuw formulier gebruiken dezelfde waarden. Nul en ‘nee’ zijn geldige keuzes. Een leeggemaakt optioneel veld blijft leeg bij corrigeren en herhalen. Een nieuwe Android-favoriet neemt de standaarden voor tekst, keuze, getal, schaal en ja/nee over.
+
 ### Van tijdlijn naar nacht en vergelijking
 
 1. **Kies de ontwaakdatum.** De nacht van 1 op 2 december staat op 2 december. In het detail lopen de kloktijden over middernacht door, met datum bij de overgang. Voorafgaande drankregistraties krijgen hun eigen tijd vóór het slaapvenster. Een meting met alleen faseduren verschijnt als duur per fase. Een fasebalk met exacte overgangen vereist tijdsegmenten uit de bron.

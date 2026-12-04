@@ -6,6 +6,7 @@ import {
   Favorite,
   Ingredient,
   Values,
+  fieldDefaults,
   latestEntryTypes,
   localDate,
   isPeriod,
@@ -177,9 +178,11 @@ export function JournalForm({
             value={key}
             disabled={!!initial.entry}
             onChange={(e) => {
-              setKey(e.target.value);
-              setSelectedVersion(latest.find((type) => type.key === e.target.value)?.version);
-              setValues({});
+              const next = latest.find((type) => type.key === e.target.value);
+              if (!next) return;
+              setKey(next.key);
+              setSelectedVersion(next.version);
+              setValues(fieldDefaults(next.fields));
               setPhoto(null);
               setRemovePhoto(false);
             }}
@@ -423,7 +426,7 @@ export function InputFields({
   values,
   fieldValue,
 }: {
-  type: EntryType;
+  type: Pick<EntryType, "key" | "fields">;
   zone: string;
   values: Values;
   fieldValue: (key: string, value: Values[string]) => void;

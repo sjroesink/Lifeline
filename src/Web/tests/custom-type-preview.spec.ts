@@ -35,8 +35,10 @@ test("a revised custom type previews actual fields and an offline shortcut never
   const editor = page.getByRole("heading", { name: labels.customEntryTypes }).locator("..");
   await editor.getByRole("combobox", { name: labels.typeLabel, exact: true }).selectOption(key);
   await editor.getByLabel(labels.fieldUnit).fill("g");
+  await editor.getByRole("spinbutton", { name: new RegExp(labels.fieldDefault) }).fill("75");
   await editor.locator("fieldset").last().getByRole("button", { name: labels.removeTypeField }).click();
   await editor.getByRole("button", { name: labels.previewEntryType }).click();
+  await expect(dialog.getByLabel("Weight (g)")).toHaveValue("75");
   await dialog.getByLabel("Weight (g)").fill("900");
   await expect(dialog.getByLabel("Item", { exact: true })).toBeVisible();
   await expect(dialog.getByLabel(/Batch/)).toHaveCount(0);
@@ -71,4 +73,43 @@ test("a revised custom type previews actual fields and an offline shortcut never
     [1, { weight: 2, item: "Rice", batch: "Original" }],
     [2, { weight: 300, item: "Rice" }], [2, { weight: 300, item: "Rice" }],
   ]);
+});
+
+test("custom field defaults prefill new offline entries and a correction preserves a cleared field", async ({ page, context }) => {
+  const key = "custom_" + randomUUID().replaceAll("-", "");
+  const definition = {
+    key, label: "Fixture defaults", version: 1, fields: [
+      { key: "quantity", kind: "number", label: "Quantity", min: 0, max: 10, defaultValue: 0 },
+      { key: "shared", kind: "bool", label: "Shared", defaultValue: false },
+      { key: "portion", kind: "choice", label: "Portion", options: ["Klein", "Groot"], defaultValue: "Klein" },
+    ],
+  };
+  const headers = { "X-Life-Request": "1" };
+  const create = (data: unknown) => page.request.post("/api/v1/entry-types", { headers, data });
+  for (const [field, invalid] of [[0, 11], [1, "false"], [2, "Medium"]] as const) {
+    const fields = definition.fields.map((f, index) => index === field ? { ...f, defaultValue: invalid } : f);
+    expect((await create({ ...definition, fields })).status()).toBe(400);
+  }
+  expect((await create(definition)).ok()).toBe(true);
+  await page.goto("/");
+  await page.getByRole("button", { name: labels.addEntry }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel(labels.entryType).selectOption(key);
+  await context.setOffline(true);
+  await expect(dialog.getByRole("spinbutton", { name: /Quantity/ })).toHaveValue("0");
+  await expect(dialog.getByRole("combobox", { name: /Shared/ })).toHaveValue("false");
+  await expect(dialog.getByRole("combobox", { name: /Portion/ })).toHaveValue("Klein");
+  await dialog.getByRole("spinbutton", { name: /Quantity/ }).fill("");
+  await dialog.getByRole("combobox", { name: /Portion/ }).selectOption("Groot");
+  await dialog.getByRole("button", { name: labels.save, exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await context.setOffline(false);
+  const day = await page.evaluate(() => new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Amsterdam" }).format(new Date()));
+  await expect.poll(async () => {
+    const rows = await (await page.request.get("/api/v1/entries?day=" + day)).json();
+    return rows.filter((row: { type: string }) => row.type === key).map((row: { values: unknown }) => row.values);
+  }).toEqual([{ shared: false, portion: "Groot" }]);
+  await page.getByRole("button", { name: /Fixture defaults.*Groot/ }).click();
+  await expect(dialog.getByRole("spinbutton", { name: /Quantity/ })).toHaveValue("");
+  await expect(dialog.getByRole("combobox", { name: /Portion/ })).toHaveValue("Groot");
 });

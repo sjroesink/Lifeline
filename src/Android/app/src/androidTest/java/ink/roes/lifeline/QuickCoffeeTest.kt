@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.Json
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
@@ -15,6 +16,26 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class QuickCoffeeTest {
+    @Test
+    fun customDefaultsInitializeNewFavoritesAndPreserveExplicitOverrides() {
+        val type = Json.decodeFromString<FavoriteType>("""{
+            "key":"fixture", "version":2, "label":"Fixture", "fields":[
+                {"key":"amount","label":"Amount","kind":"number","defaultValue":0},
+                {"key":"shared","label":"Shared","kind":"bool","defaultValue":false},
+                {"key":"size","label":"Size","kind":"choice","options":["Klein","Groot"],"defaultValue":"Klein"},
+                {"key":"day","label":"Day","kind":"date","defaultValue":"2026-01-01"}
+            ]}""")
+        val inputs = type.defaultInputs()
+        assertEquals(mapOf("amount" to "0", "shared" to "false", "size" to "Klein"), inputs)
+        val values = requireNotNull(type.values(inputs + mapOf("amount" to "", "size" to "Groot")))
+        val favorite = Favorite("fixture", "Fixture", type, values.toString(), false)
+        val entry = Json.decodeFromString<Favorite>(Json.encodeToString(favorite)).entry()
+        val saved = JSONObject(entry.valuesJson)
+        assertFalse(saved.has("amount"))
+        assertEquals(false, saved.get("shared"))
+        assertEquals("Groot", saved.getString("size"))
+    }
+
     @Test
     fun notificationActionsPersistSeparateCoffeesWithoutOpeningAnActivity() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()

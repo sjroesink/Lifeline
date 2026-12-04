@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import {
   EntryType,
   Field,
+  fieldDefaults,
   api,
   ownerApi,
   writeHeaders,
@@ -589,7 +590,7 @@ export function Manage({
                   old.map((x, j) => (i === j ? { ...x, ...v } : x)),
                 );
               return (
-                <fieldset key={f.key}>
+                <fieldset key={typeKey + "." + typeVersion + "." + f.key}>
                   <label>
                     {labels.fieldName}
                     <input
@@ -610,6 +611,7 @@ export function Manage({
                           max: undefined,
                           options: undefined,
                           unit: undefined,
+                          defaultValue: undefined,
                         })
                       }
                     >
@@ -634,16 +636,17 @@ export function Manage({
                       <input
                         required
                         value={f.options?.join(",") ?? ""}
-                        onChange={(e) =>
-                          change({ options: e.target.value.split(",") })
-                        }
+                        onChange={(e) => {
+                          const options = e.target.value.split(",");
+                          change({ options, defaultValue: options.includes(String(f.defaultValue)) ? f.defaultValue : undefined });
+                        }}
                       />
                     </label>
                   )}
                   {["scale", "number"].includes(f.kind) && (
                     <>
                     <label>{labels.fieldUnit}
-                      <input value={f.unit ?? ""} onChange={(e) => change({ unit: e.target.value || undefined })} />
+                      <input value={f.unit ?? ""} onChange={(e) => change({ unit: e.target.value || undefined, defaultValue: undefined })} />
                     </label>
                     <div className="pair">
                       <label>
@@ -691,6 +694,14 @@ export function Manage({
                     />
                     {labels.requiredField}
                   </label>
+                  <InputFields
+                    type={{ key: typeKey, fields: [{ ...f, label: labels.fieldDefault, required: false }] }}
+                    zone={zone}
+                    values={fieldDefaults([f])}
+                    fieldValue={(_, value) => {
+                      if (typeof value !== "object") change({ defaultValue: value === "" ? undefined : value });
+                    }}
+                  />
                   {fields.length > 1 && <button type="button" onClick={() => setFields(fields.filter((_, n) => n !== i))}>
                     {labels.removeTypeField}
                   </button>}
@@ -715,7 +726,7 @@ export function Manage({
                 {labels.addField}
               </button>
               <button type="button" onClick={(event) => {
-                if (event.currentTarget.form?.reportValidity()) setPreview({});
+                if (event.currentTarget.form?.reportValidity()) setPreview(fieldDefaults(fields));
               }}>{labels.previewEntryType}</button>
               <button className="primary">{labels.saveType}</button>
             </div>
@@ -723,7 +734,7 @@ export function Manage({
         </details>
         {preview && <Modal title={labels.previewEntryType} onClose={() => setPreview(null)}>
           <h3>{name}</h3>
-          <InputFields type={{ key: typeKey || "preview", label: name, version: typeVersion + 1, fields }}
+          <InputFields type={{ key: typeKey || "preview", fields }}
             zone={zone} values={preview} fieldValue={(key, value) => setPreview({ ...preview, [key]: value })} />
           <button onClick={() => setPreview(null)}>{labels.backToTypeEditor}</button>
         </Modal>}
