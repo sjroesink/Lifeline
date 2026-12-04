@@ -15,6 +15,7 @@ export function questionRange(
   query: string,
   anchor: string,
   defaultDays: number,
+  maxDays = 366,
 ) {
   const ranges: Range[] = [];
   let invalid = false;
@@ -57,7 +58,8 @@ export function questionRange(
       const n =
         count *
         (new RegExp(`^(?:${syntax.weekUnit})$`, "iu").test(m[2]) ? 7 : 1);
-      return n >= 1 && n <= 366
+      const availableDays = 1 + (Date.parse(anchor) - Date.UTC(1990, 0, 1)) / 86400000;
+      return n >= 1 && n <= Math.min(maxDays, availableDays)
         ? { from: dayShift(anchor, 1 - n), to: anchor }
         : undefined;
     },
@@ -98,6 +100,6 @@ export function questionRange(
       from >= "1990-01-01" &&
       to < "9999-12-31" &&
       days >= 1 &&
-      days <= 366,
+      days <= maxDays,
   };
 }

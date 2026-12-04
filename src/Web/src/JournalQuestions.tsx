@@ -12,6 +12,7 @@ import { SeriesQuestion, seriesOperations } from "./SeriesQuestion";
 import { questionClock } from "./questionClock";
 import { CaffeineSleep } from "./CaffeineSleep";
 import { JournalTotalQuestion } from "./JournalTotalQuestion";
+import { occurrenceIntent, OccurrenceQuestion } from "./OccurrenceQuestion";
 import labels from "./locales/nl.json";
 
 const questions = {
@@ -55,6 +56,7 @@ export function JournalQuestions({
 
   // Free text stays on the device. Only the selected, parameterized report goes to the server.
   const clock = questionClock(query);
+  const occurrence = occurrenceIntent(query);
   const mentionsCaffeine = new RegExp(labels.caffeineIntentPattern, "iu").test(query);
   const hasSeriesClock = seriesOperations(query).length > 0 && (!!clock.caption || !clock.valid);
   const asksForTotal = new RegExp(labels.journalTotalIntent, "iu").test(query);
@@ -178,8 +180,8 @@ export function JournalQuestions({
       setBusy(false);
     }
   }
-  return (
-    <section className="panel">
+  const searchField = (
+    <>
       <h2>{labels.findQuestion}</h2>
       <input
         type="search"
@@ -193,6 +195,18 @@ export function JournalQuestions({
           setError("");
         }}
       />
+    </>
+  );
+  if (occurrence) return (
+    <section className="panel">
+      {searchField}
+      <OccurrenceQuestion key={query} intent={occurrence} types={types}
+        anchor={anchor} days={defaultDays} onDay={onDay} />
+    </section>
+  );
+  return (
+    <section className="panel">
+      {searchField}
       {period.valid ? (
         <p>
           {labels.questionPeriod} · <time>{period.from}</time> –{" "}

@@ -15,6 +15,12 @@ sealed record EventPage(string Zone, List<JournalEvent> Events, string? NextCurs
 
 static class JournalSearch
 {
+    internal const string Matches = """
+        (@type='' OR e.type=@type)
+        AND (@term='' OR strpos(lower(t.label),lower(@term)) > 0 OR EXISTS (
+            SELECT FROM jsonb_path_query(e.values_json, 'strict $.** ? (@.type() == "string")') AS v
+            WHERE strpos(lower(v #>> '{}'), lower(@term)) > 0))
+        """;
     sealed record Position(DateTime At, Guid Id);
     sealed record Row(Guid Id, string Type, int TypeVersion, string Label, DateTime ObservedAt,
         string Zone, string? Payload, bool ValuesTooLarge);
@@ -46,17 +52,14 @@ static class JournalSearch
             args.Add("id", position.Id);
         }
         await using var connection = await db.OpenConnectionAsync(ct);
-        var rows = await connection.QueryAsync<Row>(new CommandDefinition("""
+        var rows = await connection.QueryAsync<Row>(new CommandDefinition($"""
             SELECT e.id, e.type, e.type_version AS TypeVersion, t.label, e.observed_at AS ObservedAt, e.zone,
                 CASE WHEN @includeValues AND octet_length(e.values_json::text) <= 32768
                     THEN e.values_json::text END AS Payload,
                 (@includeValues AND octet_length(e.values_json::text) > 32768) AS ValuesTooLarge
             FROM entries e JOIN entry_types t ON t.key=e.type AND t.version=e.type_version
             WHERE NOT e.deleted AND e.observed_at >= @start AND e.observed_at < @end
-                AND (@type='' OR e.type=@type)
-                AND (@term='' OR strpos(lower(t.label),lower(@term)) > 0 OR EXISTS (
-                    SELECT FROM jsonb_path_query(e.values_json, 'strict $.** ? (@.type() == "string")') AS v
-                    WHERE strpos(lower(v #>> '{}'), lower(@term)) > 0))
+                AND {Matches}
             """ + after + " ORDER BY e.observed_at DESC, e.id DESC LIMIT @limit", args, cancellationToken: ct));
         var events = new List<JournalEvent>();
         string? next = null;

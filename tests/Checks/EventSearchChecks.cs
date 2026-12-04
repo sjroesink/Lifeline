@@ -26,6 +26,25 @@ static class EventSearchChecks
             """);
         var day = new DateOnly(2015, 10, 25);
         var query = new EventSearch(day, day, "fixture_search", "%_fixture", PageSize: 1);
+        var selection = new OccurrenceRequest("first", day, day, query.Type, query.Text);
+        async Task<OccurrenceEntry?> Find(OccurrenceRequest request)
+        {
+            using var reply = await api.PostAsJsonAsync("entries/occurrence", request);
+            reply.EnsureSuccessStatusCode();
+            return (await reply.Content.ReadFromJsonAsync<OccurrenceResult>())!.Entry;
+        }
+        var earliest = await Find(selection);
+        var latest = await Find(selection with { Direction = "last" });
+        if (earliest?.Id.ToString()[^1] != '1' || earliest.Label != "Earlier fixture label"
+            || latest?.Id.ToString()[^1] != '3'
+            || (await Find(selection with { From = null, To = day.AddYears(8) }))?.Id.ToString()[^1] != '0'
+            || (await Find(selection with { FromClock = "02:15", StrictStart = true }))?.Id.ToString()[^1] != '2'
+            || await Find(selection with { FromClock = "02:16", UntilClock = "23:00" }) != null)
+            throw new Exception("Occurrence lookup must honor recorded instants, date and clock limits, ties, erasure and historical labels.");
+        foreach (var invalid in new[] { selection with { Direction = "nearest" }, selection with { Type = null, Text = " " },
+            selection with { From = day.AddDays(1) }, selection with { StrictStart = true } })
+            if ((await api.PostAsJsonAsync("entries/occurrence", invalid)).StatusCode != HttpStatusCode.BadRequest)
+                throw new Exception("Invalid journal occurrence requests must be rejected.");
         async Task<EventPage> Read(EventSearch request)
         {
             using var response = await api.PostAsJsonAsync("entries/search", request);
@@ -57,6 +76,8 @@ static class EventSearchChecks
             throw new Exception("Selected values must preserve nested wording and mark oversized entries.");
         await sql.ExecuteAsync("UPDATE entries SET values_json='{}' WHERE id=@id", new { id = matched[0].Id });
         var revised = await Read(query with { PageSize = 20 });
+        if ((await Find(selection with { Direction = "last" }))?.Id != matched[1].Id)
+            throw new Exception("The last occurrence must follow corrections to a nested field.");
         if (revised.Events.Count != 2 || revised.Events.Any(e => e.Id == matched[0].Id))
             throw new Exception("A fresh event search must use corrected values.");
         await sql.ExecuteAsync("""
