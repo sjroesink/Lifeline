@@ -4853,12 +4853,20 @@ export interface components {
         };
         IngredientFrequency: {
             /** Format: int32 */
+            both: number | string;
+            /** Format: int32 */
             control: number | string;
+            /** Format: int32 */
+            controlOnly?: number | string;
             /** Format: double */
             differencePoints: null | number | string;
             name: string;
             /** Format: int32 */
+            neither: number | string;
+            /** Format: int32 */
             onset: number | string;
+            /** Format: int32 */
+            onsetOnly?: number | string;
         };
         Interval: {
             /** Format: int32 */

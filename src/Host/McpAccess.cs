@@ -118,12 +118,11 @@ sealed record McpAccess(Uri? Resource, string[] Clients)
                         new ListToolsResult
                         {
                             Tools = ReportShares
-                                .Tools.Where(name => Allowed(ctx.User, name))
-                                .Select(name => new Tool
+                                .Tools.Where(tool => Allowed(ctx.User, tool.Key))
+                                .Select(tool => new Tool
                                 {
-                                    Name = name,
-                                    Description =
-                                        $"Read the owner's approved {name} report using its single-use client grant.",
+                                    Name = tool.Key,
+                                    Description = tool.Value + " The owner reviews the exact result in Lifeline and issues a single-use grant.",
                                     InputSchema = GrantSchema,
                                     Annotations = new ToolAnnotations
                                     {
@@ -143,7 +142,7 @@ sealed record McpAccess(Uri? Resource, string[] Clients)
                     string? json = null;
                     if (
                         name != null
-                        && ReportShares.Tools.Contains(name)
+                        && ReportShares.Tools.ContainsKey(name)
                         && Allowed(ctx.User, name)
                         && ctx.User?.FindFirstValue("client_id") is string client
                         && ctx.Params!.Arguments is { Count: 1 } args

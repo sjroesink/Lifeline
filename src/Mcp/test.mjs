@@ -39,6 +39,7 @@ try {
   await client.connect(transport);
   const { tools } = await client.listTools();
   assert.equal(tools.length, 9);
+  assert.match(tools.find(t => t.name === "compare_periods").description, /matched symptom and control windows/);
   assert.ok(tools.some((t) => t.name === "get_coverage"));
   assert.ok(tools.every((tool) => tool.annotations?.readOnlyHint));
   const read = await client.callTool({

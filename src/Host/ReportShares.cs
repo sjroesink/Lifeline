@@ -6,18 +6,15 @@ namespace Life;
 // A read-only agent receives exactly one owner-reviewed result. Restarting revokes all grants.
 sealed class ReportShares
 {
-    internal static readonly HashSet<string> Tools =
-    [
-        "list_metrics",
-        "get_coverage",
-        "get_series",
-        "search_events",
-        "compare_periods",
-        "compute_correlation",
-        "detect_anomalies",
-        "analyze_experiment",
-        "summarize_period",
-    ];
+    internal static readonly IReadOnlyDictionary<string, string> Tools = LoadTools();
+
+    static Dictionary<string, string> LoadTools()
+    {
+        using var resource = typeof(ReportShares).Assembly.GetManifestResourceStream("Life.McpTools")
+            ?? throw new InvalidOperationException("The MCP tool catalog is missing.");
+        return JsonSerializer.Deserialize<Dictionary<string, string>>(resource)
+            ?? throw new InvalidDataException("The MCP tool catalog is empty.");
+    }
     readonly Dictionary<
         string,
         (string Tool, string? Client, string Json, DateTimeOffset Expires)
@@ -29,7 +26,7 @@ sealed class ReportShares
         api.MapPost("/shares", (ShareInput input, ReportShares store, McpAccess access) =>
         {
             if (
-                !Tools.Contains(input.Tool)
+                input.Tool == null || !Tools.ContainsKey(input.Tool)
                 || input.Result.ValueKind is not (JsonValueKind.Array or JsonValueKind.Object)
             )
                 throw new ArgumentException("Unknown report.");

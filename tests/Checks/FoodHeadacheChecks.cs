@@ -27,6 +27,10 @@ static class FoodHeadacheChecks
             INSERT INTO entries(id,type,type_version,observed_at,recorded_at,zone,values_json,original_hash)
             SELECT gen_random_uuid(),'meal',1,(date '2015-03-16'+i+time '11:00') AT TIME ZONE 'Europe/Amsterdam',now(),'Europe/Amsterdam',
                 '{"ingredients":[{"name":"milk"}]}','fixture' FROM generate_series(0,2) i;
+            INSERT INTO entries(id,type,type_version,observed_at,recorded_at,zone,values_json,original_hash)
+            SELECT gen_random_uuid(),'meal',1,(date '2015-03-16'+i+time '11:20') AT TIME ZONE 'Europe/Amsterdam',
+                now(),'Europe/Amsterdam','{"ingredients":[{"name":"Pear"},{"name":"pear"}]}','fixture'
+            FROM unnest(ARRAY[0,2,7,8]) i;
             """
         );
         const string path = "analyses/food-headache?end=2015-03-27&days=5&hours=";
@@ -48,11 +52,16 @@ static class FoodHeadacheChecks
             || Count("eligible") != 5
             || Ingredient("oats").GetProperty("differencePoints").GetDouble() != 100
             || Ingredient("milk").GetProperty("differencePoints").GetDouble() != 40
-            || report.GetProperty("ingredients").GetArrayLength() != 2
+            || report.GetProperty("ingredients").GetArrayLength() != 3
         )
             throw new Exception(
                 "Match the first onset per day and count each ingredient once in the half-open window."
             );
+        var pear = Ingredient("pear");
+        if (pear.GetProperty("both").GetInt32() != 1 || pear.GetProperty("onsetOnly").GetInt32() != 1
+            || pear.GetProperty("controlOnly").GetInt32() != 1 || pear.GetProperty("neither").GetInt32() != 2
+            || pear.GetProperty("differencePoints").GetDouble() != 0)
+            throw new Exception("Retain paired exposures even when the marginal frequencies are equal.");
         report = await api.GetFromJsonAsync<JsonElement>(path + "24");
         if (Ingredient("boundary").GetProperty("onset").GetInt32() != 4)
             throw new Exception("The previous day's noon meal belongs to the 24-hour window.");

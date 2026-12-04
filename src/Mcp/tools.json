@@ -1,0 +1,11 @@
+{
+  "list_metrics": "Discover available metrics, units and date ranges.",
+  "get_coverage": "Read import coverage counts for one source and date range, including empty, unsupported and missing days.",
+  "get_series": "Read observations for a selected measurement series and reporting period.",
+  "search_events": "Read one reviewed page of journal events matching the selected period and filters, with field values when approved.",
+  "compare_periods": "Compare two calendar periods, caffeine exposure groups, or one ingredient across matched symptom and control windows.",
+  "compute_correlation": "Read a lagged Spearman rank correlation with coverage.",
+  "detect_anomalies": "Count unusually high, low and typical days against the preceding 28 days from the same source, with coverage counts.",
+  "analyze_experiment": "Compare baseline and intervention phases for the selected personal experiment outcome.",
+  "summarize_period": "Read a period summary of recovery, nutrition, journal totals or a selected measurement-series statistic with units and coverage."
+}

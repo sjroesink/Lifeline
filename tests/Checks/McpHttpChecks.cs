@@ -198,6 +198,8 @@ static class McpHttpChecks
         var tools = await aggregated.ListToolsAsync();
         if (tools.Count != 7 || tools.Any(t => t.Name is "get_series" or "search_events"))
             throw new Exception("Aggregate-only clients must discover only aggregate reports.");
+        if (tools.Single(t => t.Name == "compare_periods").Description?.Contains("matched symptom and control windows") != true)
+            throw new Exception("Private HTTP clients must be able to discover matched food comparisons.");
         await using var detailed = await Client(
             Token(
                 scope: "lifeline.reports lifeline.series lifeline.journal lifeline.notes",

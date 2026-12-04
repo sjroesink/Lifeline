@@ -6,7 +6,11 @@ using Npgsql;
 namespace Life;
 
 record FoodSymptomRequest(DateOnly End, int Days, int Hours, string Symptom);
-record IngredientFrequency(string Name, int Onset, int Control, double? DifferencePoints);
+record IngredientFrequency(string Name, int Onset, int Control, int Both, int Neither, double? DifferencePoints)
+{
+    public int OnsetOnly => Onset - Both;
+    public int ControlOnly => Control - Both;
+}
 record FoodSymptomReport(string Method, DateOnly From, DateOnly End, string Zone, int Hours,
     int OnsetDays, int Conflicting, int MissingControl, int Clock, int MissingDiary, int UnknownMeals,
     int Eligible, IngredientFrequency[] Ingredients);
@@ -125,7 +129,7 @@ static class FoodSymptom
             missingDiary = 0,
             unknownMeals = 0,
             eligible = 0;
-        var counts = new Dictionary<string, (int Onset, int Control)>(
+        var counts = new Dictionary<string, (int Onset, int Control, int Both)>(
             StringComparer.OrdinalIgnoreCase
         );
         foreach (var onset in cases)
@@ -160,15 +164,19 @@ static class FoodSymptom
                 )
                 {
                     var count = counts.GetValueOrDefault(ingredient);
+                    var onsetPresent = onsetWindow.Ingredients.Contains(ingredient);
+                    var controlPresent = controlWindow.Ingredients.Contains(ingredient);
                     counts[ingredient] = (
-                        count.Onset + (onsetWindow.Ingredients.Contains(ingredient) ? 1 : 0),
-                        count.Control + (controlWindow.Ingredients.Contains(ingredient) ? 1 : 0)
+                        count.Onset + (onsetPresent ? 1 : 0),
+                        count.Control + (controlPresent ? 1 : 0),
+                        count.Both + (onsetPresent && controlPresent ? 1 : 0)
                     );
                 }
             }
         }
         var ingredients = counts.OrderBy(p => p.Key, StringComparer.OrdinalIgnoreCase)
-            .Select(p => new IngredientFrequency(p.Key, p.Value.Onset, p.Value.Control,
+            .Select(p => new IngredientFrequency(p.Key, p.Value.Onset, p.Value.Control, p.Value.Both,
+                eligible - (p.Value.Onset + p.Value.Control - p.Value.Both),
                 eligible >= 5 ? 100.0 * (p.Value.Onset - p.Value.Control) / eligible : null)).ToArray();
         return new(symptom == null ? "food-headache-week-matched-v1" : "food-named-symptom-week-matched-v1",
             from, end, zone.Id, hours, cases.Length, conflicting, missingControl, clock, missingDiary,

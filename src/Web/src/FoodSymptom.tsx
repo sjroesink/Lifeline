@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { ownerApi, requireData, writeHeaders } from "./data";
 import type { components } from "./owner-api";
+import { ShareReport } from "./ReportApproval";
 import labels from "./locales/nl.json";
 
 type Report = components["schemas"]["FoodSymptomReport"];
@@ -38,6 +39,7 @@ export function FoodComparison({ day, days, symptom }: Range & { symptom?: strin
   const [result, setResult] = useState<Report | null>(null);
   const [error, setError] = useState("");
   const [ingredient, setIngredient] = useState("");
+  const [includeName, setIncludeName] = useState(false);
   useEffect(() => {
     let active = true;
     setResult(null);
@@ -65,7 +67,7 @@ export function FoodComparison({ day, days, symptom }: Range & { symptom?: strin
         {labels.foodLookback}
         <select
           value={hours}
-          onChange={(e) => setHours(Number(e.target.value))}
+          onChange={(e) => { setResult(null); setHours(Number(e.target.value)); }}
         >
           {[6, 24].map((n) => (
             <option key={n} value={n}>
@@ -125,6 +127,40 @@ export function FoodComparison({ day, days, symptom }: Range & { symptom?: strin
                   </dd>
                 </div>
               </dl>
+              <details>
+                <summary>{labels.foodPairedCounts}</summary>
+                <dl>
+                  {([
+                    [labels.foodOnlyAtOnset, row.onsetOnly],
+                    [labels.foodOnlyAtControl, row.controlOnly],
+                    [labels.foodAtBoth, row.both],
+                    [labels.foodAtNeither, row.neither],
+                  ] as const).map(([label, count]) => (
+                    <div key={label}><dt>{label}</dt><dd>{count}</dd></div>
+                  ))}
+                </dl>
+              </details>
+              <ShareReport title={labels.shareFoodIngredient} preview={{
+                tool: "compare_periods",
+                selection: "matched-food-windows",
+                result: {
+                  method: result.method, from: result.from, end: result.end, zone: result.zone, hours: result.hours,
+                  controlDaysEarlier: 7,
+                  ...(symptom && includeName ? { symptom } : {}),
+                  ingredient: row.name, onsetDays: result.onsetDays, eligiblePairs: result.eligible,
+                  onsetOnly: row.onsetOnly, controlOnly: row.controlOnly, both: row.both, neither: row.neither,
+                  differencePoints: row.differencePoints,
+                  exclusions: {
+                    conflicting: result.conflicting, missingControl: result.missingControl, clock: result.clock,
+                    missingDiary: result.missingDiary, unknownMeals: result.unknownMeals,
+                  },
+                },
+              }}>
+                {symptom && <label className="check">
+                  <input type="checkbox" checked={includeName} onChange={event => setIncludeName(event.target.checked)} />
+                  {labels.shareFoodSymptomName}
+                </label>}
+              </ShareReport>
             </>
           ) : (
             <p>{labels.noPairedIngredients}</p>

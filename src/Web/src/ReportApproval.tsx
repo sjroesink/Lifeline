@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { api } from "./data";
 import labels from "./locales/nl.json";
 
@@ -31,7 +31,7 @@ export function ReportApproval({ preview, client }: { preview: Preview; client: 
   </>;
 }
 
-export function ShareReport({ title, preview }: { title: string; preview: Preview }) {
+export function ShareReport({ title, preview, children }: { title: string; preview: Preview; children?: ReactNode }) {
   const [open, setOpen] = useState(false);
   const [clients, setClients] = useState<string[]>();
   const [client, setClient] = useState("");
@@ -49,6 +49,7 @@ export function ShareReport({ title, preview }: { title: string; preview: Previe
   return <details onToggle={e => setOpen(e.currentTarget.open)}>
     <summary>{title}</summary>
     {open && clients && <>
+      {children}
       <label>{labels.reportRecipient}
         <select value={client} onChange={e => setClient(e.target.value)}>
           <option value="">{labels.localStdioClient}</option>

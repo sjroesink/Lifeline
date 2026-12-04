@@ -15,5 +15,6 @@
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.15" />
     <EmbeddedResource Include="Locales/nl.json" LogicalName="Life.JournalLabels" />
     <EmbeddedResource Include="Migrations/*.sql" />
+    <EmbeddedResource Include="../Mcp/tools.json" LogicalName="Life.McpTools" />
   </ItemGroup>
 </Project>
