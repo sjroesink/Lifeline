@@ -32,8 +32,17 @@ class QuickCoffeeTest {
             val before = queue.count().first()
             try {
                 assertTrue(store.enable())
-                val action = app.getSystemService(NotificationManager::class.java).activeNotifications
-                    .single { it.notification.channelId == "quick_capture" }.notification.actions.single()
+                val manager = app.getSystemService(NotificationManager::class.java)
+                val action = withTimeout(5000) {
+                    while (true) {
+                        val found = manager.activeNotifications
+                            .firstOrNull { it.notification.channelId == "quick_capture" }
+                            ?.notification?.actions?.singleOrNull()
+                        if (found != null) return@withTimeout found
+                        delay(50)
+                    }
+                    error("Unreachable")
+                }
                 assertFalse(action.isAuthenticationRequired)
                 assertTrue(action.actionIntent.isImmutable)
                 assertTrue(action.actionIntent.isBroadcast)
@@ -53,11 +62,10 @@ class QuickCoffeeTest {
                 store.replace(null, "Glass", water, mapOf("ml" to "250"), true)
                 store.replace(null, "Bottle", water, mapOf("ml" to "500"), true)
                 assertTrue(runCatching { store.replace(null, "Fourth", water, mapOf("ml" to "300"), true) }.isFailure)
-                val manager = app.getSystemService(NotificationManager::class.java)
                 val buttons = withTimeout(5000) {
-                    fun actions() = manager.activeNotifications.single { it.notification.channelId == "quick_capture" }.notification.actions
-                    while (actions().size != 3) delay(50)
-                    actions()
+                    fun actions() = manager.activeNotifications.firstOrNull { it.notification.channelId == "quick_capture" }?.notification?.actions
+                    while (actions()?.size != 3) delay(50)
+                    requireNotNull(actions())
                 }
                 assertEquals(3, buttons.size)
                 store.remove(store.list().single { it.type.key == "coffee" }.id)
@@ -74,6 +82,55 @@ class QuickCoffeeTest {
                 store.disable()
                 store.preferences.edit().clear().commit()
             }
+        }
+    }
+
+    @Test
+    fun lockScreenPinToggleOrderingAndStarterTemplatesStayConsistent() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val app = instrumentation.targetContext
+        if (Build.VERSION.SDK_INT >= 33) {
+            instrumentation.uiAutomation.grantRuntimePermission(app.packageName, android.Manifest.permission.POST_NOTIFICATIONS)
+        }
+        val store = Favorites(app)
+        store.preferences.edit().clear().commit()
+        try {
+            val templates = store.starterTemplates()
+            assertTrue(templates.size >= 4)
+            val coffee = store.list().single()
+            assertTrue(store.togglePin(coffee.id))
+            val water = store.types().single { it.key == "water" }
+            store.replace(null, "Glass", water, mapOf("ml" to "250"), true)
+            store.replace(null, "Bottle", water, mapOf("ml" to "500"), true)
+            store.replace(null, "Extra", water, mapOf("ml" to "750"), false)
+            val extra = store.list().single { it.name == "Extra" }
+            // Cannot pin a fourth favorite while three slots are filled.
+            assertFalse(store.togglePin(extra.id))
+            // Reordering moves Bottle ahead of Glass in the lock screen notification.
+            val bottle = store.list().single { it.name == "Bottle" }
+            assertTrue(store.move(bottle.id, -1))
+            assertTrue(store.enable())
+            val manager = app.getSystemService(NotificationManager::class.java)
+            val titles = runBlocking {
+                withTimeout(5000) {
+                    while (true) {
+                        val actions = manager.activeNotifications
+                            .firstOrNull { it.notification.channelId == QuickActions.channel }
+                            ?.notification?.actions
+                        if (actions?.size == 3) return@withTimeout actions.map { it.title.toString() }
+                        delay(50)
+                    }
+                    error("Unreachable")
+                }
+            }
+            assertEquals(listOf(coffee.name, "Bottle", "Glass"), titles)
+            // Unpinning one frees a slot for Extra.
+            assertTrue(store.togglePin(store.list().single { it.name == "Glass" }.id))
+            assertTrue(store.togglePin(store.list().single { it.name == "Extra" }.id))
+            assertEquals(3, store.pinned().size)
+        } finally {
+            store.disable()
+            store.preferences.edit().clear().commit()
         }
     }
 }

@@ -14,31 +14,52 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
+internal data class QuickActionDiagnostics(
+    val notificationsEnabled: Boolean,
+    val channelEnabled: Boolean,
+)
+
 internal object QuickActions {
     const val action = "ink.roes.lifeline.RECORD_FAVORITE"
     const val legacyAction = "ink.roes.lifeline.RECORD_COFFEE"
-    private const val channel = "quick_capture"
+    const val channel = "quick_capture"
     private const val notificationId = 1
 
-    fun show(context: Context, pins: List<Favorite>): Boolean {
+    private fun ensureChannel(context: Context): NotificationManager {
         val manager = context.getSystemService(NotificationManager::class.java)
-        manager.createNotificationChannel(NotificationChannel(channel, context.getString(R.string.quick_channel),
-            NotificationManager.IMPORTANCE_LOW))
+        manager.createNotificationChannel(
+            NotificationChannel(channel, context.getString(R.string.quick_channel), NotificationManager.IMPORTANCE_LOW)
+        )
+        return manager
+    }
+
+    fun diagnostics(context: Context): QuickActionDiagnostics {
+        val manager = ensureChannel(context)
+        val enabled = manager.areNotificationsEnabled()
+        val channelOk = manager.getNotificationChannel(channel)?.importance != NotificationManager.IMPORTANCE_NONE
+        return QuickActionDiagnostics(enabled, channelOk)
+    }
+
+    fun show(context: Context, pins: List<Favorite>): Boolean {
+        val manager = ensureChannel(context)
         if (!manager.areNotificationsEnabled() ||
             manager.getNotificationChannel(channel).importance == NotificationManager.IMPORTANCE_NONE) return false
 
         val open = PendingIntent.getActivity(context, 0,
             Intent(context, JournalActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
-        val icon = Icon.createWithResource(context, R.drawable.ic_coffee)
+        val summary = context.getString(R.string.lockscreen_notification_summary, pins.joinToString(" · ") { it.name })
         val notice = Notification.Builder(context, channel)
-            .setSmallIcon(R.drawable.ic_coffee)
+            .setSmallIcon(R.drawable.ic_lifeline_mark)
+            .setColor(0xFF19392F.toInt())
             .setContentTitle(context.getString(R.string.quick_channel))
+            .setContentText(summary)
             .setContentIntent(open)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
-        require(pins.size in 1..3)
+        require(pins.size in 1..Favorites.MAX_LOCKSCREEN_PINS)
         for (favorite in pins) {
+            val icon = Icon.createWithResource(context, iconForEntryType(favorite.type.key))
             val intent = Intent(context, CoffeeReceiver::class.java).setAction(action)
                 .setData(Uri.Builder().scheme("lifeline").authority("favorite").appendPath(favorite.id).build())
             val capture = PendingIntent.getBroadcast(context, 0, intent, PendingIntent.FLAG_IMMUTABLE)
@@ -69,21 +90,33 @@ class CoffeeReceiver : BroadcastReceiver() {
         val app = context.applicationContext
         if (intent.action == Intent.ACTION_BOOT_COMPLETED || intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
             QuickActions.refresh(app)
+            LockScreenTiles.refreshAll(app)
+            LockScreenWidget.refreshAll(app)
             return
         }
-        val id = when (intent.action) {
-            QuickActions.action -> intent.data?.lastPathSegment
-            QuickActions.legacyAction -> "coffee"
+        val store = Favorites(app)
+        val favorite = when (intent.action) {
+            QuickActions.action -> {
+                if (!store.enabled) return
+                val id = intent.data?.lastPathSegment ?: return
+                store.list().find { it.id == id && it.pinned } ?: return
+            }
+            QuickActions.legacyAction -> {
+                if (!store.enabled) return
+                store.list().find { it.id == "coffee" && it.pinned } ?: return
+            }
+            LockScreenWidget.ACTION_RECORD -> {
+                val id = intent.data?.lastPathSegment ?: return
+                store.list().find { it.id == id && it.pinned } ?: return
+            }
             else -> return
         }
-        val store = Favorites(app)
-        if (!store.enabled) return
-        val entry = store.list().find { it.id == id && it.pinned }?.entry() ?: return
+        val entry = favorite.entry()
         val pending = goAsync()
         CoroutineScope(Dispatchers.Main).launch {
             try {
                 JournalDatabase.open(app).queue().insert(entry)
-                Toast.makeText(app, R.string.saved, Toast.LENGTH_SHORT).show()
+                Toast.makeText(app, app.getString(R.string.quick_recorded, favorite.name), Toast.LENGTH_SHORT).show()
                 JournalUpload.schedule(app)
             } catch (_: android.database.SQLException) {
                 Toast.makeText(app, R.string.save_failed, Toast.LENGTH_LONG).show()
