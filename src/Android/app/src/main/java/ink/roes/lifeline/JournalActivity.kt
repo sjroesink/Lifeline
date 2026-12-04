@@ -93,6 +93,8 @@ private fun LifelineApp(
         }
     }
 
+    val updateController = rememberAppUpdateController(::showMessage)
+
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(snackbar) },
@@ -111,8 +113,11 @@ private fun LifelineApp(
                                 badge = {
                                     if (tab == AppTab.ACTIVITY && (routeActive || screenActive)) {
                                         Badge(containerColor = MaterialTheme.colorScheme.primary)
-                                    } else if (tab == AppTab.SETTINGS && rejectedCount > 0) {
-                                        Badge(containerColor = MaterialTheme.colorScheme.error)
+                                    } else if (tab == AppTab.SETTINGS && (rejectedCount > 0 || updateController.availableUpdate != null)) {
+                                        Badge(
+                                            containerColor = if (rejectedCount > 0) MaterialTheme.colorScheme.error
+                                                else MaterialTheme.colorScheme.tertiary
+                                        )
                                     }
                                 }
                             ) {
@@ -151,6 +156,7 @@ private fun LifelineApp(
                     rejectedCount = rejectedCount,
                     routeActive = routeActive,
                     recent = recentEntries,
+                    updateController = updateController,
                     onRecordFavorite = { favorite ->
                         scope.launch {
                             try {
@@ -199,6 +205,7 @@ private fun LifelineApp(
                 AppTab.SETTINGS -> SettingsTab(
                     pendingCount = pendingCount,
                     rejectedCount = rejectedCount,
+                    updateController = updateController,
                     onMessage = ::showMessage,
                 )
             }
@@ -213,6 +220,7 @@ private fun TodayTab(
     rejectedCount: Int,
     routeActive: Boolean,
     recent: List<PendingEntry>,
+    updateController: AppUpdateController,
     onRecordFavorite: (Favorite) -> Unit,
     onCorrectEntry: (PendingEntry, String, String) -> Unit,
     onOpenLockScreenStudio: () -> Unit,
@@ -286,6 +294,16 @@ private fun TodayTab(
                         Text(syncText, style = MaterialTheme.typography.labelMedium, color = pillFg, maxLines = 1)
                     }
                 }
+            }
+        }
+
+        // Update banner when a newer verified GitHub release is available
+        if (updateController.showHomeBanner) {
+            item {
+                UpdateAvailableBanner(
+                    controller = updateController,
+                    onOpenSettings = onOpenLockScreenStudio,
+                )
             }
         }
 
@@ -459,12 +477,11 @@ private fun ActivityTab(
 private fun SettingsTab(
     pendingCount: Int,
     rejectedCount: Int,
+    updateController: AppUpdateController,
     onMessage: (String) -> Unit,
 ) {
     val context = LocalContext.current
-    val versionName = remember(context) {
-        runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "1.0.0"
-    }
+    val versionName = updateController.installedName
 
     Column(
         modifier = Modifier
@@ -490,6 +507,11 @@ private fun SettingsTab(
             pendingCount = pendingCount,
             rejectedCount = rejectedCount,
             onSynced = { onMessage(context.getString(R.string.sync_now)) },
+        )
+
+        AppUpdateCard(
+            controller = updateController,
+            onMessage = onMessage,
         )
 
         LifelineCard(

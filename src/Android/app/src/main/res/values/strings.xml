@@ -308,4 +308,34 @@
     <string name="save_short">Opslaan</string>
     <string name="duration_minutes">%1$d min</string>
     <string name="duration_seconds">%1$d sec</string>
+
+    <!-- In-app GitHub release updates -->
+    <string name="update_section_title">App-updates</string>
+    <string name="update_section_subtitle">Controleer op nieuwe GitHub-releases van Lifeline</string>
+    <string name="update_badge_current">Up-to-date</string>
+    <string name="update_badge_available">v%1$s beschikbaar</string>
+    <string name="update_banner_title">Nieuwe versie v%1$s beschikbaar</string>
+    <string name="update_banner_body">Download en verifieer de nieuwste Lifeline APK vanaf GitHub.</string>
+    <string name="update_action_now">Bijwerken</string>
+    <string name="update_action_later">Niet nu</string>
+    <string name="update_auto_check">Automatisch controleren</string>
+    <string name="update_auto_check_hint">Controleert maximaal elke 12 uur op GitHub zonder persoonlijke gegevens mee te sturen.</string>
+    <string name="update_check_now">Nu controleren</string>
+    <string name="update_checking">Controleren…</string>
+    <string name="update_last_checked">Laatst gecontroleerd: %1$s</string>
+    <string name="update_download_install">Downloaden &amp; installeren</string>
+    <string name="update_downloading">Downloaden… %1$d%%</string>
+    <string name="update_verifying">SHA-256 en handtekening controleren…</string>
+    <string name="update_install_ready">APK geverifieerd · Tik om te installeren</string>
+    <string name="update_allow_install_title">Installeren toestaan</string>
+    <string name="update_allow_install_body">Sta in Android éénmalig toe dat Lifeline updates mag installeren. Daarna opent de installer automatisch.</string>
+    <string name="update_allow_install_action">Toestemming openen</string>
+    <string name="update_view_github">Bekijk op GitHub</string>
+    <string name="update_size_mb">Versie %1$s · %2$.1f MB</string>
+    <string name="update_up_to_date_msg">Je gebruikt de nieuwste versie (v%1$s).</string>
+    <string name="update_check_failed">Controleren op updates mislukt. Controleer je internetverbinding.</string>
+    <string name="update_error_network">Downloaden mislukt. Probeer het later opnieuw.</string>
+    <string name="update_error_checksum">Beveiligingscontrole mislukt: SHA-256 komt niet overeen.</string>
+    <string name="update_error_signature">Beveiligingscontrole mislukt: onbekende APK-handtekening.</string>
+    <string name="update_error_package">Beveiligingscontrole mislukt: ongeldig pakket of versienummer.</string>
 </resources>
