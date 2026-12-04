@@ -47,6 +47,7 @@ import { RecipeServing } from "./RecipeServing";
 import { RecipeLibrary } from "./RecipeLibrary";
 import { DayActivities } from "./GarminFiles";
 import { NightSensorHistory, nightTime } from "./NightSensorHistory";
+import { MissingNightHrv } from "./MissingNightHrv";
 import { AssistantInput } from "./AssistantInput";
 import "./style.css";
 
@@ -573,9 +574,9 @@ function App() {
                   </div>
                   <div>
                     <small>{labels.nightHrv}</small>
-                    <strong>
-                      {n?.hrv ?? "—"} <em>ms</em>
-                    </strong>
+                    {n && n.hrv == null && data?.hrvSource ? (
+                      <MissingNightHrv key={n.day + data.hrvSource.id} source={data.hrvSource} day={n.day} zone={zone} />
+                    ) : <strong>{n?.hrv ?? "—"} {n?.hrv != null && <em>ms</em>}</strong>}
                   </div>
                   <div>
                     <small>{labels.restingHeartRate}</small>
@@ -587,6 +588,12 @@ function App() {
                 <button onClick={() => setNight(true)}>
                   {labels.viewNight} <span>↗</span>
                 </button>
+                {data?.hrvSource === null && !n?.sourceId && !recoverySources.length && (
+                  <button onClick={() => {
+                    location.hash = "connect-garmin";
+                    setPage("settings");
+                  }}>{labels.connectGarminRecovery}</button>
+                )}
               </div>
             </section>
             <section>

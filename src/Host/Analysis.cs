@@ -118,6 +118,10 @@ static class Analysis
                 var json = await c.QuerySingleAsync<string>(
                     """
                     SELECT jsonb_build_object('night',to_jsonb(daily)-'candidateIds',
+                      'hrvSource',(SELECT jsonb_build_object('id',s.id,'kind',s.kind,'label',s.label,
+                          'nextRun',s.next_run,'paused',s.paused,'startDay',s.start_day)
+                        FROM sources s WHERE daily.hrv IS NULL AND (s.id=daily."sourceId"
+                          OR (daily."candidateIds" IS NULL AND s.kind='garmin'))),
                       'sources',coalesce((SELECT jsonb_agg(jsonb_build_object('id',id,'label',label) ORDER BY label,id)
                         FROM sources WHERE id=ANY(daily."candidateIds")),'[]'::jsonb),
                       'environment',coalesce((SELECT jsonb_agg(to_jsonb(env)) FROM (

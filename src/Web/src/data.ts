@@ -98,6 +98,7 @@ export type Night = {
 };
 export type Day = {
   night: Night & { sourceId: string | null };
+  hrvSource?: Pick<SourceStatus, "id" | "kind" | "label" | "nextRun" | "paused" | "startDay"> | null;
   sources: { id: string; label: string }[];
   environment: {
     id: string;

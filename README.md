@@ -68,6 +68,8 @@ Open an existing automatic source to change how often Lifeline refreshes today's
 
 On **Vandaag**, **Bron voor deze nacht** lets you inspect each source separately when more than one has recovery data for that date. Sleep stages, HRV and resting heart rate come from the displayed source. The day view uses a sole sleep record by default. When two sources report sleep, choose one to inspect it. This choice applies only to the day view. The trend, caffeine comparison, personal baseline and experiment summaries omit unresolved nights.
 
+When overnight HRV is missing, select its status on **Vandaag** to open the source coverage for that exact date. The card distinguishes a completed import without an overnight average, an unimported date, a failed sync and an excluded day. An empty installation links directly to the Garmin setup form.
+
 In the caffeine comparison, open **Bekijk de nachten per groep** to inspect the dates behind the counts. Filter by exposure or missing sleep measurement. Each date opens the corresponding night. The same view follows the chosen cutoff and outcome when asking a caffeine question. Sharing the aggregate report keeps the dated rows private.
 
 Open **Bekijk nacht → Sensorverloop tijdens de slaap** and select a Home Assistant sensor to inspect a recorded sleep window. The table shows local times with UTC offsets, sensor changes, reported outages and gaps in retained detail. Overlapping Recorder means cover a full hour and appear separately. Only numeric detail contributes to the time-weighted average and its coverage.

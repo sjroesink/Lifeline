@@ -59,6 +59,12 @@ static class GarminRecoveryCoverageChecks
         Reading("2008-03-31", "sleep", "excluded", null);
         Reading("2008-04-01", "rest", "missing", null);
         Reading("2008-04-02", "hrv", "unimported", null);
+        async Task<JsonElement> DaySource(string day) =>
+            (await api.GetFromJsonAsync<JsonElement>("days/" + day)).GetProperty("hrvSource");
+        if ((await DaySource("2008-03-28")).GetProperty("id").GetGuid() != id
+            || (await DaySource("2008-03-29")).ValueKind != JsonValueKind.Null
+            || (await DaySource("2008-04-03")).GetProperty("kind").GetString() != "garmin")
+            throw new Exception("Missing nightly HRV must point to the selected source or the configured recovery feed on an empty day.");
         var after = await History();
         foreach (var (metric, day) in new[] { ("sleep", 28), ("score", 29), ("hrv", 29), ("rest", 28) })
         {

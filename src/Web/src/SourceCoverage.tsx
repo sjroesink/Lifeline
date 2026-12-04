@@ -89,14 +89,19 @@ export function SourceCoverage({
   kind,
   today,
   nextRun,
+  initialDay,
 }: {
   source: string;
   kind: string;
   today: string;
   nextRun: string;
+  initialDay?: string;
 }) {
-  const [dates, setDates] = useState(() => previousPeriods(today, "month"));
-  const [checkOpen, setCheckOpen] = useState(false);
+  const [dates, setDates] = useState(() => {
+    const defaults = previousPeriods(today, "month");
+    return initialDay ? { ...defaults, from: initialDay, to: initialDay } : defaults;
+  });
+  const [checkOpen, setCheckOpen] = useState(Boolean(initialDay));
   const [report, setReport] = useState<Report | null>(null),
     [error, setError] = useState("");
   const [recent, setRecent] = useState<Recent[]>([]),

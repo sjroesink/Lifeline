@@ -193,21 +193,9 @@ function download(report: Report, references: References) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export function GarminRecoveryCheck({
-  source,
-  from,
-  to,
-  nextRun,
-}: {
-  source: string;
-  from: string;
-  to: string;
-  nextRun: string;
-}) {
+export function useGarminRecoveryCheck(source: string, from: string, to: string, nextRun: string) {
   const [report, setReport] = useState<Report | null>(null);
   const [error, setError] = useState("");
-  const [date, setDate] = useState(to);
-  const [references, setReferences] = useState<References>({});
   useEffect(() => {
     let active = true;
     api<Report>(
@@ -232,6 +220,15 @@ export function GarminRecoveryCheck({
       active = false;
     };
   }, [source, from, to, nextRun]);
+  return { report, error };
+}
+
+export function GarminRecoveryCheck({ source, from, to, nextRun }: {
+  source: string; from: string; to: string; nextRun: string;
+}) {
+  const { report, error } = useGarminRecoveryCheck(source, from, to, nextRun);
+  const [date, setDate] = useState(to);
+  const [references, setReferences] = useState<References>({});
   if (error) return <p role="alert">{error}</p>;
   if (!report) return <p role="status">{labels.calculating}</p>;
   const selected = report.days.find((row) => row.day === date);
