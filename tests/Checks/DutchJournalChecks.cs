@@ -100,6 +100,13 @@ static class DutchJournalChecks
                     || actual != DateTimeOffset.Parse(instant)
         )
             return false;
+        if (expected.TryGetProperty("dayHint", out var day)
+            && (draft.GetProperty("dayHint").ValueKind != JsonValueKind.Object
+                || draft.GetProperty("dayHint").GetProperty("day").GetString() != day.GetString()))
+            return false;
+        if (expected.TryGetProperty("clocks", out var clocks) &&
+            (draft.GetProperty("clockHint").ValueKind != JsonValueKind.Object ||
+             !JsonElement.DeepEquals(draft.GetProperty("clockHint").GetProperty("clocks"), clocks))) return false;
         var fields = draft.GetProperty("values");
         if (
             expected.TryGetProperty("values", out var required)

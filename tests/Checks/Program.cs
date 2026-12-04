@@ -125,11 +125,31 @@ try
     });
     var timingInput = new DraftRequest("local", "Gisteren om 08:15 dronk ik water.", "2026-03-29T17:00:00Z");
     Check(
-        DraftAssistant.ResolveQuotedTime(timingInput, timeDraft, zone)?.UtcDateTime == new DateTime(2026, 3, 28, 7, 15, 0)
-            && DraftAssistant.ResolveQuotedTime(timingInput with { Text = "Vandaag om 02:15 dronk ik water." }, timeDraft, zone) == null
-            && DraftAssistant.ResolveQuotedTime(timingInput with { Text = "Om 08:15 dronk ik water." }, timeDraft, zone) == null,
+        DraftTiming.Read(timingInput, timeDraft, zone).ObservedAt?.UtcDateTime == new DateTime(2026, 3, 28, 7, 15, 0)
+            && DraftTiming.Read(timingInput with { Text = "Vandaag om 02:15 dronk ik water." }, timeDraft, zone).ObservedAt == null
+            && DraftTiming.Read(timingInput with { Text = "Om 08:15 dronk ik water." }, timeDraft, zone).ObservedAt == null,
         "explicit source dates use historical zone rules and a mismatched model clock stays unknown"
     );
+    DraftTiming Timing(string text, string fragment, string quote = "08:15", string proposed = "2026-03-29T08:15") =>
+        DraftTiming.Read(timingInput with { Text = text }, JsonSerializer.SerializeToElement(new { fragment, timeQuote = quote, observedAt = proposed }), zone);
+    Check(Timing("Om 08:15 brood gegeten, drie koppen koffie gedronken en vanmiddag lichte hoofdpijn gehad.", "drie koppen koffie gedronken") == new DraftTiming(null, null)
+        && Timing("Om 08:15 brood gegeten, drie koppen koffie gedronken en vanmiddag lichte hoofdpijn gehad.", "lichte hoofdpijn gehad") ==
+            new DraftTiming(null, new(new DateOnly(2026, 3, 29), "vanmiddag"))
+        && Timing("Om 08:15 koffie. Gistermiddag water.", "unknown excerpt") == new DraftTiming(null, null)
+        && Timing("Gisteren om 8.15 thee gedronken.", "thee gedronken").ObservedAt?.UtcDateTime == new DateTime(2026, 3, 28, 7, 15, 0)
+        && Timing("Gistermiddag water. Vandaag water.", "water") == new DraftTiming(null, null)
+        && Timing("Om 09.15 water gedronken.", "water gedronken", "09.15").ObservedAt == null,
+        "drafts keep clocks and relative day hints with their source event and reject unrelated, ambiguous or mismatched evidence");
+    Check(Timing("Om acht uur brood gegeten, koffie gedronken.", "brood gegeten").ClockHint?.Clocks is ["08:00", "20:00"]
+        && Timing("Om acht uur brood gegeten, koffie gedronken.", "koffie gedronken").ClockHint == null
+        && Timing("Gisteren om kwart voor één water.", "water").ClockHint?.Clocks is ["00:45", "12:45"]
+        && Timing("Om half twaalf koffie.", "koffie").ClockHint?.Clocks is ["11:30", "23:30"]
+        && Timing("Om 22 uur thee.", "thee").ClockHint?.Clocks is ["22:00"],
+        "spoken whole, half and quarter hours retain their clock interpretation until the owner selects a dated time");
+    var fold = DraftTiming.Read(timingInput with { Reference = "2026-10-25T18:00:00Z", Text = "Vandaag om 02:30 dronk ik water." }, timeDraft, zone);
+    Check(fold.ObservedAt == null && fold.ClockHint?.Clocks is ["02:30"] &&
+        Timing("Vandaag om 09:00 tot half twaalf water.", "water").ObservedAt == null,
+        "a repeated source clock needs an offset choice and conflicting clock expressions cannot pick an instant");
     Check(
         DraftAssistant.ResolveLocalTime("2026-03-28T08:15", zone)?.UtcDateTime
             == new DateTime(2026, 3, 28, 7, 15, 0, DateTimeKind.Utc)

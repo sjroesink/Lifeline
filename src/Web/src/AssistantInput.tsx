@@ -1,8 +1,8 @@
 import labels from "./locales/nl.json";
 import { useEffect, useState } from "react";
-import { EntryType, Values, api, latestEntryTypes } from "./data";
+import { EntryType, Values, api, latestEntryTypes, localDate } from "./data";
 import { Modal, InputFields } from "./JournalForm";
-import { MomentField, momentAt, type EntryMoment } from "./EntryMoment";
+import { MomentField, momentAt, momentFromWall, type EntryMoment } from "./EntryMoment";
 import { VoiceInput } from "./VoiceInput";
 import { readMealPhoto, type MealPhoto } from "./MealPhoto";
 type Draft = {
@@ -10,6 +10,8 @@ type Draft = {
   type: string;
   typeVersion: number;
   observedAt: string | null;
+  dayHint?: { day: string; quote: string } | null;
+  clockHint?: { quote: string; clocks: string[] } | null;
   values: Values;
   fragment: string;
 };
@@ -212,8 +214,9 @@ function DraftDialog({
                       approval: preview.approval,
                     });
                     setDrafts(
-                      result.map(({ observedAt, ...d }) => ({
+                      result.map(({ observedAt, dayHint, ...d }) => ({
                         ...d,
+                        dayHint: observedAt ? null : dayHint,
                         previousTypes: new Map(),
                         moment: momentAt(observedAt, zone),
                       })),
@@ -291,6 +294,7 @@ function DraftDialog({
               setDrafts((old) =>
                 old.map((v, j) => (j === i ? { ...v, ...change } : v)),
               );
+            const choiceDay = d.moment.wall.slice(0, 10) || d.dayHint?.day || localDate(new Date(reference), zone);
             return (
               <fieldset key={d.id}>
                 <legend>{t.label}</legend>
@@ -329,10 +333,22 @@ function DraftDialog({
                     </select>
                   </label>
                 )}
+                {d.dayHint && <p>{labels.sourceTimePhrase} <q>{d.dayHint.quote}</q></p>}
+                {d.clockHint && <div>
+                  <p>{labels.sourceTimePhrase} <q>{d.clockHint.quote}</q></p>
+                  <div className="actions">{d.clockHint.clocks.map(clock => {
+                    const wall = choiceDay + "T" + clock;
+                    return <button key={clock} type="button" disabled={busy}
+                      aria-pressed={d.moment.wall === wall} onClick={() => update({ moment: momentFromWall(wall, zone) })}>
+                      {choiceDay} · {clock}
+                    </button>;
+                  })}</div>
+                </div>}
                 <MomentField
                   label={labels.confirmTime}
                   zone={zone}
                   value={d.moment}
+                  suggestedDay={d.dayHint?.day}
                   onChange={(moment) => update({ moment })}
                 />
                 <InputFields

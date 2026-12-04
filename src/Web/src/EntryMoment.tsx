@@ -47,15 +47,19 @@ export function MomentField({
   label,
   zone,
   value,
+  suggestedDay,
   required = true,
   onChange,
 }: {
   label: string;
   zone: string;
   value: EntryMoment;
+  suggestedDay?: string;
   required?: boolean;
   onChange: (moment: EntryMoment) => void;
 }) {
+  const [editDate, setEditDate] = useState(false);
+  const day = !editDate ? suggestedDay : undefined;
   const possible = useMemo(
     () => candidates(value.wall, zone),
     [value.wall, zone],
@@ -66,23 +70,27 @@ export function MomentField({
   return (
     <>
       <label>
-        {label} · {zone}
+        {label}{day && " · " + day} · {zone}
         <input
-          type="datetime-local"
+          type={day ? "time" : "datetime-local"}
           required={required}
           ref={(input) => {
             input?.setCustomValidity(
               value.wall && !possible.length ? labels.skippedClockTime : "",
             );
           }}
-          min="0001-01-01T00:00"
-          max="9999-12-31T23:59"
-          value={value.wall}
-          onChange={(event) =>
-            onChange(momentFromWall(event.target.value, zone))
-          }
+          min={day ? undefined : "0001-01-01T00:00"}
+          max={day ? undefined : "9999-12-31T23:59"}
+          value={day ? value.wall.slice(11) : value.wall}
+          onChange={(event) => {
+            const input = event.target.value;
+            onChange(momentFromWall(day && input ? day + "T" + input : input, zone));
+          }}
         />
       </label>
+      {day && <button type="button" className="subtle" onClick={() => setEditDate(true)}>
+        {labels.changeDraftDate}
+      </button>}
       {value.wall && possible.length === 0 && (
         <p role="alert">{labels.skippedClockTime}</p>
       )}

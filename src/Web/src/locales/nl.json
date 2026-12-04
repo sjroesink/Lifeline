@@ -801,6 +801,8 @@
     "anomalies": "afwijking uitschieter ongewoon afwijkend"
   },
   "questionPeriod": "Periode voor deze vraag",
+  "changeDraftDate": "Andere datum kiezen",
+  "sourceTimePhrase": "Tijdsaanduiding in je tekst:",
   "firstJournalIntent": "\\b(?:voor (?:het eerst|de eerste (?:keer|maal))|(?:de |mijn )?eerste (?:keer|dagboekregistratie))\\b",
   "lastJournalIntent": "\\b(?:voor (?:het laatst|de laatste (?:keer|maal))|(?:de |mijn )?laatste (?:keer|dagboekregistratie))\\b",
   "journalOccurrenceTitle": "Een registratie terugvinden",

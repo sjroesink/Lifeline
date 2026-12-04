@@ -16,7 +16,7 @@
   },
   {
     "name": "unknown water portion and time", "text": "Vanmiddag heb ik wat water gedronken, de hoeveelheid weet ik niet.",
-    "expected": [{ "type": "water", "observedAt": null, "absent": ["ml"] }]
+    "expected": [{ "type": "water", "observedAt": null, "dayHint": "2026-03-29", "absent": ["ml"] }]
   },
   {
     "name": "observed event alongside denied exposure", "text": "Geen alcohol gedronken. Om 15:10 dronk ik een halve liter water.",
@@ -33,6 +33,15 @@
   {
     "name": "only the owner's drink belongs in the journal", "text": "Mijn partner dronk om 08:00 twee koppen koffie. Zelf dronk ik om 08:30 één kop thee.",
     "expected": [{ "type": "tea", "observedAt": "2026-03-29T08:30:00+02:00", "values": {"cups": 1} }]
+  },
+  {
+    "name": "a meal clock does not carry into coffee or an afternoon symptom",
+    "text": "Om acht uur twee boterhammen met kaas gegeten, drie koppen koffie gedronken en vanmiddag lichte hoofdpijn gehad.",
+    "expected": [
+      { "type": "meal", "observedAt": null, "clocks": ["08:00", "20:00"] },
+      { "type": "coffee", "observedAt": null, "values": {"cups": 3} },
+      { "type": "headache", "observedAt": null, "dayHint": "2026-03-29", "values": {"severity": "Licht"} }
+    ]
   },
   {
     "name": "separate servings keep their own times", "text": "Om 08:00 dronk ik één kop koffie en om 10:00 nog een kop.",

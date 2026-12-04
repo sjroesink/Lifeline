@@ -141,6 +141,7 @@ static class DraftAssistant
                                 known.TryGetValue("ingredients", out var ingredients)
                             )
                                 known["ingredients"] = ReviewPortions(ingredients);
+                            var timing = DraftTiming.Read(input, e, zone);
                             drafts.Add(
                                 new
                                 {
@@ -148,7 +149,9 @@ static class DraftAssistant
                                     type = t.Key,
                                     typeVersion = t.Version,
                                     values = known,
-                                    observedAt = ResolveQuotedTime(input, e, zone),
+                                    timing.ObservedAt,
+                                    timing.DayHint,
+                                    timing.ClockHint,
                                     fragment,
                                 }
                             );
@@ -233,50 +236,6 @@ static class DraftAssistant
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
             TimeSpan.FromMilliseconds(100)
         );
-
-    internal static DateTimeOffset? ResolveQuotedTime(DraftRequest input, JsonElement draft, TimeZoneInfo zone)
-    {
-        var prefix = FindDayClock(input.Text, draft.String("fragment"));
-        if (prefix != null)
-        {
-            var reference = DateTimeOffset.Parse(input.Reference, CultureInfo.InvariantCulture);
-            var day = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(reference, zone).Date);
-            var daysAgo = prefix.Groups["twoDaysAgo"].Success ? 2 : prefix.Groups["yesterday"].Success ? 1 : 0;
-            if (day.DayNumber < daysAgo)
-                return null;
-            var date = day.AddDays(-daysAgo).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-            return ResolveLocalTime(date + "T" + prefix.Groups["clock"].Value, zone);
-        }
-        var quote = draft.String("timeQuote");
-        if (!HasQuotedTime(quote, input.Text))
-            return null;
-        var local = ResolveLocalTime(draft.String("observedAt"), zone);
-        var clock = Regex.Match(quote!, @"\b(?:[01]?\d|2[0-3]):[0-5]\d\b");
-        return clock.Success && local?.ToString("HH:mm", CultureInfo.InvariantCulture) != clock.Value.PadLeft(5, '0')
-            ? null
-            : local;
-    }
-
-    static Match? FindDayClock(string text, string? fragment)
-    {
-        var excerpt = fragment?.Trim().TrimEnd('.', '!', '?');
-        if (string.IsNullOrWhiteSpace(excerpt) || !text.Contains(fragment!, StringComparison.Ordinal))
-            return null;
-        // The same excerpt on two days cannot identify a unique occurrence.
-        var sentences = text.Split(['.', '!', '?', ';', '\n'], StringSplitOptions.TrimEntries)
-            .Where(sentence => sentence.Contains(excerpt, StringComparison.Ordinal))
-            .Take(2).ToArray();
-        if (sentences.Length != 1)
-            return null;
-        var sentence = sentences[0];
-        var prefix = Regex.Match(sentence, JournalLabels.Get("Relative day clock prefix"),
-            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
-        if (!prefix.Success || Regex.IsMatch(sentence[prefix.Length..], @"\b\d{1,2}:\d{2}\b"))
-            return null;
-        // Accept a time inside the excerpt or directly preceding its first word.
-        return sentence.StartsWith(excerpt, StringComparison.Ordinal)
-            || sentence.AsSpan(prefix.Length).StartsWith(excerpt, StringComparison.Ordinal) ? prefix : null;
-    }
 
     internal static JsonElement ReviewPortions(JsonElement ingredients) =>
         JsonSerializer.SerializeToElement(

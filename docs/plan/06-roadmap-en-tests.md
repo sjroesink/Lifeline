@@ -46,6 +46,8 @@
 
 ## Stand van de verificatie op 3 december 2026
 
+**T11 · Vervolgproef op 4 december 2026.** De lokale Windows-testinstallatie met Gemma 4 (`c6eb396dbd59`) doorliep tien synthetische Nederlandstalige notities via de eigenaars-API. Bij de voorbeeldzin uit het plan kreeg de maaltijd de keuzes 08:00 en 20:00, de koffie drie koppen zonder tijd en de hoofdpijn de datum van *vanmiddag* zonder kloktijd. Tijdens de tien opvragen bleef het aantal definitieve registraties gelijk. De browsertest controleert afzonderlijk de bewuste tijdkeuze, de dubbele wintertijdminuut, een datumcorrectie en één bevestigde registratie.
+
 **T8 · Voedingsreferentie in de PWA.** De versie van USDA SR Legacy uit april 2018 is lokaal doorzoekbaar. Per ingrediënt bewaart het dagboek de gekozen referentie, de waarden per 100 gram en de ingevoerde hoeveelheid. De browsertest registreert offline 200 gram banaan, controleert 178 kcal voor de portie en verifieert het productnummer en de vier waarden in de export na synchronisatie. Na een handmatige aanpassing vermeldt de export dat de waarden geschat zijn.
 
 **Porties in huishoudmaten.** Voor 7.526 producten kan de eigenaar een bronmaat kiezen en de gegeten hoeveelheid in die maat invoeren. De PWA bewaart de referentiehoeveelheid, het referentiegewicht en het portienummer bij de schatting. De offline proef heropent de invoer na een herstart, vergelijkt de opgeslagen omrekening met de export en vervangt de schatting door een gewogen hoeveelheid.
