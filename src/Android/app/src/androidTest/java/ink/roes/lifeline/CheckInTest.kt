@@ -58,4 +58,46 @@ class CheckInTest {
             assertEquals(OPEN_EPISODE, queue.byId(tracked.id)?.episodeUntilMs)
         } finally { db.close() }
     }
+
+    @Test
+    fun deletingUnsyncedEntriesErasesLocallyAndDeletingSyncedEntriesQueuesServerErasure() = runBlocking {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext
+        val db = Room.inMemoryDatabaseBuilder(app, JournalDatabase::class.java).build()
+        try {
+            val queue = db.queue()
+            val types = Favorites(app).types().associateBy { it.key }
+            val zone = ZoneId.of("Europe/Amsterdam")
+            val now = Instant.parse("2026-12-04T12:00:00Z")
+
+            val local = newCheckIn(types.getValue("mood"), "4", now, null, zone)
+            val synced = newCheckIn(types.getValue("energy"), "3", now, null, zone)
+            queue.insert(local)
+            queue.insert(synced)
+            assertEquals(2, queue.count().first())
+
+            // Unsynced entries are erased locally right away.
+            assertEquals(1, queue.requestDelete(local.id, 1))
+            assertNull(queue.byId(local.id))
+            assertEquals(1, queue.count().first())
+
+            // Synced entries transition to delete_pending until acknowledged by the server.
+            queue.finish(synced.id, "sent")
+            assertEquals(0, queue.count().first())
+            assertEquals(0, queue.requestDelete(synced.id, 2)) // Stale version rejected.
+            assertEquals(1, queue.requestDelete(synced.id, 1))
+            assertEquals(1, queue.count().first())
+            assertEquals(listOf(synced.id), queue.deletions().map { it.id })
+            assertTrue(queue.checkIns(now.minusSeconds(3600).toEpochMilli(), now.plusSeconds(3600).toEpochMilli()).first().isEmpty())
+
+            // Conflict surfaces cleanly and stays removable after server resolution.
+            queue.finishDeleteConflict(synced.id, 1)
+            assertEquals("delete_conflict", queue.byId(synced.id)?.correctionState)
+            assertEquals(0, queue.count().first())
+
+            // Re-queuing and acknowledging removes the row completely.
+            assertEquals(1, queue.requestDelete(synced.id, 1))
+            queue.erase(synced.id)
+            assertNull(queue.byId(synced.id))
+        } finally { db.close() }
+    }
 }

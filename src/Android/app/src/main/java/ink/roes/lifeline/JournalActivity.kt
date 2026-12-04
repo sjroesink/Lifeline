@@ -206,6 +206,22 @@ private fun LifelineApp(
                             }
                         }
                     },
+                    onDeleteEntry = { entry ->
+                        scope.launch {
+                            try {
+                                val deleted = queue.requestDelete(entry.id, entry.serverVersion)
+                                if (deleted == 1) {
+                                    val msg = if (entry.syncState == "sent") R.string.entry_delete_queued else R.string.entry_deleted
+                                    showMessage(context.getString(msg))
+                                    if (entry.syncState == "sent") JournalUpload.schedule(context)
+                                } else {
+                                    showMessage(context.getString(R.string.correction_stale))
+                                }
+                            } catch (_: SQLException) {
+                                showMessage(context.getString(R.string.save_failed))
+                            }
+                        }
+                    },
                     onOpenLockScreenStudio = { currentTab = AppTab.SETTINGS },
                     onOpenCheckIns = { currentTab = AppTab.CHECKINS },
                     onOpenActivity = { currentTab = AppTab.ACTIVITY },
@@ -252,6 +268,7 @@ private fun TodayTab(
     updateController: AppUpdateController,
     onRecordFavorite: (Favorite) -> Unit,
     onCorrectEntry: (PendingEntry, String, String) -> Unit,
+    onDeleteEntry: (PendingEntry) -> Unit,
     onOpenLockScreenStudio: () -> Unit,
     onOpenCheckIns: () -> Unit,
     onOpenActivity: () -> Unit,
@@ -439,7 +456,11 @@ private fun TodayTab(
                 }
                 LifelineCard(modifier = Modifier.fillMaxWidth()) {
                     Box(modifier = Modifier.padding(14.dp)) {
-                        RecentEntry(entry = entry, type = type) { at, values ->
+                        RecentEntry(
+                            entry = entry,
+                            type = type,
+                            onDelete = { onDeleteEntry(entry) },
+                        ) { at, values ->
                             onCorrectEntry(entry, at, values)
                         }
                     }

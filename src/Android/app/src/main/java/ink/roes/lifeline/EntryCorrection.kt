@@ -29,6 +29,7 @@ internal fun RecentEntry(
     type: FavoriteType?,
     summary: (@Composable () -> Unit)? = null,
     extraActions: (@Composable RowScope.() -> Unit)? = null,
+    onDelete: (() -> Unit)? = null,
     onCorrect: (String, String) -> Unit,
 ) {
     val observed = entry.editedAt ?: entry.observedAt
@@ -45,14 +46,20 @@ internal fun RecentEntry(
     }
     val (stateLabel, stateTone) = when {
         entry.syncState == "rejected" -> R.string.entry_rejected to StatusTone.Danger
+        entry.correctionState == "delete_pending" -> R.string.delete_pending to StatusTone.Warning
+        entry.correctionState == "delete_conflict" -> R.string.delete_conflict to StatusTone.Danger
         entry.correctionState == "pending" -> R.string.correction_pending to StatusTone.Warning
         entry.correctionState == "conflict" -> R.string.correction_conflict to StatusTone.Danger
         entry.correctionState == "invalid" -> R.string.correction_invalid to StatusTone.Danger
         entry.syncState == "sent" -> R.string.entry_sent to StatusTone.Positive
         else -> R.string.entry_pending to StatusTone.Warning
     }
-    val canEdit = entry.syncState != "rejected" && entry.correctionState !in listOf("pending", "conflict")
+    val canEdit = entry.syncState != "rejected" &&
+        entry.correctionState !in listOf("pending", "conflict", "delete_pending", "delete_conflict")
+    val canDelete = onDelete != null &&
+        entry.correctionState !in listOf("pending", "delete_pending")
     var editing by rememberSaveable(entry.id, entry.serverVersion) { mutableStateOf(false) }
+    var confirmDelete by rememberSaveable(entry.id, entry.serverVersion) { mutableStateOf(false) }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
@@ -94,7 +101,7 @@ internal fun RecentEntry(
             }
         }
 
-        if (stateLabel == R.string.correction_conflict || stateLabel == R.string.correction_invalid) {
+        if (stateLabel in listOf(R.string.correction_conflict, R.string.correction_invalid, R.string.delete_conflict)) {
             val (bg, fg) = statusColors(StatusTone.Danger)
             Surface(color = bg, shape = MaterialTheme.shapes.small, modifier = Modifier.fillMaxWidth()) {
                 Text(
@@ -114,13 +121,25 @@ internal fun RecentEntry(
             )
         }
 
-        if ((canEdit && type != null) || extraActions != null) {
+        val showDirectDelete = canDelete && (!canEdit || type == null)
+        if ((canEdit && type != null) || showDirectDelete || extraActions != null) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 extraActions?.invoke(this)
+                if (showDirectDelete) {
+                    TextButton(
+                        onClick = { confirmDelete = true },
+                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    ) {
+                        Icon(painterResource(R.drawable.ic_delete), contentDescription = null, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text(stringResource(R.string.delete_short))
+                    }
+                }
                 if (canEdit && type != null) {
                     TextButton(
                         onClick = { editing = true },
@@ -169,6 +188,21 @@ internal fun RecentEntry(
                             color = MaterialTheme.colorScheme.error,
                         )
                     }
+                    if (canDelete) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        TextButton(
+                            onClick = {
+                                editing = false
+                                confirmDelete = true
+                            },
+                            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
+                        ) {
+                            Icon(painterResource(R.drawable.ic_delete), contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(stringResource(R.string.delete_entry))
+                        }
+                    }
                 }
             },
             confirmButton = {
@@ -184,6 +218,37 @@ internal fun RecentEntry(
             },
             dismissButton = {
                 TextButton(onClick = { editing = false }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            },
+        )
+    }
+
+    if (confirmDelete && onDelete != null) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text(stringResource(R.string.delete_entry)) },
+            text = {
+                Text(
+                    stringResource(
+                        if (entry.syncState == "sent") R.string.delete_confirm_synced
+                        else R.string.delete_confirm_local
+                    )
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        confirmDelete = false
+                        onDelete()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                ) {
+                    Text(stringResource(R.string.delete_short))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDelete = false }) {
                     Text(stringResource(R.string.cancel))
                 }
             },

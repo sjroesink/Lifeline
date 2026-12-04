@@ -1175,6 +1175,7 @@ private fun FavoriteEditorDialog(
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun JournalFields(type: FavoriteType, inputs: Map<String, String>, onChange: (String, String) -> Unit) {
     val blank = stringResource(R.string.no_value)
@@ -1215,9 +1216,10 @@ internal fun JournalFields(type: FavoriteType, inputs: Map<String, String>, onCh
                     if (options.size <= 3 && field.required) {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(label, style = MaterialTheme.typography.labelLarge)
-                            Row(
-                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
                             ) {
                                 for ((optionValue, optionLabel) in options) {
                                     FilterChip(

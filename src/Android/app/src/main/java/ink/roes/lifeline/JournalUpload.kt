@@ -18,6 +18,9 @@ internal fun PendingEntry.correctionPayload(): JSONObject = JSONObject()
     .put("original", originalPayload()).put("expectedVersion", serverVersion)
     .put("observedAt", requireNotNull(editedAt)).put("values", JSONObject(requireNotNull(editedValues)))
 
+internal fun PendingEntry.erasePayload(): JSONObject = JSONObject()
+    .put("original", originalPayload()).put("expectedVersion", serverVersion)
+
 class JournalUpload(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val phone = PhoneConnection(applicationContext)
@@ -33,7 +36,8 @@ class JournalUpload(context: Context, parameters: WorkerParameters) : CoroutineW
         while (!isStopped) {
             val batch = queue.pending()
             val edits = queue.corrections()
-            if (batch.isEmpty() && edits.isEmpty()) return@withContext Result.success()
+            val erases = queue.deletions()
+            if (batch.isEmpty() && edits.isEmpty() && erases.isEmpty()) return@withContext Result.success()
             for (entry in batch + edits) {
                 val correcting = entry.syncState == "sent"
                 val reply = try {
@@ -59,6 +63,23 @@ class JournalUpload(context: Context, parameters: WorkerParameters) : CoroutineW
                     410 -> queue.erase(entry.id)
                     400, 413 -> if (correcting) finishEdit("invalid") else queue.finish(entry.id, "rejected")
                     409, 412 -> if (correcting) finishEdit("conflict") else queue.finish(entry.id, "rejected")
+                    else -> return@withContext Result.retry()
+                }
+            }
+            for (entry in erases) {
+                val reply = try {
+                    MobileApi.post(server, "entries/erase", entry.erasePayload(), token)
+                }
+                    catch (_: IOException) { return@withContext Result.retry() }
+                    catch (_: JSONException) { return@withContext Result.retry() }
+                when (reply.status) {
+                    200 -> {
+                        if (reply.body.optString("id") != entry.id) return@withContext Result.retry()
+                        queue.erase(entry.id)
+                    }
+                    410 -> queue.erase(entry.id)
+                    401 -> { phone.forgetIfCurrent(encrypted); return@withContext Result.success() }
+                    409, 412 -> queue.finishDeleteConflict(entry.id, entry.serverVersion)
                     else -> return@withContext Result.retry()
                 }
             }

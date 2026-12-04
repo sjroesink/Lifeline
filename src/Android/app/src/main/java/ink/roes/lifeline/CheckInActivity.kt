@@ -309,6 +309,27 @@ internal fun CheckInScreen(
                                     }
                                 }
                             } else null,
+                            onDelete = {
+                                scope.launch {
+                                    if (busy) return@launch
+                                    busy = true
+                                    try {
+                                        val deleted = queue.requestDelete(entry.id, entry.serverVersion)
+                                        if (deleted == 1) {
+                                            val msg = if (entry.syncState == "sent") R.string.entry_delete_queued
+                                                else R.string.entry_deleted
+                                            onMessage(context.getString(msg))
+                                            if (entry.syncState == "sent") JournalUpload.schedule(context)
+                                        } else {
+                                            onMessage(context.getString(R.string.correction_stale))
+                                        }
+                                    } catch (_: SQLException) {
+                                        onMessage(context.getString(R.string.save_failed))
+                                    } finally {
+                                        busy = false
+                                    }
+                                }
+                            },
                             onCorrect = { at, values ->
                                 save { queue.correct(entry.id, entry.serverVersion, at, values) == 1 }
                             },

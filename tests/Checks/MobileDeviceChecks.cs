@@ -95,6 +95,22 @@ static class MobileDeviceChecks
         (await owner.SendAsync(erase)).EnsureSuccessStatusCode();
         Expect((await phone.PostAsJsonAsync(correct, correction)).StatusCode == HttpStatusCode.Gone,
             "Replaying an erased correction cannot recreate the record.");
+        const string eraseEntry = "/api/mobile/v1/entries/erase";
+        var removable = entry with { id = Guid.NewGuid() };
+        (await phone.PostAsJsonAsync(upload, removable)).EnsureSuccessStatusCode();
+        var forgedErase = new { original = removable with { values = removable.values with { cups = 9 } }, expectedVersion = 1 };
+        Expect((await phone.PostAsJsonAsync(eraseEntry, forgedErase)).StatusCode == HttpStatusCode.Conflict,
+            "Knowing the entry ID alone does not grant mobile erasure access.");
+        Expect((await phone.PostAsJsonAsync(eraseEntry, new { original = removable, expectedVersion = 2 })).StatusCode == HttpStatusCode.PreconditionFailed,
+            "Mobile erasure requires the latest confirmed version.");
+        foreach (var reply in await Task.WhenAll(
+            phone.PostAsJsonAsync(eraseEntry, new { original = removable, expectedVersion = 1 }),
+            phone.PostAsJsonAsync(eraseEntry, new { original = removable, expectedVersion = 1 })))
+            reply.EnsureSuccessStatusCode();
+        Expect(await sql.ExecuteScalarAsync<int>("SELECT count(*) FROM entries WHERE id=@id", new { removable.id }) == 0,
+            "Mobile erasure deletes the synced entry idempotently.");
+        Expect((await phone.PostAsJsonAsync(upload, removable)).StatusCode == HttpStatusCode.Gone,
+            "Replaying a mobile-erased entry cannot recreate the record.");
         var devices = await owner.GetFromJsonAsync<List<PairedDevice>>("mobile-devices");
         Expect(devices!.Single().Id == device.Id, "The owner can identify the paired phone.");
         (await owner.DeleteAsync("mobile-devices/" + device.Id)).EnsureSuccessStatusCode();
@@ -107,6 +123,8 @@ static class MobileDeviceChecks
             "Revoked credentials cannot submit screen intervals.");
         Expect((await phone.PostAsJsonAsync(correct, correction)).StatusCode == HttpStatusCode.Unauthorized,
             "Revoked credentials cannot submit corrections.");
+        Expect((await phone.PostAsJsonAsync(eraseEntry, new { original = removable, expectedVersion = 1 })).StatusCode == HttpStatusCode.Unauthorized,
+            "Revoked credentials cannot erase entries.");
         await sql.ExecuteAsync("DELETE FROM entries WHERE id=@id", new { entry.id });
         await sql.ExecuteAsync("DELETE FROM entries WHERE id=@id", new { oldFavorite.id });
         await sql.ExecuteAsync("DELETE FROM entry_types WHERE key=@customKey", new { customKey });

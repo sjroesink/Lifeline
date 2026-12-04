@@ -13,6 +13,7 @@ sealed record DeviceCode(string Code);
 sealed record DeviceCredential(Guid Id, string Token);
 sealed record PairedDevice(Guid Id, string Label, DateTime PairedAt);
 sealed record MobileCorrection(EntryInput Original, int ExpectedVersion, DateTimeOffset ObservedAt, JsonElement Values);
+sealed record MobileErasure(EntryInput Original, int ExpectedVersion);
 
 static class MobileDevices
 {
@@ -49,6 +50,7 @@ static class MobileDevices
         mobile.MapGet("/entry-types", Definitions);
         mobile.MapPost("/entries", Upload).WithMetadata(new RequestSizeLimitAttribute(65536));
         mobile.MapPost("/entries/correct", Correct).WithMetadata(new RequestSizeLimitAttribute(135168));
+        mobile.MapPost("/entries/erase", Erase).WithMetadata(new RequestSizeLimitAttribute(65536));
     }
 
     static async Task<IResult> CreateCode(DeviceLabel input, NpgsqlDataSource db)
@@ -151,5 +153,32 @@ static class MobileDevices
             return Results.StatusCode(412);
         await tx.CommitAsync();
         return Results.Ok(new { id, version = expected + 1 });
+    }
+
+    static async Task<IResult> Erase(HttpContext context, MobileErasure input, NpgsqlDataSource db, Privacy privacy)
+    {
+        await using var c = await db.OpenConnectionAsync();
+        await using var tx = await c.BeginTransactionAsync();
+        if (await PairedId(context, c, tx) == null) return Results.Unauthorized();
+        if (input.Original == null || input.ExpectedVersion < 1)
+            throw new ArgumentException("Provide the original entry and its last confirmed version.");
+        var id = input.Original.Id;
+        var originalHash = Journal.MobileFingerprint(input.Original);
+        await Journal.LockEntry(c, tx, id);
+        if (await c.ExecuteScalarAsync<bool>("SELECT EXISTS(SELECT FROM erased_entries WHERE id=@id)", new { id }, tx))
+        {
+            await tx.CommitAsync();
+            return Results.Ok(new { id });
+        }
+        var version = await c.QuerySingleOrDefaultAsync<int?>(
+            "SELECT version FROM entries WHERE id=@id AND original_hash=@originalHash AND NOT deleted",
+            new { id, originalHash }, tx);
+        if (version == null) return Results.Conflict();
+        if (version != input.ExpectedVersion) return Results.StatusCode(412);
+        var erasure = new Erasure(id, null);
+        await privacy.Record(erasure);
+        await Privacy.Apply(c, tx, erasure);
+        await tx.CommitAsync();
+        return Results.Ok(new { id });
     }
 }

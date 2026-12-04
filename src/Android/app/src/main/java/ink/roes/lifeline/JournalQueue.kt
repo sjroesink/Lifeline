@@ -51,7 +51,7 @@ interface JournalQueue {
     @Insert
     suspend fun insert(entry: PendingEntry)
 
-    @Query("SELECT count(*) FROM pending_entries WHERE syncState = 'pending' OR (syncState = 'sent' AND correctionState = 'pending')")
+    @Query("SELECT count(*) FROM pending_entries WHERE syncState = 'pending' OR (syncState = 'sent' AND correctionState IN ('pending', 'delete_pending'))")
     fun count(): Flow<Int>
 
     @Query("SELECT count(*) FROM pending_entries WHERE syncState = 'rejected'")
@@ -66,6 +66,7 @@ interface JournalQueue {
     @Query("SELECT * FROM pending_entries WHERE id=:id") suspend fun byId(id: String): PendingEntry?
 
     @Query("""SELECT * FROM pending_entries WHERE type IN ('energy','mood','headache')
+        AND correctionState != 'delete_pending'
         AND julianday(coalesce(editedAt,observedAt))<julianday(:untilMs/1000.0,'unixepoch')
         AND (julianday(coalesce(editedAt,observedAt))>=julianday(:fromMs/1000.0,'unixepoch')
             OR (episodeUntilMs>:fromMs AND (episodeUntilMs<>$OPEN_EPISODE OR :fromMs<=strftime('%s','now')*1000)))
@@ -91,6 +92,27 @@ interface JournalQueue {
     @Query("""UPDATE pending_entries SET correctionState=:state, serverVersion=:nextVersion
         WHERE id=:id AND serverVersion=:version AND correctionState='pending' AND editedAt=:at AND editedValues=:valuesJson""")
     suspend fun finishCorrection(id: String, version: Int, at: String, valuesJson: String, state: String, nextVersion: Int)
+
+    @Query("SELECT * FROM pending_entries WHERE syncState='sent' AND correctionState='delete_pending' ORDER BY rowid LIMIT 20")
+    suspend fun deletions(): List<PendingEntry>
+
+    @Query("""UPDATE pending_entries SET correctionState='delete_pending'
+        WHERE id=:id AND serverVersion=:version AND syncState='sent'
+        AND correctionState IN ('none','sent','invalid','conflict','delete_conflict')""")
+    suspend fun markDeletePending(id: String, version: Int): Int
+
+    @Query("""UPDATE pending_entries SET correctionState='delete_conflict'
+        WHERE id=:id AND serverVersion=:version AND syncState='sent' AND correctionState='delete_pending'""")
+    suspend fun finishDeleteConflict(id: String, version: Int)
+
+    @Transaction suspend fun requestDelete(id: String, version: Int): Int {
+        val current = byId(id) ?: return 0
+        if (current.syncState != "sent") {
+            erase(id)
+            return 1
+        }
+        return markDeletePending(id, version)
+    }
 
     @Query("DELETE FROM pending_entries WHERE id = :id")
     suspend fun erase(id: String)

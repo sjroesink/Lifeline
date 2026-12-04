@@ -50,6 +50,14 @@
     <string name="saved">Op dit toestel opgeslagen</string>
     <string name="edit_entry">Registratie corrigeren</string>
     <string name="save_correction">Correctie opslaan</string>
+    <string name="delete_entry">Registratie verwijderen</string>
+    <string name="delete_short">Verwijderen</string>
+    <string name="delete_confirm_local">Deze registratie staat alleen nog op dit toestel en wordt direct verwijderd.</string>
+    <string name="delete_confirm_synced">Deze registratie wordt van dit toestel verwijderd en bij de volgende synchronisatie ook op de server gewist.</string>
+    <string name="delete_pending">Verwijdering in wachtrij</string>
+    <string name="delete_conflict">Deze registratie is intussen op de server gewijzigd. Bekijk en verwijder haar in de webapp.</string>
+    <string name="entry_deleted">Registratie verwijderd</string>
+    <string name="entry_delete_queued">Verwijdering in wachtrij gezet</string>
     <string name="correction_pending">Correctie in wachtrij</string>
     <string name="correction_conflict">De correctie op dit toestel verschilt van de serverversie. Bekijk de registratie in de webapp en verwerk daar je wijziging.</string>
     <string name="correction_invalid">Correctie geweigerd. Controleer het tijdstip en de waarden.</string>
