@@ -74,31 +74,7 @@ static class Journal
                 ? Results.NoContent()
                 : Results.Conflict(new { error = "Reload the current type version." });
         });
-        api.MapGet(
-            "/entries",
-            (DateOnly day, bool? includeOngoing, NpgsqlDataSource db, TimeZoneInfo zone) =>
-                Database.List(
-                    db,
-                    $$"""
-                    SELECT {{Projection}} FROM entries WHERE NOT deleted AND (
-                        (observed_at>=@start AND observed_at<@end) OR
-                        (@ongoing AND observed_at<@start AND type IN ('journal.illness','journal.vacation') AND
-                         CASE WHEN type IN ('journal.illness','journal.vacation') AND values_json->>'last_day' IS NOT NULL
-                           THEN ((values_json->>'last_day')::date+1)::timestamp AT TIME ZONE zone > @start ELSE true END) OR
-                        (@ongoing AND observed_at<@start AND type IN ('headache','mood','energy') AND
-                         CASE WHEN values_json->>'end' ~ '(Z|[+-][0-9]{2}:[0-9]{2})$'
-                              AND pg_input_is_valid(values_json->>'end','timestamptz')
-                              THEN (values_json->>'end')::timestamptz > @start ELSE false END))
-                    ORDER BY observed_at DESC,id
-                    """,
-                    new
-                    {
-                        start = Database.Midnight(day, zone),
-                        end = Database.Midnight(day.AddDays(1), zone),
-                        ongoing = includeOngoing ?? false,
-                    }
-                )
-        );
+        api.MapGet("/entries", JournalDay.Read);
         api.MapPost("/entries", (EntryInput input, NpgsqlDataSource db, Privacy privacy) =>
             Save(input, db, null, privacy)
         ).Produces<SavedEntry>().Produces(400).Produces(409).Produces(410);

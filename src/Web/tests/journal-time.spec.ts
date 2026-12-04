@@ -1,9 +1,51 @@
 import { expect, test, type BrowserContext } from "@playwright/test";
 import { Temporal } from "@js-temporal/polyfill";
 import labels from "../src/locales/nl.json" with { type: "json" };
+import journal from "../../Host/Locales/nl.json" with { type: "json" };
 
 test.use({ timezoneId: "America/Los_Angeles" });
 const headers = { "X-Life-Request": "1" };
+
+test("an overnight symptom carries through the repeated hour offline and a midnight correction removes the next day", async ({ page, context }) => {
+  const first = "2017-10-28", second = "2017-10-29";
+  const name = "Overnight fixture " + crypto.randomUUID();
+  await page.goto("/");
+  await page.getByRole("button", { name: labels.timeline, exact: true }).click();
+  const date = page.getByLabel(labels.timelineDate);
+  await date.fill(first);
+  await page.getByRole("button", { name: labels.addEntry }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel(labels.entryType).selectOption("symptom");
+  await context.setOffline(true);
+  await dialog.getByLabel(labels.eventTime + " · Europe/Amsterdam").fill(first + "T23:40");
+  await dialog.getByRole("textbox", { name: journal.Symptom, exact: true }).fill(name);
+  await dialog.getByRole("spinbutton").fill("3");
+  const end = dialog.getByRole("group", { name: new RegExp(journal["End time"]) });
+  await end.locator('input[type="datetime-local"]').fill(second + "T02:10");
+  await end.getByLabel(labels.repeatedClockTime).selectOption("+01:00");
+  const save = dialog.getByRole("button", { name: labels.save, exact: true });
+  await save.click();
+  await expect(dialog).toHaveCount(0);
+  const row = page.getByRole("button", { name: new RegExp(name) });
+  await expect(row).toBeVisible();
+  await date.fill(second);
+  await expect(row).toContainText(labels.entryStartedOn + " " + first);
+  await expect(row.locator("..")).toContainText(labels.onDevice);
+  await date.fill("2017-10-30");
+  await expect(row).toHaveCount(0);
+  await date.fill(second);
+  await context.setOffline(false);
+  await expect(page.locator("header.mast button")).toHaveText(labels.queue);
+  await expect(row).toBeVisible();
+  await row.click();
+  await expect(end.getByLabel(labels.repeatedClockTime)).toHaveValue("+01:00");
+  await end.locator('input[type="datetime-local"]').fill(second + "T00:00");
+  await save.click();
+  await expect(dialog).toHaveCount(0);
+  await expect(row).toHaveCount(0);
+  await date.fill(first);
+  await expect(row).toBeVisible();
+});
 let cookies: Awaited<ReturnType<BrowserContext["cookies"]>>;
 test.beforeAll(async ({ request }) => {
   const password = process.env.LIFE_TEST_PASSWORD;

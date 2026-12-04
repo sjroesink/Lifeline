@@ -87,10 +87,12 @@ export type Waiting = {
 export type Favorite = { name: string; type: string; typeVersion?: number; values: Values };
 export const isPeriod = (type: string) =>
   type === "journal.illness" || type === "journal.vacation";
+export const isTimedCheckIn = (type: string) =>
+  type === "headache" || type === "symptom" || type === "energy" || type === "mood";
 export function repeatValues(type: string, values: Values) {
   const copy = { ...values };
   if (isPeriod(type)) delete copy.last_day;
-  if (type === "headache" || type === "symptom") delete copy.end;
+  if (isTimedCheckIn(type)) delete copy.end;
   return copy;
 }
 export type Night = {

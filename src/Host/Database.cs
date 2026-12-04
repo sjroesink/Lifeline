@@ -51,9 +51,14 @@ static class Database
     public static async Task<IResult> List(NpgsqlDataSource db, string query, object? args = null)
     {
         await using var c = await db.OpenConnectionAsync();
+        return await List(c, query, args);
+    }
+
+    internal static async Task<IResult> List(NpgsqlConnection c, string query, object? args, NpgsqlTransaction? tx = null)
+    {
         var rows = await c.QuerySingleAsync<string>(
             "SELECT COALESCE(jsonb_agg(to_jsonb(r)),'[]')::text FROM (" + query + ") r",
-            args
+            args, tx
         );
         return Results.Text(rows, "application/json");
     }

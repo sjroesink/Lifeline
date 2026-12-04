@@ -135,6 +135,7 @@
   "foodOnlyAtControl": "Alleen op het vergelijkingsmoment",
   "foodAtBoth": "Op beide momenten",
   "foodAtNeither": "Op geen van beide momenten",
+  "entryStartedOn": "Begonnen op",
   "shareFoodSymptomName": "Klachtnaam opnemen in de MCP-vrijgave",
   "shareFoodIngredient": "Vergelijking voor dit ingrediënt vrijgeven",
   "percentagePoints": "procentpunt",

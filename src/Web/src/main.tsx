@@ -1,5 +1,6 @@
 import labels from "./locales/nl.json";
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { Temporal } from "@js-temporal/polyfill";
 import { createRoot } from "react-dom/client";
 import "@fontsource-variable/dm-sans/wght.css";
 import "@fontsource/andika/latin-400.css";
@@ -32,6 +33,7 @@ import {
   time,
 } from "./data";
 import { Edit, EntryList, JournalForm, Modal } from "./JournalForm";
+import { occursOnDay } from "./journalDay";
 import {
   deviceZone,
   editableZone,
@@ -332,17 +334,11 @@ function App() {
     setAuth("login");
     setMessage("");
   }
-  const shown = [
-    ...new Map(
-      [
-        ...entries,
-        ...outbox
-          .filter((q) => localDate(new Date(q.entry.observedAt), zone) === day)
-          .map((q) => q.entry),
-      ].map((e) => [e.id, e]),
-    ).values(),
-  ].sort((a, b) => b.observedAt.localeCompare(a.observedAt));
   const waiting = new Set(outbox.map((x) => x.entry.id));
+  const shown = [
+    ...entries.filter(entry => !waiting.has(entry.id)),
+    ...outbox.map(item => item.entry).filter(entry => occursOnDay(entry, day, zone)),
+  ].sort((a, b) => Temporal.Instant.compare(b.observedAt, a.observedAt));
   function currentMoment(clockZone = deviceZone()) {
     return {
       zone: clockZone,
@@ -364,6 +360,7 @@ function App() {
   }
   const list = (
     <EntryList
+      day={day}
       entries={shown}
       types={types}
       pendingIds={waiting}

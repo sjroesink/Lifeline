@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Life;
 
 static class JournalPeriodChecks
 {
@@ -121,6 +122,28 @@ static class JournalPeriodChecks
                 || (await api.PostAsJsonAsync("entries", timed with { typeVersion = 1, id = Guid.NewGuid() })).StatusCode != HttpStatusCode.BadRequest)
                 throw new Exception("Check-in end times must follow their start and use a supporting type version.");
         }
+        var target = "2014-03-30";
+        async Task<Guid> Symptom(string? finish)
+        {
+            var item = open with { id = Guid.NewGuid(), type = "symptom", observedAt = "2014-03-29T22:00:00Z",
+                zone = "America/New_York", values = JsonSerializer.SerializeToElement(new { name = "Fixture symptom", severity = 2, end = finish }) };
+            (await api.PostAsJsonAsync("entries", item)).EnsureSuccessStatusCode();
+            return item.id;
+        }
+        var local = await Symptom("2014-03-29T19:30");
+        var edge = await Symptom("2014-03-29T23:00:00.0000001Z");
+        var exact = await Symptom("2014-03-29T19:00:00-04:00");
+        var point = await Symptom(null);
+        async Task<HashSet<Guid>> DayIds(bool ongoing) =>
+            (await api.GetFromJsonAsync<JsonElement>($"entries?day={target}&includeOngoing={ongoing}"))
+                .EnumerateArray().Select(e => e.GetProperty("id").GetGuid()).ToHashSet();
+        var all = await DayIds(true);
+        if (!all.Contains(local) || !all.Contains(edge) || all.Contains(exact) || all.Contains(point)
+            || (await DayIds(false)).Overlaps([local, edge, exact, point]))
+            throw new Exception("Timed symptoms must use the recorded zone, an exclusive end and the requested day view.");
+        if (SymptomEpisode.EndUtc("2024-10-27T02:40", "Europe/Amsterdam") != DateTime.Parse("2024-10-27T01:40:00Z").ToUniversalTime()
+            || SymptomEpisode.EndUtc("2024-10-06T02:10", "Australia/Lord_Howe") != DateTime.Parse("2024-10-05T15:40:00Z").ToUniversalTime())
+            throw new Exception("Legacy local times must resolve repeated minutes and half-hour gaps consistently.");
         Console.WriteLine(
             "OK subjective and event templates, open and corrected local-day periods across DST"
         );

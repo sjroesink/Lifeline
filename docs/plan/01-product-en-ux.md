@@ -88,6 +88,8 @@ Bij een eigen type kan de eigenaar per veld een standaardwaarde vastleggen, bijv
 
 ### Van tijdlijn naar nacht en vergelijking
 
+Bij een klacht, hoofdpijn, energie- of stemmingsregistratie met eindtijd toont de tijdlijn elke geraakte dag in de platformtijdzone. *Begonnen op* vermeldt de oorspronkelijke begindatum. Eindigt de registratie precies om middernacht, dan valt die nieuwe dag buiten het interval. Zonder eindtijd verschijnt de waarneming op de begindag. Dit geldt ook voor wachtende offline invoer. Bij ziekte en vakantie blijft de ingevulde laatste kalenderdag inclusief.
+
 1. **Kies de ontwaakdatum.** De nacht van 1 op 2 december staat op 2 december. In het detail lopen de kloktijden over middernacht door, met datum bij de overgang. Voorafgaande drankregistraties krijgen hun eigen tijd vóór het slaapvenster. Een meting met alleen faseduren verschijnt als duur per fase. Een fasebalk met exacte overgangen vereist tijdsegmenten uit de bron.
 2. **Bekijk de kamer tijdens de slaap.** Toon de gekozen sensor, eenheid, beschikbare resolutie en dekking binnen het slaapvenster. Markeer een gemeld tijdvak van sensoruitval als gat. Een uurstatistiek krijgt het label *uurgemiddelde*. Bij alleen een slaapduur zonder begin/einde kan de eigenaar die duur bekijken en toont de app waarom een temperatuur over de slaapepisode ontbreekt.
 3. **Open Inzichten.** Kies 7 of 30 dagen. De eerste vergelijking gebruikt slaapduur als uitkomst en groepeert nachten op cafeïne na 14.00 uur, lokale tijd, vóór het slaapbegin. Een bekende cafeïnehoudende drank om 14.00 uur precies valt buiten ‘na 14.00’. Een cafeïnevrije koffie telt niet mee als late cafeïnehoudende drank. Een onbekende soort of een onzeker tijdstip dat de indeling kan veranderen houdt de classificatie open.

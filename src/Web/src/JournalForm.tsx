@@ -365,6 +365,7 @@ export function JournalForm({
   );
 }
 export function EntryList({
+  day,
   entries,
   types,
   pendingIds,
@@ -373,6 +374,7 @@ export function EntryList({
   onServe,
   zone,
 }: {
+  day: string;
   entries: Entry[];
   types: EntryType[];
   pendingIds: Set<string>;
@@ -386,13 +388,16 @@ export function EntryList({
     <div className="rows">
       {entries.map((e) => (
         <article className="row" key={e.id}>
-          <time>{time(e.observedAt, zone)}</time>
+          <time dateTime={e.observedAt}>{time(e.observedAt, zone)}</time>
           <button className="record" onClick={() => onOpen(e)}>
             <b>
               {types.find(
                 (t) => t.key === e.type && t.version === e.typeVersion,
               )?.label ?? e.type}
             </b>
+            {localDate(new Date(e.observedAt), zone) < day && (
+              <small>{labels.entryStartedOn} {localDate(new Date(e.observedAt), zone)}</small>
+            )}
             <span>
               {isPeriod(e.type)
                 ? [
