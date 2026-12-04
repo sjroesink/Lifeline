@@ -72,9 +72,16 @@ if RESTIC_REPOSITORY="$scratch/missing" sh deploy/backup.sh; then
   echo 'A missing restic repository must fail the backup.' >&2; exit 1
 fi
 "${request[@]}" "$base/maintenance/backup-status" | jq -e '.lastBackupAt == null and .lastVerifiedRestoreAt == null'
-sh deploy/backup.sh
+unraid_backup() {
+  LIFE_BACKUP_STATE="$scratch/unraid-state" COMPOSE_FILE="$PWD/compose.yaml" COMPOSE_ENV_FILES="$PWD/.env" sh deploy/unraid-backup.sh "$@"
+}
+unraid_backup
+unraid_backup --due
+[[ $(restic snapshots --json | jq length) == 1 ]]
 # Preserve the first same-day snapshot across the production retention policy.
 first=$(restic snapshots --json | jq -er '.[0].id')
+restic dump "$first" /compose.yaml | cmp - compose.yaml
+restic dump "$first" /owner.env | cmp - .env
 restic tag --add drill-baseline "$first"
 snapshot=$(restic snapshots --json --tag drill-baseline | jq -er '.[0].id')
 [[ $(restic dump "$snapshot" /app-image.id) == "$original_image" ]]

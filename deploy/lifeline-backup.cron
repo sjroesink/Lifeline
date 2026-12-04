@@ -1,0 +1,2 @@
+# Unraid merges plugin cron entries with update_cron. Retry after a missed or failed run.
+20 * * * * /bin/sh /mnt/user/system/lifeline-backup/deploy/unraid-backup.sh --due >/dev/null || /usr/bin/logger -t lifeline-backup 'Scheduled backup failed'
