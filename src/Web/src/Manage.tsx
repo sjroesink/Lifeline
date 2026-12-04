@@ -8,6 +8,7 @@ import {
   writeHeaders,
   requireData,
   type SourceStatus,
+  type Values,
   dayShift,
   localDate,
 } from "./data";
@@ -21,6 +22,10 @@ import { HomeFieldSelector, homeFields, mainState } from "./HomeFieldSelector";
 import { HomeEntityMapping } from "./HomeEntityMapping";
 import { RouteManager } from "./RouteManager";
 import { ScreenErasure } from "./ScreenTime";
+import { InputFields, Modal } from "./JournalForm";
+const initialCustomFields: Field[] = [
+  { key: "value", kind: "scale", label: labels.score, min: 1, max: 5, required: true },
+];
 type Source = SourceStatus;
 function RefreshInterval({
   source,
@@ -171,17 +176,10 @@ export function Manage({
     [start, setStart] = useState(() => dayShift(today, -6)),
     [interval, setInterval] = useState(5);
   const [name, setName] = useState(""),
-    [fields, setFields] = useState<Field[]>([
-      {
-        key: "value",
-        kind: "scale",
-        label: labels.score,
-        min: 1,
-        max: 5,
-        required: true,
-      },
-    ]),
-    [typeKey, setTypeKey] = useState("");
+    [fields, setFields] = useState<Field[]>(initialCustomFields),
+    [typeKey, setTypeKey] = useState(""),
+    [typeVersion, setTypeVersion] = useState(0),
+    [preview, setPreview] = useState<Values | null>(null);
   const [range, setRange] = useState(today),
     [rotation, setRotation] = useState(""),
     [coverageSource, setCoverageSource] = useState("");
@@ -539,18 +537,19 @@ export function Manage({
             onSubmit={(e) => {
               e.preventDefault();
               act(async () => {
-                const current = custom.find((t) => t.key === typeKey);
                 await api("/entry-types", "POST", {
                   key:
                     typeKey ||
                     "custom_" + crypto.randomUUID().replaceAll("-", ""),
                   label: name,
-                  version: (current?.version ?? 0) + 1,
+                  version: typeVersion + 1,
                   fields,
                 });
                 await refreshTypes();
                 setTypeKey("");
                 setName("");
+                setFields(initialCustomFields);
+                setTypeVersion(0);
               });
             }}
           >
@@ -562,7 +561,8 @@ export function Manage({
                   const t = custom.find((t) => t.key === e.target.value);
                   setTypeKey(e.target.value);
                   setName(t?.label ?? "");
-                  if (t) setFields(t.fields);
+                  setFields(t?.fields ?? initialCustomFields);
+                  setTypeVersion(t?.version ?? 0);
                 }}
               >
                 <option value="">{labels.newType}</option>
@@ -578,6 +578,7 @@ export function Manage({
               <input
                 required
                 value={name}
+                maxLength={100}
                 onChange={(e) => setName(e.target.value)}
                 placeholder={labels.exampleWorkload}
               />
@@ -594,6 +595,7 @@ export function Manage({
                     <input
                       required
                       value={f.label}
+                      maxLength={100}
                       onChange={(e) => change({ label: e.target.value })}
                     />
                   </label>
@@ -606,6 +608,8 @@ export function Manage({
                           kind: e.target.value,
                           min: undefined,
                           max: undefined,
+                          options: undefined,
+                          unit: undefined,
                         })
                       }
                     >
@@ -637,12 +641,18 @@ export function Manage({
                     </label>
                   )}
                   {["scale", "number"].includes(f.kind) && (
+                    <>
+                    <label>{labels.fieldUnit}
+                      <input value={f.unit ?? ""} onChange={(e) => change({ unit: e.target.value || undefined })} />
+                    </label>
                     <div className="pair">
                       <label>
                         {labels.minimum}
                         <input
                           type="number"
                           value={f.min ?? ""}
+                          max={f.max ?? undefined}
+                          step={f.kind === "scale" ? 1 : "any"}
                           onChange={(e) =>
                             change({
                               min:
@@ -658,6 +668,8 @@ export function Manage({
                         <input
                           type="number"
                           value={f.max ?? ""}
+                          min={f.min ?? undefined}
+                          step={f.kind === "scale" ? 1 : "any"}
                           onChange={(e) =>
                             change({
                               max:
@@ -669,6 +681,7 @@ export function Manage({
                         />
                       </label>
                     </div>
+                    </>
                   )}
                   <label className="check">
                     <input
@@ -678,12 +691,16 @@ export function Manage({
                     />
                     {labels.requiredField}
                   </label>
+                  {fields.length > 1 && <button type="button" onClick={() => setFields(fields.filter((_, n) => n !== i))}>
+                    {labels.removeTypeField}
+                  </button>}
                 </fieldset>
               );
             })}
             <div className="actions">
               <button
                 type="button"
+                disabled={fields.length >= 24}
                 onClick={() =>
                   setFields([
                     ...fields,
@@ -697,10 +714,19 @@ export function Manage({
               >
                 {labels.addField}
               </button>
+              <button type="button" onClick={(event) => {
+                if (event.currentTarget.form?.reportValidity()) setPreview({});
+              }}>{labels.previewEntryType}</button>
               <button className="primary">{labels.saveType}</button>
             </div>
           </form>
         </details>
+        {preview && <Modal title={labels.previewEntryType} onClose={() => setPreview(null)}>
+          <h3>{name}</h3>
+          <InputFields type={{ key: typeKey || "preview", label: name, version: typeVersion + 1, fields }}
+            zone={zone} values={preview} fieldValue={(key, value) => setPreview({ ...preview, [key]: value })} />
+          <button onClick={() => setPreview(null)}>{labels.backToTypeEditor}</button>
+        </Modal>}
       </section>
       <section className="panel">
         <h2>{labels.myData}</h2>

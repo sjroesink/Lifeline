@@ -21,6 +21,8 @@ Sign in on a trusted device using `OWNER_PASSWORD`. Open the app online once to 
 
 Open **Bekijk invoer** in the queue to review a pending or rejected entry. If a local edit finishes syncing while its form is open, Lifeline checks that the server received the original entry, including any photo, before applying the correction. A newer revision keeps the form open for review. If the device runs out of storage during a quick entry, its form stays available for retry with the original time. After a session expires, the sign-in screen shows the number of entries awaiting synchronization.
 
+In **Beheer**, open the custom entry type editor to add a field, change its unit or try the form before saving. Preview values stay in the editor. When a saved web shortcut uses an earlier type version, Lifeline opens the form for review, including when offline. For example, changing a field from kilograms to grams clears the quantity and retains compatible fields. Enter the new amount and save the favorite under its existing name to use it with one tap again.
+
 ### Look up an ingredient
 
 Open a meal, add an ingredient and choose **Voedingswaarden opzoeken**. Search by English food name or a common Dutch term such as *banaan*. Select the preparation that matches and enter the portion in grams. Lifeline keeps the ingredient name you entered and copies the source values into the meal. Editing a copied nutrient marks the values as estimated. After the first online load the lookup works offline.

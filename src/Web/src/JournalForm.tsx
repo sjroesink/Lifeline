@@ -27,6 +27,8 @@ export type Edit = {
   unsaved?: Entry;
   queueRevision?: number;
   saveError?: string;
+  favoriteName?: string;
+  reviewType?: boolean;
 };
 export function Modal({
   title,
@@ -73,6 +75,8 @@ export function JournalForm({
   const [key, setKey] = useState(initial.type),
     [values, setValues] = useState<Values>(initial.values);
   const original = initial.entry ?? initial.unsaved;
+  const [selectedVersion, setSelectedVersion] = useState(() =>
+    original?.typeVersion ?? types.find((type) => type.key === initial.type)?.version);
   const [id] = useState(() => original?.id ?? crypto.randomUUID());
   const [photo, setPhoto] = useState<MealPhoto | null>(() =>
     initial.entry?.photo
@@ -94,13 +98,13 @@ export function JournalForm({
   const [when, setWhen] = useState(initial.moment),
     [error, setError] = useState(initial.saveError ?? ""),
     [busy, setBusy] = useState(false);
-  const [fav, setFav] = useState(""),
+  const [fav, setFav] = useState(initial.favoriteName ?? ""),
     [confirm, setConfirm] = useState(false);
   const latest = latestEntryTypes(types);
   const type = types.find(
     (t) =>
       t.key === key &&
-      (!initial.entry || initial.entry.typeVersion === t.version),
+      (selectedVersion == null || selectedVersion === t.version),
   );
   const fieldValue = (k: string, v: Values[string]) =>
     setValues((old) => {
@@ -166,6 +170,7 @@ export function JournalForm({
       onClose={onClose}
     >
       <form onSubmit={submit}>
+        {initial.reviewType && <p role="status">{labels.reviewRepeatedType}</p>}
         <label>
           {labels.entryType}
           <select
@@ -173,6 +178,7 @@ export function JournalForm({
             disabled={!!initial.entry}
             onChange={(e) => {
               setKey(e.target.value);
+              setSelectedVersion(latest.find((type) => type.key === e.target.value)?.version);
               setValues({});
               setPhoto(null);
               setRemovePhoto(false);
@@ -301,14 +307,21 @@ export function JournalForm({
           </label>
           <button
             type="button"
-            disabled={!fav.trim()}
+            disabled={!fav.trim() || !type}
             onClick={() => {
-              onFavorite({
-                name: fav.trim(),
-                type: key,
-                values: repeatValues(key, values),
-              });
-              setFav("");
+              if (!type) return;
+              try {
+                onFavorite({
+                  name: fav.trim(),
+                  type: key,
+                  typeVersion: type.version,
+                  values: repeatValues(key, values),
+                });
+                setError("");
+                setFav("");
+              } catch {
+                setError(labels.favoriteStorageFailed);
+              }
             }}
           >
             {labels.saveFavorite}

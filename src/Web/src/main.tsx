@@ -28,7 +28,6 @@ import {
   pendingCount,
   put,
   revisePending,
-  repeatValues,
   summary,
   time,
 } from "./data";
@@ -49,6 +48,7 @@ import { DayActivities } from "./GarminFiles";
 import { NightSensorHistory, nightTime } from "./NightSensorHistory";
 import { MissingNightHrv } from "./MissingNightHrv";
 import { SleepCorrection } from "./SleepCorrection";
+import { prepareRepeat } from "./repeatedEntry";
 import { AssistantInput } from "./AssistantInput";
 import "./style.css";
 
@@ -255,17 +255,18 @@ function App() {
   }
   async function quick(fav: Favorite) {
     if (quickBusy.current) return;
-    const type = types.find((t) => t.key === fav.type);
-    if (!type) {
+    const prepared = prepareRepeat(types, fav);
+    if (!prepared) {
       setMessage(labels.openOnceOnline);
       return;
     }
-    if (
-      type.fields.some((f) => f.required && fav.values[f.key] === undefined)
-    ) {
+    const { type, values, review, incomplete } = prepared;
+    if (review || incomplete) {
       setEditing({
         type: type.key,
-        values: repeatValues(fav.type, fav.values),
+        values,
+        favoriteName: fav.name,
+        reviewType: review,
         ...currentMoment(),
       });
       return;
@@ -279,7 +280,7 @@ function App() {
       zone: deviceZone(),
       type: fav.type,
       typeVersion: type.version,
-      values: repeatValues(fav.type, fav.values),
+      values,
     };
     try {
       await save(entry);
@@ -377,13 +378,16 @@ function App() {
             ingredients: entry.values.ingredients,
           });
       }}
-      onRepeat={(e) =>
+      onRepeat={(e) => {
+        const prepared = prepareRepeat(types, e);
+        if (!prepared) { setMessage(labels.openOnceOnline); return; }
         setEditing({
           type: e.type,
-          values: repeatValues(e.type, e.values),
+          values: prepared.values,
+          reviewType: prepared.review,
           ...currentMoment(),
-        })
-      }
+        });
+      }}
     />
   );
   if (auth === "wait")

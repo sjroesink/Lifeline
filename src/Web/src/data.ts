@@ -76,7 +76,7 @@ export type Waiting = {
   error?: string;
   revision?: number;
 };
-export type Favorite = { name: string; type: string; values: Values };
+export type Favorite = { name: string; type: string; typeVersion?: number; values: Values };
 export const isPeriod = (type: string) =>
   type === "journal.illness" || type === "journal.vacation";
 export function repeatValues(type: string, values: Values) {
