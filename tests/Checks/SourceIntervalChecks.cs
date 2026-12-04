@@ -53,9 +53,22 @@ static class SourceIntervalChecks
             || quarter[1].Mean != null || quarter[1].Start - quarter[0].Start != TimeSpan.FromHours(1)
             || (await api.GetAsync(path + "6")).StatusCode != HttpStatusCode.BadRequest)
             throw new Exception($"Unexpected intraday fixture bins: {string.Join(", ", five.AsEnumerable())}; {string.Join(", ", quarter.AsEnumerable())}");
+        await sql.ExecuteAsync("""
+            INSERT INTO points(source_id,dataset,day,metric,observed_at,value,unit) VALUES
+              (@id,'history','2012-10-27','environment','2012-10-27T22:00Z',11,'C'),
+              (@id,'history','2012-10-27','environment','2012-10-27T21:59:59Z',12,'C'),
+              (@id,'history','2012-10-28','environment','2012-10-28T23:00Z',13,'C');
+            """, args);
+        var clockPath = path + "15&calendarDay=true";
+        var clock = (await api.GetFromJsonAsync<SeriesTimeBin[]>(clockPath))!;
+        if (clock.Length != 4 || clock[0].Mean != 11 || clock[0].Start != DateTimeOffset.Parse("2012-10-27T22:00Z")
+            || !clock.Skip(1).SequenceEqual(quarter))
+            throw new Exception("Clock bins must cover the platform day across reporting dates and both repeated hours.");
         await sql.ExecuteAsync("INSERT INTO excluded_days(source_id,day) VALUES(@id,'2012-10-28')", args);
         if ((await api.GetFromJsonAsync<SeriesTimeBin[]>(path + "5"))!.Length != 0)
             throw new Exception("Erased observation days cannot contribute to intraday summaries.");
+        if ((await api.GetFromJsonAsync<SeriesTimeBin[]>(clockPath))!.Single().Mean != 11)
+            throw new Exception("Clock bins must honor erasure by original source day.");
         Console.WriteLine("OK editable refresh cadence, retry protection and intraday observation bins");
     }
 }

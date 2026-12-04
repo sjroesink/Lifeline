@@ -722,7 +722,7 @@ function App() {
                   ?.scrollIntoView();
               }}
             />
-            <Series day={day} zone={zone} />
+            <Series day={day} zone={zone} journal={{ entries: shown, types, loaded: data !== null, pendingIds: waiting, onOpen: openEntry }} />
           </>
         )}
         {page === "insights" && (

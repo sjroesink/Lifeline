@@ -8,6 +8,7 @@ import {
 } from "./data";
 import labels from "./locales/nl.json";
 import type { components } from "./owner-api";
+import { JournalBins, type TimelineJournal } from "./JournalBins";
 
 type DayProps = {
   series: SeriesDescriptor;
@@ -15,8 +16,12 @@ type DayProps = {
   zone: string;
 };
 
-export function SeriesDay(props: DayProps) {
+export function SeriesDay({
+  journal,
+  ...props
+}: DayProps & { journal: TimelineJournal }) {
   const [minutes, setMinutes] = useState(0);
+  const [combined, setCombined] = useState(false);
   return (
     <>
       <label>
@@ -34,7 +39,22 @@ export function SeriesDay(props: DayProps) {
         </select>
       </label>
       {minutes ? (
-        <BinnedDay key={minutes} {...props} minutes={minutes} />
+        <>
+          <label>
+            <input
+              type="checkbox"
+              checked={combined}
+              onChange={(e) => setCombined(e.target.checked)}
+            />
+            {labels.combineWithJournal}
+          </label>
+          <BinnedDay
+            key={minutes + "/" + combined}
+            {...props}
+            minutes={minutes}
+            journal={combined ? journal : undefined}
+          />
+        </>
       ) : (
         <RecordedDay {...props} />
       )}
@@ -47,18 +67,26 @@ function BinnedDay({
   day,
   zone,
   minutes,
-}: DayProps & { minutes: number }) {
+  journal,
+}: DayProps & { minutes: number; journal?: TimelineJournal }) {
   const [rows, setRows] = useState<components["schemas"]["SeriesTimeBin"][]>();
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
   const { source, metric, dataset, unit } = series;
+  // These Garmin series have a reporting date and no individual observation time.
+  const dateOnly =
+    ["daily-summary", "sleep", "vo2"].includes(dataset) ||
+    (dataset === "hrv" && metric === "hrv.night") ||
+    (dataset === "heart" && metric === "heart.rest") ||
+    (dataset === "spo2" && metric === "spo2.sleep");
+  const calendarDay = journal && !dateOnly ? true : undefined;
   useEffect(() => {
     const controller = new AbortController();
     ownerApi
       .GET("/api/v1/series/{source}/bins", {
         params: {
           path: { source },
-          query: { metric, dataset, unit, day, minutes },
+          query: { metric, dataset, unit, day, minutes, calendarDay },
         },
         signal: controller.signal,
       })
@@ -70,7 +98,7 @@ function BinnedDay({
         if (!controller.signal.aborted) setError(e.message);
       });
     return () => controller.abort();
-  }, [source, metric, dataset, unit, day, minutes, attempt]);
+  }, [source, metric, dataset, unit, day, minutes, calendarDay, attempt]);
   if (error)
     return (
       <p role="alert">
@@ -86,6 +114,12 @@ function BinnedDay({
       </p>
     );
   if (!rows) return <p role="status">{labels.loadingMeasurements}</p>;
+  if (journal)
+    return (
+      <JournalBins
+        {...{ journal, rows, series, day, zone, minutes, dateOnly }}
+      />
+    );
   if (!rows.length) return <p>{labels.noReadingsForDay}</p>;
   const time = new Intl.DateTimeFormat("nl-NL", {
     timeZone: zone,

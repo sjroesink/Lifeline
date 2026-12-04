@@ -186,22 +186,25 @@ static class Analysis
                 media.Schema = new Microsoft.OpenApi.OpenApiSchema { OneOf = [media.Schema!, legacy] };
             });
         api.MapGet("/series/{source:guid}/bins", (Guid source, string metric, string dataset,
-            DateOnly day, int minutes, HttpRequest request, NpgsqlDataSource db) =>
+            DateOnly day, int minutes, bool? calendarDay, HttpRequest request, NpgsqlDataSource db, TimeZoneInfo zone) =>
         {
             if (minutes is not (5 or 15) || !request.Query.TryGetValue("unit", out var unit) || unit.Count != 1)
                 throw new ArgumentException("Choose a unit and a five- or fifteen-minute resolution.");
-            return Database.List(db, """
+            var start = calendarDay == true ? Database.Midnight(day, zone) : DateTime.UnixEpoch;
+            var dayFilter = calendarDay == true ? "observed_at>=@start AND observed_at<@end" : "day=@day";
+            return Database.List(db, $"""
                 WITH readings AS (
-                    SELECT date_bin(make_interval(mins=>@minutes),observed_at,timestamptz '2000-01-01 00:00:00+00') AS start,
+                    SELECT date_bin(make_interval(mins=>@minutes),observed_at,@start::timestamptz) AS start,
                         CASE WHEN value > '-Infinity'::float8 AND value < 'Infinity'::float8 THEN value END AS value
-                    FROM points p WHERE source_id=@source AND day=@day AND dataset=@dataset AND metric=@metric AND unit=@unit
+                    FROM points p WHERE source_id=@source AND {dayFilter} AND dataset=@dataset AND metric=@metric AND unit=@unit
                         AND NOT EXISTS(SELECT FROM excluded_days x WHERE x.source_id=p.source_id AND x.day=p.day)
                 )
                 SELECT start,count(*) AS records,count(value) AS numeric,avg(value::numeric)::float8 AS mean,
                     min(value) AS minimum,max(value) AS maximum FROM readings GROUP BY start ORDER BY start
-                """, new { source, metric, dataset, unit = unit.ToString(), day, minutes });
+                """, new { source, metric, dataset, unit = unit.ToString(), day, minutes, start,
+                    end = calendarDay == true ? Database.Midnight(day.AddDays(1), zone) : DateTime.UnixEpoch });
         }).Produces<SeriesTimeBin[]>().Produces(400)
-            .WithDescription("Nonempty elapsed-time bins for one source reporting day. Counts include state changes. Means use finite numeric observations.")
+            .WithDescription("Nonempty elapsed-time bins for one source reporting day. Set calendarDay to align observations to the platform day starting at local midnight. Counts include state changes. Means use finite numeric observations.")
             .AddOpenApiOperationTransformer((operation, _, _) =>
             {
                 operation.Parameters!.Add(ApiContract.Unit(true));

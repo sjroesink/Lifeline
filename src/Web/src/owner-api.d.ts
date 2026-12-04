@@ -4034,10 +4034,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Nonempty elapsed-time bins for one source reporting day. Counts include state changes. Means use finite numeric observations. */
+        /** @description Nonempty elapsed-time bins for one source reporting day. Set calendarDay to align observations to the platform day starting at local midnight. Counts include state changes. Means use finite numeric observations. */
         get: {
             parameters: {
                 query: {
+                    calendarDay?: boolean;
                     dataset: string;
                     day: string;
                     metric: string;

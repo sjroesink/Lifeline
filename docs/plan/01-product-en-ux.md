@@ -88,6 +88,8 @@ Bij een eigen type kan de eigenaar per veld een standaardwaarde vastleggen, bijv
 
 ### Van tijdlijn naar nacht en vergelijking
 
+Onder *Meetreeksen bekijken* kun je een bron en een tijdvak van vijf of vijftien minuten kiezen. Met *Combineer met mijn dagboek* verschijnen de registraties en meetwaarden op dezelfde klok. Ook een registratie in een leeg meetvak is te openen. De tabel onderscheidt een lopende klacht, het einde van een klacht, een ontbrekende meting en een ontvangen toestand zonder getalwaarde. Een dagbevestiging of kalenderperiode staat boven de tijdvakken. Een Garmin-dagwaarde zoals nachtelijke HRV krijgt alleen de rapportagedatum.
+
 Bij een klacht, hoofdpijn, energie- of stemmingsregistratie met eindtijd toont de tijdlijn elke geraakte dag in de platformtijdzone. *Begonnen op* vermeldt de oorspronkelijke begindatum. Eindigt de registratie precies om middernacht, dan valt die nieuwe dag buiten het interval. Zonder eindtijd verschijnt de waarneming op de begindag. Dit geldt ook voor wachtende offline invoer. Bij ziekte en vakantie blijft de ingevulde laatste kalenderdag inclusief.
 
 1. **Kies de ontwaakdatum.** De nacht van 1 op 2 december staat op 2 december. In het detail lopen de kloktijden over middernacht door, met datum bij de overgang. Voorafgaande drankregistraties krijgen hun eigen tijd vóór het slaapvenster. Een meting met alleen faseduren verschijnt als duur per fase. Een fasebalk met exacte overgangen vereist tijdsegmenten uit de bron.

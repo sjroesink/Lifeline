@@ -70,6 +70,8 @@ Open **Beheer → Gegevensbronnen** and choose a source, start date and refresh 
 
 Open an existing automatic source to change how often Lifeline refreshes today's history. A paused source stays paused. In the timeline, open a series for one day and select individual readings or five- or fifteen-minute intervals. Each interval shows the mean, minimum, maximum and counts. Each numeric reading has equal weight. Intervals without observations are omitted, and the local time includes its UTC offset across clock changes.
 
+Select **Combineer met mijn dagboek** in either interval view to align the selected series with your journal. A timed entry stays visible even in a gap. Select it to review or correct the original. An overnight symptom shows when it was ongoing or ended. The table uses the platform time zone and honors erasures on the original source date. Garmin daily and nightly summaries appear separately with their reporting date.
+
 On **Vandaag**, **Bron voor deze nacht** lets you inspect each source separately when more than one has recovery data for that date. Sleep stages, HRV and resting heart rate come from the displayed source. The day view uses a sole sleep record by default. When two sources report sleep, choose one to inspect it. This choice applies only to the day view. The trend, caffeine comparison, personal baseline and experiment summaries omit unresolved nights.
 
 When overnight HRV is missing, select its status on **Vandaag** to open the source coverage for that exact date. The card distinguishes a completed import without an overnight average, an unimported date, a failed sync and an excluded day. An empty installation links directly to the Garmin setup form.

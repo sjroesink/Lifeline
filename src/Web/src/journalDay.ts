@@ -1,6 +1,18 @@
 import { Temporal } from "@js-temporal/polyfill";
 import { isPeriod, isTimedCheckIn, localDate, type Entry } from "./data";
 
+export function checkInEnd(entry: Entry) {
+  if (!isTimedCheckIn(entry.type) || typeof entry.values.end !== "string") return null;
+  const raw = entry.values.end;
+  try {
+    return /[T ].*(?:z|[+-]\d\d(?::?\d\d)?)$/i.test(raw)
+      ? Temporal.Instant.from(raw)
+      : Temporal.PlainDateTime.from(raw).toZonedDateTime(entry.zone, { disambiguation: "later" }).toInstant();
+  } catch {
+    return null;
+  }
+}
+
 export function occursOnDay(entry: Entry, day: string, zone: string) {
   const firstDay = localDate(new Date(entry.observedAt), zone);
   if (firstDay >= day) return firstDay === day;
@@ -12,12 +24,8 @@ export function occursOnDay(entry: Entry, day: string, zone: string) {
         .toZonedDateTime(entry.zone).toInstant();
       return Temporal.Instant.compare(end, midnight) > 0;
     }
-    if (!isTimedCheckIn(entry.type) || typeof entry.values.end !== "string") return false;
-    const raw = entry.values.end;
-    const finish = /[T ].*(?:z|[+-]\d\d(?::?\d\d)?)$/i.test(raw)
-      ? Temporal.Instant.from(raw)
-      : Temporal.PlainDateTime.from(raw).toZonedDateTime(entry.zone, { disambiguation: "later" }).toInstant();
-    return Temporal.Instant.compare(finish, midnight) > 0;
+    const finish = checkInEnd(entry);
+    return finish != null && Temporal.Instant.compare(finish, midnight) > 0;
   } catch {
     // Keep an unresolvable legacy value on its reported start day.
     return false;

@@ -2,9 +2,10 @@ import labels from "./locales/nl.json";
 import { useEffect, useState } from "react";
 import { listSeries, type SeriesDescriptor, seriesPath, seriesKey, seriesLabel } from "./data";
 import { SeriesDay } from "./SeriesDay";
+import type { TimelineJournal } from "./JournalBins";
 import { SeriesHistory } from "./SeriesHistory";
 
-export function Series({ day, zone }: { day: string; zone: string }) {
+export function Series({ day, zone, journal }: { day: string; zone: string; journal: TimelineJournal }) {
   const [open, setOpen] = useState(false),
     [series, setSeries] = useState<SeriesDescriptor[]>([]),
     [primaryKey, setPrimaryKey] = useState(""),
@@ -113,6 +114,7 @@ export function Series({ day, zone }: { day: string; zone: string }) {
             series={primary}
             day={day}
             zone={zone}
+            journal={journal}
           />
         )}
       </details>
