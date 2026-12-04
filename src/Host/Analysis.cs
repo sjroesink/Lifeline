@@ -74,6 +74,8 @@ static class Analysis
 
     public static void Map(RouteGroupBuilder api)
     {
+        api.MapGet("/days/{day}/environment", NightSensorHistory.Read)
+            .Produces<NightSensorHistory.NightSensorPage>().Produces(400).Produces(404);
         api.MapGet("/trends", (DateOnly end, int days, NpgsqlDataSource db, TimeZoneInfo zone) =>
         {
             if (days is < 1 or > 366)

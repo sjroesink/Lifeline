@@ -46,6 +46,7 @@ import { JournalFinder } from "./JournalFinder";
 import { RecipeServing } from "./RecipeServing";
 import { RecipeLibrary } from "./RecipeLibrary";
 import { DayActivities } from "./GarminFiles";
+import { NightSensorHistory, nightTime } from "./NightSensorHistory";
 import { AssistantInput } from "./AssistantInput";
 import "./style.css";
 
@@ -827,6 +828,7 @@ function App() {
             </p>
           )}
           <h3>{labels.roomSensors}</h3>
+          {n?.startAt && n.endAt && <p>{nightTime(n.startAt, zone)} – {nightTime(n.endAt, zone)}</p>}
           {data?.environment.length ? (
             data.environment.map((x) => (
               <p key={x.id + x.unit}>
@@ -834,14 +836,15 @@ function App() {
                 {labels.coveragePercent}
               </p>
             ))
-          ) : (
-            <p>{labels.noNightSensors}</p>
-          )}
+          ) : null}
+          {n?.startAt && n.endAt && n.sourceId ? (
+            <NightSensorHistory key={n.day + n.sourceId} day={n.day} nightSource={n.sourceId} zone={zone} />
+          ) : <p>{labels.sensorHistoryMissingWindow}</p>}
           <h3>{labels.beforeBed}</h3>
           {data?.beforeSleep.length ? (
             data.beforeSleep.map((e) => (
               <p key={e.id}>
-                {time(e.observedAt, zone)} · {summary(e)}
+                {nightTime(e.observedAt, zone)} · {summary(e)}
               </p>
             ))
           ) : (

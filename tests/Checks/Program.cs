@@ -787,6 +787,7 @@ try
         await GarminRecoveryCoverageChecks.Run(http, sql, garmin, ha);
         await GarminOxygenChecks.Run(sql, db);
         await HomeCoverageChecks.Run(http, sql, ha, garmin);
+        await NightSensorHistoryChecks.Run(http, sql, garmin, ha);
         await SeriesHistoryChecks.Run(http, sql, ha);
         await SourceIntervalChecks.Run(http, sql);
         await EventSearchChecks.Run(http, sql);

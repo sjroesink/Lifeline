@@ -1811,6 +1811,68 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/days/{day}/environment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query: {
+                    nightSource: string;
+                    offset?: number | string;
+                    sensor: string;
+                };
+                header?: never;
+                path: {
+                    day: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["NightSensorPage"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Owner sign-in required. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/deletions": {
         parameters: {
             query?: never;
@@ -4554,6 +4616,22 @@ export interface components {
             /** Format: int32 */
             measuredDays: number;
             metric: string;
+        };
+        NightSensorInterval: {
+            /** Format: date-time */
+            ends: string;
+            kind: string;
+            /** Format: date-time */
+            starts: string;
+            state: null | string;
+            unit: null | string;
+            /** Format: double */
+            value: null | number;
+        };
+        NightSensorPage: {
+            intervals: components["schemas"]["NightSensorInterval"][];
+            /** Format: int32 */
+            nextOffset: null | number | string;
         };
         OwnerSession: {
             owner: string;
