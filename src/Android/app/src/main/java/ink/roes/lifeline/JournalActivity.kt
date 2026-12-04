@@ -1,5 +1,6 @@
 package ink.roes.lifeline
 
+import android.content.Intent
 import android.content.SharedPreferences
 import android.database.SQLException
 import android.os.Bundle
@@ -36,9 +37,12 @@ private enum class AppTab(val labelRes: Int, val iconRes: Int) {
 }
 
 class JournalActivity : ComponentActivity() {
+    private var incomingPairingQr by mutableStateOf<PairingQrPayload?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        handlePairingIntent(intent)
         val database = JournalDatabase.open(this)
         val queue = database.queue()
         val routes = database.routes()
@@ -52,9 +56,26 @@ class JournalActivity : ComponentActivity() {
 
         setContent {
             LifelineTheme {
-                LifelineApp(queue = queue, routes = routes, screens = screens)
+                LifelineApp(
+                    queue = queue,
+                    routes = routes,
+                    screens = screens,
+                    incomingQr = incomingPairingQr,
+                    onConsumeQr = { incomingPairingQr = null },
+                )
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handlePairingIntent(intent)
+    }
+
+    private fun handlePairingIntent(intent: Intent?) {
+        val raw = intent?.dataString ?: return
+        PairingQr.parse(raw)?.let { incomingPairingQr = it }
     }
 }
 
@@ -63,11 +84,17 @@ private fun LifelineApp(
     queue: JournalQueue,
     routes: RouteHistory,
     screens: ScreenHistory,
+    incomingQr: PairingQrPayload?,
+    onConsumeQr: () -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     var currentTab by rememberSaveable { mutableStateOf(AppTab.TODAY) }
+
+    LaunchedEffect(incomingQr) {
+        if (incomingQr != null) currentTab = AppTab.SETTINGS
+    }
 
     val pendingCount by remember { queue.count() }.collectAsState(initial = 0)
     val recentEntries by remember { queue.recent() }.collectAsState(initial = emptyList())
@@ -206,6 +233,8 @@ private fun LifelineApp(
                     pendingCount = pendingCount,
                     rejectedCount = rejectedCount,
                     updateController = updateController,
+                    incomingQr = incomingQr,
+                    onConsumeQr = onConsumeQr,
                     onMessage = ::showMessage,
                 )
             }
@@ -478,6 +507,8 @@ private fun SettingsTab(
     pendingCount: Int,
     rejectedCount: Int,
     updateController: AppUpdateController,
+    incomingQr: PairingQrPayload?,
+    onConsumeQr: () -> Unit,
     onMessage: (String) -> Unit,
 ) {
     val context = LocalContext.current
@@ -506,6 +537,9 @@ private fun SettingsTab(
         PhonePanel(
             pendingCount = pendingCount,
             rejectedCount = rejectedCount,
+            incomingQr = incomingQr,
+            onConsumeQr = onConsumeQr,
+            onMessage = onMessage,
             onSynced = { onMessage(context.getString(R.string.sync_now)) },
         )
 

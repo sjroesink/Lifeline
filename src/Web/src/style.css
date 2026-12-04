@@ -809,3 +809,40 @@ button.icon {
     min-height: 0;
   }
 }
+.pairing-box {
+  margin: 14px 0;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--paper);
+  display: grid;
+  gap: 12px;
+}
+.pairing-origin-input {
+  display: grid;
+  gap: 6px;
+  font-size: 0.9rem;
+}
+.pairing-qr {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 18px;
+}
+.pairing-qr-svg {
+  width: 210px;
+  height: 210px;
+  flex: none;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #ffffff;
+}
+.pairing-qr-copy {
+  display: grid;
+  gap: 6px;
+  max-width: 340px;
+}
+.pairing-qr-meta {
+  font-size: 0.86rem;
+  color: var(--muted);
+}

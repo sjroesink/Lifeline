@@ -2,22 +2,43 @@ import { useEffect, useState } from "react";
 import { ownerApi, requireData, writeHeaders } from "./data";
 import type { components } from "./owner-api";
 import labels from "./locales/nl.json";
+import { buildPairingUri, normalizeHttpsOrigin, PairingQr } from "./PairingQr";
+
+const storedOriginKey = "lifeline.pairingOrigin";
+
+function initialQrOrigin(): string {
+  if (typeof window === "undefined") return "";
+  if (window.location.protocol === "https:") return window.location.origin;
+  try {
+    return window.localStorage.getItem(storedOriginKey) ?? "";
+  } catch {
+    return "";
+  }
+}
 
 export function MobileDevices() {
   const [devices, setDevices] = useState<components["schemas"]["PairedDevice"][]>([]);
   const [label, setLabel] = useState("");
   const [pairing, setPairing] = useState<components["schemas"]["PairingCode"]>();
+  const [qrOriginInput, setQrOriginInput] = useState(initialQrOrigin);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
+
   async function load() {
     setDevices(requireData(await ownerApi.GET("/api/v1/mobile-devices")));
   }
   useEffect(() => { load().catch(() => setFailed(true)); }, []);
+
   async function act(work: () => Promise<void>) {
     setBusy(true);
     setFailed(false);
     try { await work(); } catch { setFailed(true); } finally { setBusy(false); }
   }
+
+  const isHttpsPage = typeof window !== "undefined" && window.location.protocol === "https:";
+  const effectiveOrigin = normalizeHttpsOrigin(isHttpsPage ? window.location.origin : qrOriginInput);
+  const qrPayload = pairing && effectiveOrigin ? buildPairingUri(effectiveOrigin, pairing.code) : null;
+
   return <section className="panel">
     <h2>{labels.pairedPhones}</h2>
     <form onSubmit={event => {
@@ -32,8 +53,37 @@ export function MobileDevices() {
         onChange={event => setLabel(event.target.value)} /></label>
       <button disabled={busy || !label.trim()}>{labels.createPhoneCode}</button>
     </form>
-    {pairing && <p role="status">{labels.phoneCode} <strong>{pairing.code}</strong>{" "}
-      {labels.phoneCodeUntil} {new Date(pairing.expiresAt).toLocaleTimeString()}</p>}
+    {pairing && <div className="pairing-box">
+      <p role="status">{labels.phoneCode} <strong>{pairing.code}</strong>{" "}
+        {labels.phoneCodeUntil} {new Date(pairing.expiresAt).toLocaleTimeString()}</p>
+      {!isHttpsPage && (
+        <label className="pairing-origin-input">
+          {labels.phoneQrOrigin}
+          <input
+            type="url"
+            placeholder="https://lifeline.voorbeeld.ts.net"
+            value={qrOriginInput}
+            onChange={event => {
+              const next = event.target.value;
+              setQrOriginInput(next);
+              try { window.localStorage.setItem(storedOriginKey, next); } catch { /* ignore storage errors */ }
+            }}
+          />
+        </label>
+      )}
+      {qrPayload && effectiveOrigin ? (
+        <div className="pairing-qr">
+          <PairingQr value={qrPayload} label={labels.phoneQrLabel} />
+          <div className="pairing-qr-copy">
+            <strong>{labels.phoneQrTitle}</strong>
+            <p>{labels.phoneQrHint}</p>
+            <p className="pairing-qr-meta">{labels.phoneQrServer}: <code>{effectiveOrigin}</code></p>
+          </div>
+        </div>
+      ) : (
+        <p className="pairing-qr-meta">{labels.phoneQrHttpsNeeded}</p>
+      )}
+    </div>}
     <button disabled={busy} onClick={() => void act(load)}>{labels.refreshPhones}</button>
     {devices.map(device => <p key={device.id}>{device.label}{" "}
       <button disabled={busy} onClick={() => void act(async () => {

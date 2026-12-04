@@ -338,4 +338,20 @@
     <string name="update_error_checksum">Beveiligingscontrole mislukt: SHA-256 komt niet overeen.</string>
     <string name="update_error_signature">Beveiligingscontrole mislukt: onbekende APK-handtekening.</string>
     <string name="update_error_package">Beveiligingscontrole mislukt: ongeldig pakket of versienummer.</string>
+
+    <!-- QR pairing -->
+    <string name="pair_qr_scan">QR-code scannen</string>
+    <string name="pair_qr_title">QR-code scannen</string>
+    <string name="pair_qr_hint">Richt de camera op de QR-code in de Lifeline-webapp onder Beheer → Gekoppelde telefoons.</string>
+    <string name="pair_qr_invalid">Geen geldige Lifeline-koppelcode</string>
+    <string name="pair_qr_torch">Zaklamp</string>
+    <string name="pair_qr_camera_needed">Geef Lifeline cameratoegang om de QR-code te scannen.</string>
+    <string name="pair_qr_camera_unavailable">De camera is niet beschikbaar. Voer het adres en de code handmatig in.</string>
+    <string name="pair_qr_grant_camera">Camera toestaan</string>
+    <string name="pair_qr_open_settings">App-instellingen openen</string>
+    <string name="pair_qr_manual_divider">Of voer handmatig in</string>
+    <string name="pair_qr_confirm_title">Koppelen via QR-code</string>
+    <string name="pair_qr_confirm_body">Koppel deze telefoon aan %1$s en verstuur wachtende registraties?</string>
+    <string name="pair_qr_wrong_origin">Deze telefoon hoort bij %1$s en kan niet via deze QR-code aan een andere server worden gekoppeld.</string>
+    <string name="pair_qr_already_paired">Dit toestel is al gekoppeld aan %1$s.</string>
 </resources>
