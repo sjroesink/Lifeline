@@ -44,7 +44,7 @@ export function JournalQuestions({
   day: string;
   days: number;
   zone: string;
-  onDay: (day: string) => void;
+  onDay: (day: string, night?: boolean) => void;
 }) {
   const [query, setQuery] = useState("");
   const [selection, setSelection] = useState<Topic | null>(null);
@@ -252,7 +252,7 @@ export function JournalQuestions({
       {selection === "heart" && <BaselineDay day={day} query={period.search} />}
       {selection === "anomalies" && <AnomalyDays end={day} days={days} onDay={onDay} />}
       {selection === "energy" && <EnergyWeekdays day={day} days={days} />}
-      {selection === "caffeine" && <CaffeineSleep end={day} days={days} query={query} zone={zone} />}
+      {selection === "caffeine" && <CaffeineSleep end={day} days={days} query={query} zone={zone} onDay={onDay} />}
       {selection === "food" && <FoodHeadache day={day} days={days} />}
       {selection === "nutrition" && <MealNutrition end={day} days={days} query={period.search} onDay={onDay} />}
       {selection === "training" && <TrainingRecovery day={day} days={days} />}

@@ -3,6 +3,7 @@ import { ownerApi, requireData } from "./data";
 import type { components } from "./owner-api";
 import { questionClock } from "./questionClock";
 import { ShareReport } from "./ReportApproval";
+import { CaffeineNights } from "./CaffeineNights";
 import labels from "./locales/nl.json";
 
 type Report = components["schemas"]["CaffeineReport"];
@@ -18,11 +19,13 @@ export function CaffeineSleep({
   days,
   query,
   zone,
+  onDay,
 }: {
   end: string;
   days: number;
   query: string;
   zone: string;
+  onDay: (day: string, night: boolean) => void;
 }) {
   const window = questionClock(query);
   const [cutoff, setCutoff] = useState(
@@ -72,6 +75,7 @@ export function CaffeineSleep({
           days={days}
           cutoff={cutoff}
           outcome={outcome}
+          onDay={onDay}
         />
       )}
     </section>
@@ -83,11 +87,13 @@ function Answer({
   days,
   cutoff,
   outcome,
+  onDay,
 }: {
   end: string;
   days: number;
   cutoff: string;
   outcome: Outcome;
+  onDay: (day: string, night: boolean) => void;
 }) {
   const [report, setReport] = useState<Report>();
   const [error, setError] = useState("");
@@ -173,6 +179,7 @@ function Answer({
         </div>
       </dl>
       <p>{labels.caffeineMethod}</p>
+      <CaffeineNights {...{ end, days, cutoff, outcome, onDay }} />
       <ShareReport
         title={labels.shareCaffeineReport}
         preview={{

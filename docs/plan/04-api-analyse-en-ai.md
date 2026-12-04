@@ -24,6 +24,8 @@ De REST-API, MCP-tools en natuurlijke-taalinterface gebruiken dezelfde lokale qu
 
 ## Statistische analyses
 
+De eigenaar kan bij een cafeïnevergelijking **Bekijk de nachten per groep** openen. `GET /analyses/compare/nights` accepteert dezelfde `end`, `days`, `outcome` en `cutoff` als het groepsrapport. Elke ontwaakdatum heeft een eigen rij met de uitkomst en de reden voor de indeling. Een ontbrekende uitkomst heeft een afzonderlijk filter. Vanuit de datum opent de betreffende nacht. De MCP-vrijgave voor de vergelijking bevat uitsluitend het groepsrapport.
+
 Maak één reproduceerbare analysetabel per vraag. Voor slaap is de eenheid één nacht, voor hoofdpijn een dag of een episode met een vooraf bepaald terugkijkvenster. Duizenden sensormetingen binnen een nacht vertegenwoordigen één nacht in een vergelijking tussen nachten.
 
 | Vraag | Operationele definitie |

@@ -1,5 +1,6 @@
 import labels from "./locales/nl.json";
 import { ExperimentPanel } from "./ExperimentPanel";
+import { CaffeineNights } from "./CaffeineNights";
 import { PeriodComparison } from "./PeriodComparison";
 import { RecoveryYearPanel } from "./RecoveryYearPanel";
 import { JournalQuestions } from "./JournalQuestions";
@@ -135,6 +136,7 @@ export function Insights({
               (" " + labels.minutes)
             : labels.needFiveNights}
         </p>
+        {comparison && <CaffeineNights key={day + days} end={day} days={days} cutoff="14:00" outcome="duration" onDay={onDay} />}
       </section>
       <PeriodComparison key={day} day={day} />
       <RecoveryYearPanel key={"calendar-" + day} day={day} zone={zone} />

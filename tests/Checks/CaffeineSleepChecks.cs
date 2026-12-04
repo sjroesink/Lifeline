@@ -35,6 +35,8 @@ static class CaffeineSleepChecks
             """, new { source, zone = "Europe/Amsterdam" });
         const string range = "analyses/compare?end=2003-05-12&days=12";
         async Task<CaffeineReport> Read(string path) => (await api.GetFromJsonAsync<CaffeineReport>(path))!;
+        async Task<CaffeineNight[]> Nights(string path) =>
+            (await api.GetFromJsonAsync<CaffeineNight[]>(path.Replace("compare?", "compare/nights?")))!;
         var score = await Read(range + "&outcome=score&cutoff=12:30");
         var duration = await Read(range + "&outcome=duration&cutoff=12:30");
         var legacy = await Read(range);
@@ -45,14 +47,20 @@ static class CaffeineSleepChecks
             || duration.DifferenceMinutes != null || duration.Groups.Single(g => g.Exposure == "late").Count != 4
             || legacy.Cutoff != "14:00" || legacy.Unit != "s" || legacy.Groups.Any(g => g.Exposure == "late"))
             throw new Exception("Caffeine comparison must respect boundaries, outcome-specific coverage and the five-night threshold.");
+        var nights = await Nights(range + "&outcome=score&cutoff=12:30");
+        if (nights.Length != 12 || nights[0].Day != new DateOnly(2003,5,12) || nights[0].Value != null
+            || nights[1].Value != 0 || nights[1].Reason != "incompleteDiary"
+            || score.Groups.Any(g => nights.Count(n => n.Exposure == g.Exposure && n.Value != null) != g.Count))
+            throw new Exception("Night details must reconcile with the aggregate, including missing outcomes and measured zero.");
         foreach (var day in new[] { "2003-03-30", "2003-10-26", "2004-10-31" })
         {
             var transition = await Read($"analyses/compare?end={day}&days=1&outcome=score&cutoff=02:30");
-            if (transition.Groups.Single().Exposure != "unknown")
+            var detail = (await Nights($"analyses/compare?end={day}&days=1&outcome=score&cutoff=02:30")).Single();
+            if (transition.Groups.Single().Exposure != "unknown" || detail.Reason != "uncertainCutoff")
                 throw new Exception("A skipped or repeated cutoff must leave exposure unknown.");
         }
         const string overnight = "analyses/compare?end=2003-05-20&days=1&outcome=score&cutoff=12:30";
-        if ((await Read(overnight)).Groups.Single().Exposure != "unknown")
+        if ((await Read(overnight)).Groups.Single().Exposure != "unknown" || (await Nights(overnight)).Single().Reason != "incompleteDiary")
             throw new Exception("A late bedtime needs complete diaries on both dates in the report zone.");
         await sql.ExecuteAsync("""
             INSERT INTO entries(id,type,type_version,observed_at,recorded_at,zone,values_json,original_hash)
@@ -61,6 +69,13 @@ static class CaffeineSleepChecks
             """);
         if ((await Read(overnight)).Groups.Single().Exposure != "without")
             throw new Exception("An entry at bedtime must stay outside the completed waking window.");
+        await sql.ExecuteAsync("""
+            INSERT INTO entries(id,type,type_version,observed_at,recorded_at,zone,values_json,original_hash)
+            VALUES(gen_random_uuid(),'coffee',1,'2003-05-19T13:00Z',now(),'Europe/Amsterdam',
+                jsonb_build_object('kind',@kind::text),'fixture')
+            """, new { kind = JournalLabels.Get("Unknown") });
+        if ((await Nights(overnight)).Single().Reason != "unknownDrink")
+            throw new Exception("An unspecified coffee must remain distinct from an incomplete diary.");
         foreach (var query in new[] { "&outcome=mood", "&cutoff=24:00", "&cutoff=12:60" })
             if ((await api.GetAsync(range + query)).StatusCode != HttpStatusCode.BadRequest)
                 throw new Exception("Unsupported caffeine report parameters must be rejected.");

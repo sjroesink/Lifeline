@@ -1,19 +1,9 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./owner";
 import labels from "../src/locales/nl.json" with { type: "json" };
 
 test("local question dates reach the selected report and conflicting ranges require clarification", async ({
   page,
 }) => {
-  const password = process.env.LIFE_TEST_PASSWORD;
-  if (!password) throw new Error("Provide the isolated installation password.");
-  expect(
-    (
-      await page.request.post("/api/v1/login", {
-        headers: { "X-Life-Request": "1" },
-        data: { password },
-      })
-    ).ok(),
-  ).toBe(true);
   await page.goto("/");
   await page
     .getByRole("button", { name: labels.timeline, exact: true })
@@ -78,6 +68,24 @@ test("local question dates reach the selected report and conflicting ranges requ
     outcome: "score",
     cutoff: "12:30",
   });
+  let detailCalls = 0;
+  await page.route("**/api/v1/analyses/compare/nights?*", (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    expect(Object.fromEntries(params)).toMatchObject({ end: "2024-02-29", days: "29", outcome: "score", cutoff: "12:30" });
+    detailCalls++;
+    return route.fulfill({ json: [
+      { day: "2024-02-29", exposure: "unknown", reason: "incompleteDiary", value: 0 },
+      { day: "2024-02-28", exposure: "without", reason: "without", value: null },
+    ] });
+  });
+  await section.getByText(labels.caffeineViewNights, { exact: true }).click();
+  const nightTable = section.getByRole("table", { name: labels.caffeineViewNights });
+  await expect(nightTable.getByRole("row")).toHaveCount(3);
+  await section.getByRole("combobox", { name: labels.caffeineGroup }).selectOption("unknown");
+  await expect(nightTable.getByRole("row")).toHaveCount(2);
+  await expect(nightTable.getByRole("cell", { name: "0", exact: true })).toBeVisible();
+  await expect(nightTable.getByText(labels.caffeineIncompleteDiary)).toBeVisible();
+  expect(detailCalls).toBe(1);
   await section.getByText(labels.shareCaffeineReport, { exact: true }).click();
   const preview = JSON.parse(
     await section.getByLabel(labels.reportPreview).innerText(),
@@ -92,6 +100,8 @@ test("local question dates reach the selected report and conflicting ranges requ
       cutoff: "12:30",
     },
   });
+  expect(preview.result).not.toHaveProperty("nights");
+  expect(JSON.stringify(preview)).not.toContain("incompleteDiary");
   await finder.fill("Slaapscore na cafeïne na 12:00 of na 15:00");
   await question.click();
   await expect(cutoff).toHaveValue("");
@@ -108,4 +118,23 @@ test("local question dates reach the selected report and conflicting ranges requ
   await expect(metric).toHaveValue("");
   await expect(section.getByText(labels.caffeineOutcomeHelp)).toBeVisible();
   expect(apiCalls).toHaveLength(previous);
+});
+
+test("the default caffeine groups open the underlying night from a small sample", async ({ page }) => {
+  await page.route("**/api/v1/analyses/compare/nights?*", (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    expect(query.get("cutoff")).toBe("14:00");
+    const day = query.get("end")!;
+    return route.fulfill({ json: [{ day, exposure: "late", reason: "late", value: 25200 }] });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: labels.insights, exact: true }).click();
+  await page.getByText(labels.caffeineViewNights, { exact: true }).click();
+  const table = page.getByRole("table", { name: labels.caffeineViewNights });
+  await expect(table.getByRole("cell", { name: "420 min" })).toBeVisible();
+  const date = table.getByRole("button");
+  const day = await date.innerText();
+  await date.click();
+  await expect(page.getByRole("dialog")).toContainText(day);
+  await expect(page.getByRole("heading", { name: labels.nightDetails })).toBeVisible();
 });

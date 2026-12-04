@@ -36,16 +36,7 @@ static class Analysis
         )
         SELECT d.day::date AS day,choice.id AS "sourceId",c.ids AS "candidateIds",
            n.start_at AS "startAt",n.end_at AS "endAt",n.seconds,n.score,n.hrv,n.rest AS "restingHeart",
-           CASE WHEN cutoff IS NULL THEN 'unknown'
-             WHEN EXISTS(SELECT FROM entries e WHERE NOT deleted AND type IN ('coffee','tea','caffeine') AND observed_at>cutoff AND observed_at<n.start_at
-                  AND (type='caffeine' OR values_json->>'kind'=@caffeinated)) THEN 'late'
-             WHEN EXISTS(SELECT FROM entries e WHERE NOT deleted AND type IN ('coffee','tea') AND observed_at>cutoff AND observed_at<n.start_at
-                  AND values_json->>'kind'=@unknownKind) THEN 'unknown'
-             WHEN NOT EXISTS(SELECT FROM generate_series((cutoff AT TIME ZONE @zone)::date::timestamp,
-                  ((n.start_at-interval '1 microsecond') AT TIME ZONE @zone)::date::timestamp,interval '1 day') checkday
-                  WHERE NOT EXISTS(SELECT FROM entries e WHERE NOT deleted AND type='complete' AND e.zone=@zone
-                     AND values_json->>'day'=to_char(checkday,'YYYY-MM-DD'))) THEN 'without'
-             ELSE 'unknown' END exposure
+           CASE reason WHEN 'late' THEN 'late' WHEN 'without' THEN 'without' ELSE 'unknown' END exposure,reason AS "exposureReason"
         FROM generate_series(CAST(@from AS date)::timestamp,CAST(@to AS date)::timestamp,interval '1 day') d(day)
         LEFT JOIN candidates c ON c.day=d.day::date
         CROSS JOIN LATERAL (SELECT CASE WHEN @preferredSource IS NOT NULL
@@ -70,6 +61,19 @@ static class Analysis
             WHERE offset_days=1 OR w.wall<l.local_start OR first_at<n.start_at
             ORDER BY offset_days LIMIT 1
         ) bounds
+        CROSS JOIN LATERAL (SELECT CASE
+            WHEN choice.id IS NULL AND cardinality(c.ids)>1 THEN 'overlappingSources'
+            WHEN n.start_at IS NULL THEN 'missingStart'
+            WHEN cutoff IS NULL THEN 'uncertainCutoff'
+            WHEN EXISTS(SELECT FROM entries e WHERE NOT deleted AND type IN ('coffee','tea','caffeine') AND observed_at>cutoff AND observed_at<n.start_at
+                AND (type='caffeine' OR values_json->>'kind'=@caffeinated)) THEN 'late'
+            WHEN EXISTS(SELECT FROM entries e WHERE NOT deleted AND type IN ('coffee','tea') AND observed_at>cutoff AND observed_at<n.start_at
+                AND values_json->>'kind'=@unknownKind) THEN 'unknownDrink'
+            WHEN EXISTS(SELECT FROM generate_series((cutoff AT TIME ZONE @zone)::date::timestamp,
+                ((n.start_at-interval '1 microsecond') AT TIME ZONE @zone)::date::timestamp,interval '1 day') checkday
+                WHERE NOT EXISTS(SELECT FROM entries e WHERE NOT deleted AND type='complete' AND e.zone=@zone
+                    AND values_json->>'day'=to_char(checkday,'YYYY-MM-DD'))) THEN 'incompleteDiary'
+            ELSE 'without' END AS reason) diary
         """;
 
     public static void Map(RouteGroupBuilder api)
@@ -213,6 +217,7 @@ static class Analysis
                 return Task.CompletedTask;
             });
         api.MapGet("/analyses/compare", CaffeineSleep.Read).Produces<CaffeineReport>().Produces(400);
+        api.MapGet("/analyses/compare/nights", CaffeineSleep.Nights).Produces<CaffeineNight[]>().Produces(400);
         api.MapGet("/experiments", (NpgsqlDataSource db) =>
             Database.List(
                 db,

@@ -720,6 +720,10 @@ function App() {
             zone={zone}
             onDay={(d, night = false) => {
               pickDay(d);
+              if (night && nightSource) {
+                setData(null);
+                setNightSource("");
+              }
               setPage("timeline");
               setNight(night);
             }}
