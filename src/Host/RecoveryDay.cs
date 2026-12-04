@@ -35,9 +35,8 @@ sealed record RecoveryDay(double? Sleep, double? Hrv, double? Rest, double? Scor
                 """
                 WITH nights_by_day AS (
                     SELECT day, CASE WHEN count(*)=1 THEN max(seconds)/60.0 END sleep,
-                        CASE WHEN count(*)=1 THEN max(score) END score FROM nights
+                        CASE WHEN count(*)=1 THEN max(score) END score FROM effective_nights
                     WHERE day BETWEEN @from AND @end
-                        AND NOT EXISTS(SELECT FROM excluded_days x WHERE x.source_id=nights.source_id AND x.day=nights.day)
                     GROUP BY day
                 ), values_by_day AS (
                     SELECT day,metric,CASE WHEN count(*)=1 THEN max(value) END value FROM points

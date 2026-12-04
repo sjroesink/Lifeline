@@ -408,6 +408,7 @@ static class Journal
               'sources',(SELECT coalesce(jsonb_agg(jsonb_build_object('id',id,'kind',kind,'label',label,'entity',entity)),'[]') FROM sources),
               'points',(SELECT coalesce(jsonb_agg(p),'[]') FROM points p),
               'nights',(SELECT coalesce(jsonb_agg(n),'[]') FROM nights n),
+              'nightCorrections',(SELECT coalesce(jsonb_agg(c ORDER BY source_id,day,revision),'[]') FROM night_corrections c),
                 'experiments',(SELECT coalesce(jsonb_agg(x),'[]') FROM analysis_experiments x),
                 'experimentProtocols',(SELECT coalesce(jsonb_agg(x),'[]') FROM experiment_protocols x),
                 'experimentDays',(SELECT coalesce(jsonb_agg(x),'[]') FROM experiment_days x))::text

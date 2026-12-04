@@ -42,7 +42,7 @@ static class TrainingRecovery
                 new CommandDefinition(
                     """
                     WITH candidates AS (
-                        SELECT n.*,count(*) OVER (PARTITION BY day) candidates FROM nights n
+                        SELECT n.*,count(*) OVER (PARTITION BY day) candidates FROM effective_nights n
                         WHERE day BETWEEN @from::date-1 AND @end
                     ), valid AS (
                         SELECT * FROM candidates WHERE candidates=1 AND start_at<end_at AND end_at<=now()

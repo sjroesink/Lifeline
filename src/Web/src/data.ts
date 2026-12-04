@@ -86,6 +86,9 @@ export function repeatValues(type: string, values: Values) {
   return copy;
 }
 export type Night = {
+  hasNight?: boolean;
+  durationCorrected?: boolean;
+  scoreCorrected?: boolean;
   day: string;
   startAt: string | null;
   endAt: string | null;

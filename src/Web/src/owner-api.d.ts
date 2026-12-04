@@ -1927,6 +1927,119 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/days/{day}/sources/{source}/sleep-correction": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    day: string;
+                    source: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SleepCorrectionDetail"];
+                    };
+                };
+                /** @description Owner sign-in required. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-Life-Request": "1";
+                };
+                path: {
+                    day: string;
+                    source: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["SleepCorrectionEdit"];
+                };
+            };
+            responses: {
+                /** @description No Content */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Owner sign-in required. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Request header missing or invalid. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/deletions": {
         parameters: {
             query?: never;
@@ -4581,6 +4694,12 @@ export interface components {
             /** Format: date-time */
             until: string;
         };
+        ImportedSleepValues: {
+            /** Format: double */
+            score: null | number | string;
+            /** Format: int32 */
+            seconds: null | number | string;
+        };
         Interval: {
             /** Format: int32 */
             blockDays: number | string;
@@ -4943,6 +5062,36 @@ export interface components {
             client?: null | string;
             result: components["schemas"]["JsonElement"];
             tool: string;
+        };
+        SleepCorrectionDetail: {
+            latest: null | components["schemas"]["SleepCorrectionRevision"];
+            original: components["schemas"]["ImportedSleepValues"];
+        };
+        SleepCorrectionEdit: {
+            /** Format: int32 */
+            expectedRevision: number | string;
+            /** Format: double */
+            originalScore: null | number | string;
+            /** Format: int32 */
+            originalSeconds: null | number | string;
+            /** Format: double */
+            score: null | number | string;
+            /** Format: int32 */
+            seconds: null | number | string;
+        };
+        SleepCorrectionRevision: {
+            /** Format: double */
+            originalScore: null | number | string;
+            /** Format: int32 */
+            originalSeconds: null | number | string;
+            /** Format: date-time */
+            recordedAt: string;
+            /** Format: double */
+            score: null | number | string;
+            /** Format: int32 */
+            seconds: null | number | string;
+            /** Format: int32 */
+            version: number | string;
         };
         SourceAction: {
             action: string;

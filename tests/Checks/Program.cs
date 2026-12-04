@@ -597,6 +597,7 @@ try
             SELECT count(*)=1 AND sum(grams)=60 FROM meal_ingredients
             WHERE observed_at='2009-05-01T12:00:00Z' AND food='Oats'
             """), "preparing batches does not increase consumed ingredient totals");
+        await NightCorrectionChecks.Seed(http, sql, garmin);
         var archive = await http.GetByteArrayAsync("archive");
         (await http.PostAsJsonAsync("screen/erase", new RoutePeriod(new(2001,2,3),new(2001,2,3)))).EnsureSuccessStatusCode();
         (await http.PostAsJsonAsync("routes/erase", new RoutePeriod(new(2026,3,28),new(2026,3,28)))).EnsureSuccessStatusCode();
@@ -632,6 +633,10 @@ try
         if (!imported.IsSuccessStatusCode)
             throw new Exception("Archive import: " + await imported.Content.ReadAsStringAsync());
         await photos.AfterRestore(http);
+        await NightCorrectionChecks.VerifyRestored(http, sql, garmin);
+        (await http.PostAsJsonAsync("deletions", new { id = garmin, day = "2006-08-02" })).EnsureSuccessStatusCode();
+        Check(await sql.ExecuteScalarAsync<int>("SELECT count(*) FROM night_corrections WHERE source_id=@garmin AND day='2006-08-02'", new { garmin }) == 0,
+            "erasing the source day also erases every sleep correction revision");
         await recipes.VerifyRestored(http);
         await ExperimentChecks.VerifySeries(http, seriesExperiment);
         Check(await sql.ExecuteScalarAsync<bool>("SELECT EXISTS(SELECT FROM home_attributes WHERE source_id=@thermostat AND attribute_name='current_temperature' AND unit_attribute='temperature_unit')", new { thermostat }),

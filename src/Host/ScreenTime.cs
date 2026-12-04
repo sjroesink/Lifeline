@@ -40,7 +40,7 @@ static class ScreenTime
         var nights = (await c.QueryAsync<ScreenNight>(new CommandDefinition("""
             WITH night AS (
                 SELECT day,count(DISTINCT (start_at,score))>1 ambiguous,min(start_at) start_at,min(score) score
-                FROM nights JOIN sources s ON s.id=source_id WHERE s.kind IN ('garmin','garmin-file')
+                FROM effective_nights JOIN sources s ON s.id=source_id WHERE s.kind IN ('garmin','garmin-file')
                 AND day BETWEEN @from AND @end AND (CAST(@source AS uuid) IS NULL OR source_id=@source) GROUP BY day
             ), windows AS (
                 SELECT @from::date+i AS day,coalesce(n.ambiguous,false) ambiguous,

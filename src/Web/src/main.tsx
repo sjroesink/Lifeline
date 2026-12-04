@@ -48,6 +48,7 @@ import { RecipeLibrary } from "./RecipeLibrary";
 import { DayActivities } from "./GarminFiles";
 import { NightSensorHistory, nightTime } from "./NightSensorHistory";
 import { MissingNightHrv } from "./MissingNightHrv";
+import { SleepCorrection } from "./SleepCorrection";
 import { AssistantInput } from "./AssistantInput";
 import "./style.css";
 
@@ -571,6 +572,7 @@ function App() {
                   <div>
                     <small>{labels.sleepDuration}</small>
                     <strong>{duration(n?.seconds)}</strong>
+                    {n?.durationCorrected && <small>{labels.ownerCorrected}</small>}
                   </div>
                   <div>
                     <small>{labels.nightHrv}</small>
@@ -672,6 +674,7 @@ function App() {
               <p>
                 {labels.sleepDuration} {duration(n?.seconds)} · HRV{" "}
                 {n?.hrv ?? "—"} ms
+                {n?.durationCorrected && " · " + labels.correctedSleepDuration}
               </p>
               {data?.environment.map((x) => (
                 <p key={x.id + x.unit}>
@@ -804,12 +807,16 @@ function App() {
             <div>
               <small>{labels.slept}</small>
               <strong>{duration(n?.seconds)}</strong>
+              {n?.durationCorrected && <small>{labels.ownerCorrected}</small>}
             </div>
             <div>
               <small>{labels.sleepScore}</small>
               <strong>{n?.score ?? "—"}</strong>
+              {n?.scoreCorrected && <small>{labels.ownerCorrected}</small>}
             </div>
           </div>
+          {n?.hasNight && n.sourceId && <SleepCorrection key={n.day + n.sourceId}
+            day={n.day} source={n.sourceId} zone={zone} onSaved={() => { void load(); }} />}
           <h3>{labels.sleepStages}</h3>
           {Object.keys(data?.stages ?? {}).length ? (
             Object.entries(data!.stages).map(([k, v]) => (

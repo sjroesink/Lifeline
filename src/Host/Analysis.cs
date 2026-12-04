@@ -27,8 +27,9 @@ static class Analysis
                 AND ((metric='hrv.night' AND unit='ms') OR (metric='heart.rest' AND unit='bpm'))
             GROUP BY day,source_id
         ), facts AS (
-            SELECT day,source_id,n.day IS NOT NULL AS has_night,n.start_at,n.end_at,n.seconds,n.score,r.hrv,r.rest
-            FROM (SELECT * FROM nights WHERE day BETWEEN @from AND @to) n
+            SELECT day,source_id,n.day IS NOT NULL AS has_night,n.start_at,n.end_at,n.seconds,n.score,
+                n.duration_corrected,n.score_corrected,r.hrv,r.rest
+            FROM (SELECT * FROM effective_nights WHERE day BETWEEN @from AND @to) n
             FULL JOIN readings r USING(day,source_id)
         ), candidates AS (
             SELECT day,array_agg(source_id ORDER BY source_id) ids,
@@ -36,6 +37,7 @@ static class Analysis
         )
         SELECT d.day::date AS day,choice.id AS "sourceId",c.ids AS "candidateIds",
            n.start_at AS "startAt",n.end_at AS "endAt",n.seconds,n.score,n.hrv,n.rest AS "restingHeart",
+           n.has_night AS "hasNight",n.duration_corrected AS "durationCorrected",n.score_corrected AS "scoreCorrected",
            CASE reason WHEN 'late' THEN 'late' WHEN 'without' THEN 'without' ELSE 'unknown' END exposure,reason AS "exposureReason"
         FROM generate_series(CAST(@from AS date)::timestamp,CAST(@to AS date)::timestamp,interval '1 day') d(day)
         LEFT JOIN candidates c ON c.day=d.day::date
@@ -232,7 +234,7 @@ static class Analysis
                         avg(seconds) FILTER(WHERE day<e.change_start)/60 baseline_minutes,
                         count(seconds) FILTER(WHERE day>=e.change_start) change_n,
                         avg(seconds) FILTER(WHERE day>=e.change_start)/60 change_minutes
-                    FROM (SELECT day,max(seconds) seconds FROM nights WHERE day BETWEEN e.baseline_start AND e.end_day
+                    FROM (SELECT day,max(seconds) seconds FROM effective_nights WHERE day BETWEEN e.baseline_start AND e.end_day
                         GROUP BY day HAVING count(*)=1) unique_nights
                 ) summary ORDER BY baseline_start DESC
                 """

@@ -31,7 +31,7 @@ sealed class RecoveryBaseline
         var rows = await connection.QueryAsync<Reading>(new CommandDefinition("""
             WITH readings AS (
                 SELECT day,source_id,CASE @metric WHEN 'sleep' THEN seconds ELSE score END AS v
-                FROM nights WHERE @metric IN ('sleep','score') AND day BETWEEN @start AND @end
+                FROM effective_nights WHERE @metric IN ('sleep','score') AND day BETWEEN @start AND @end
                 UNION ALL
                 SELECT day,source_id,value FROM points WHERE day BETWEEN @start AND @end
                     AND ((@metric='rest' AND metric='heart.rest' AND unit='bpm') OR

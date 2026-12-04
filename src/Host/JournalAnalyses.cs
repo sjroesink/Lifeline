@@ -115,7 +115,7 @@ static class JournalAnalyses
                 var json = await c.QuerySingleAsync<string>(
                     """
                     WITH candidates AS (
-                        SELECT n.*,count(*) OVER(PARTITION BY day) candidates FROM nights n WHERE day BETWEEN @from AND @end
+                        SELECT n.*,count(*) OVER(PARTITION BY day) candidates FROM effective_nights n WHERE day BETWEEN @from AND @end
                     ), per_night AS (
                         SELECT n.day,CASE WHEN @outcome='score' THEN n.score ELSE n.seconds/60.0 END value,
                             temperature,covered/extract(epoch FROM n.end_at-n.start_at) AS coverage

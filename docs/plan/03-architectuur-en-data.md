@@ -75,6 +75,8 @@ erDiagram
 
 ## Tijd, herkomst en onzekerheid
 
+**Geïmplementeerd voor slaapduur en slaapscore.** De import schrijft bronwaarden in `nights`. Elke handmatige wijziging voegt een revisie toe aan `night_corrections` met bronsleutel, ontwaakdatum, registratietijd en de waarden die de eigenaar zag. Een leeg correctieveld volgt de bron. De leesweergave `effective_nights` past per veld de laatste revisie toe op de actuele import. De vergelijking met Garmin blijft bij de bronwaarden. Bij gelijktijdige wijzigingen controleert de schrijfroute de revisie én de bekeken bronwaarden. Een gewiste nacht verwijdert alle gekoppelde revisies. Het overdraagbare archief bewaart vanaf versie 8 beide tabellen.
+
 - **Gebeurtenis of meting.** Sla `observed_at` of een halfopen interval `[start_at,end_at)` op. Voor een lopende klacht of ziekte kan het einde nog onbekend zijn.
 - **Registratie en ontvangst.** `recorded_at` is het eigenlijke registratiemoment, `ingested_at` de ontvangst op de server. Bij terugdateren in vliegtuigmodus kunnen beide verschillen van de gebeurtenistijd.
 - **Zone en precisie.** Bewaar UTC-instant, bronoffset, IANA-zone indien bekend en oorspronkelijke kalenderdatum voor daggegevens. Een datum zonder tijd blijft een datum. Standaard geldt Europe/Amsterdam, instelbaar voor reizen. Bewaar een gerapporteerd tijdvenster wanneer de eigenaar alleen ‘vanmiddag’ weet.

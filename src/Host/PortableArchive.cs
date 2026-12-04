@@ -57,10 +57,15 @@ static class PortableArchive
         .. VersionFive,
         ("home_attributes", "source_id,attribute_name,unit_attribute,fixed_unit"),
     ];
-    static readonly (string Name, string Columns)[] Tables =
+    static readonly (string Name, string Columns)[] VersionSeven =
     [
         .. VersionSix,
         ("home_entity_periods", "source_id,until_at,entity"),
+    ];
+    static readonly (string Name, string Columns)[] Tables =
+    [
+        .. VersionSeven,
+        ("night_corrections", "source_id,day,revision,recorded_at,original_seconds,original_score,seconds,score"),
     ];
     const long ArchiveLimit = 32L * 1024 * 1024 * 1024;
 
@@ -99,7 +104,7 @@ static class PortableArchive
                         stream,
                         new
                         {
-                            format = "lifeline-csv-7",
+                            format = "lifeline-csv-8",
                             photos,
                             zone = zone.Id,
                             createdAt = DateTime.UtcNow,
@@ -211,7 +216,7 @@ static class PortableArchive
                 else if (format == "lifeline-csv-2")
                     tables = VersionTwo;
                 else if (
-                    format is "lifeline-csv-3" or "lifeline-csv-4" or "lifeline-csv-5" or "lifeline-csv-6" or "lifeline-csv-7"
+                    format is "lifeline-csv-3" or "lifeline-csv-4" or "lifeline-csv-5" or "lifeline-csv-6" or "lifeline-csv-7" or "lifeline-csv-8"
                     && doc.RootElement.TryGetProperty("photos", out var list)
                 )
                 {
@@ -219,6 +224,7 @@ static class PortableArchive
                     if (format == "lifeline-csv-4") tables = VersionFour;
                     if (format == "lifeline-csv-5") tables = VersionFive;
                     if (format == "lifeline-csv-6") tables = VersionSix;
+                    if (format == "lifeline-csv-7") tables = VersionSeven;
                     photos = list.Deserialize<MealPhotos.Attachment[]>(Database.Json)
                         ?? throw new InvalidDataException("Missing photo manifest.");
                 }
