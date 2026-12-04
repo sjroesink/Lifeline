@@ -114,6 +114,15 @@
     "raw": ["rauw", "rauwe"], "cooked": ["gekookt", "gekookte"]
   },
   "foodHeadacheQuestion": "Welke ingrediënten at ik vaker in de uren vóór hoofdpijn?",
+  "foodSymptomQuestion": "Welke ingrediënten at ik vaker vóór een lichamelijke klacht?",
+  "foodSymptomName": "Naam van de klacht in mijn dagboek",
+  "compareSymptom": "Vergelijk eetmomenten",
+  "confirmSymptomFreeDay": "Dag zonder deze klacht vastleggen",
+  "symptomPairs": "Vergelijkbare paren / dagen waarop de klacht begon",
+  "foodBeforeSymptom": "Ingrediënt gegeten vóór de klacht",
+  "noSymptomFreeDay": "Afwezigheid van deze klacht op de controledag onbekend",
+  "conflictingSymptom": "Deze klacht op de controledag of tegenstrijdige dagregistratie",
+  "foodSymptomMethod": "Elke dag telt één keer, vanaf het eerste geregistreerde begin van de gekozen klacht. Het vergelijkingsmoment ligt een week eerder op dezelfde lokale kloktijd. Bevestig die dag met ‘Dag zonder deze klacht’ en dezelfde klachtnaam. Bevestig ook voor alle betrokken dagen dat je maaltijden en ingrediënten compleet zijn. Verschillen beschrijven wat je vaker at. Ook slaap, stress en andere factoren kunnen tussen die dagen verschillen.",
   "foodLookback": "Terugkijkvenster",
   "foodHours": "uur",
   "headachePairs": "Vergelijkbare paren / dagen met gemeld begin van hoofdpijn",
@@ -757,6 +766,7 @@
     "zijn"
   ],
   "questionKeywords": {
+    "foodSymptom": "eten voeding voedingsmiddelen maaltijd ingrediënten buikpijn misselijkheid lichamelijke klachten",
     "nutrition": "voeding voedingswaarden voedingsstoffen maaltijd calorieën kcal macro eiwitten proteïne vetten koolhydraten dagtotaal gegeten",
     "training": "trainen sporten workout activiteit belasting herstel",
     "food": "eten voeding voedingsmiddelen maaltijd ingrediënten klachten hoofdpijn",

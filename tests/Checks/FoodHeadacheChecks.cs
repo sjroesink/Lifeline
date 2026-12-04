@@ -56,6 +56,33 @@ static class FoodHeadacheChecks
         report = await api.GetFromJsonAsync<JsonElement>(path + "24");
         if (Ingredient("boundary").GetProperty("onset").GetInt32() != 4)
             throw new Exception("The previous day's noon meal belongs to the 24-hour window.");
+        await sql.ExecuteAsync("""
+            INSERT INTO entries(id,type,type_version,observed_at,recorded_at,zone,values_json,original_hash)
+            SELECT gen_random_uuid(),'symptom',1,(date '2015-03-23'+i+time '12:00') AT TIME ZONE 'Europe/Amsterdam',
+                now(),'Europe/Amsterdam',jsonb_build_object('name',' Fixture cramps ','severity',3),'fixture' FROM generate_series(0,4) i;
+            INSERT INTO entries(id,type,type_version,observed_at,recorded_at,zone,values_json,original_hash)
+            SELECT gen_random_uuid(),'journal.symptom_free',1,now(),now(),'Europe/Amsterdam',
+                jsonb_build_object('name',CASE WHEN i=1 THEN 'Different symptom' ELSE 'fixture CRAMPS' END,
+                    'day',to_char(date '2015-03-16'+i,'YYYY-MM-DD')),'fixture' FROM unnest(ARRAY[0,1,2,3,4,11]) AS i;
+            INSERT INTO entries(id,type,type_version,observed_at,recorded_at,zone,values_json,original_hash) VALUES
+              (gen_random_uuid(),'symptom',1,'2015-03-15T23:30+01',now(),'Europe/Amsterdam',
+                '{"name":"Fixture cramps","severity":3,"end":"2015-03-16T00:01+01:00"}','fixture'),
+              (gen_random_uuid(),'symptom',1,'2015-03-18T07:00+01',now(),'Europe/Amsterdam',
+                '{"name":"Other","severity":3}','fixture');
+            """);
+        var options = await api.GetFromJsonAsync<string[]>("analyses/food-symptom/names?end=2015-03-27&days=5");
+        if (options is not ["Fixture cramps"])
+            throw new Exception("Offer symptom names from the selected onset dates only.");
+        async Task<HttpResponseMessage> Named(string symptom) => await api.PostAsJsonAsync("analyses/food-symptom",
+            new { end = "2015-03-27", days = 5, hours = 6, symptom });
+        using var matched = await Named("  FIXTURE cramps  ");
+        matched.EnsureSuccessStatusCode();
+        report = await matched.Content.ReadFromJsonAsync<JsonElement>();
+        if (Count("onsetDays") != 5 || Count("conflicting") != 2 || Count("missingControl") != 1
+            || Count("eligible") != 2 || Ingredient("oats").GetProperty("onset").GetInt32() != 2)
+            throw new Exception("Match named onsets, overnight intervals and explicit absences for that symptom alone.");
+        using var blank = await Named(" ");
+        if (blank.StatusCode != HttpStatusCode.BadRequest) throw new Exception("A named symptom is required.");
         await sql.ExecuteAsync(
             """
             UPDATE entries SET deleted=true WHERE type='journal.food_complete' AND values_json->>'day'='2015-03-23';

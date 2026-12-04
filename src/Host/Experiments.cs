@@ -360,10 +360,10 @@ static class Experiments
         parameters.Add("outcome", outcome);
         if (outcome == "headache-days")
         {
-            var episodes = await c.QueryAsync<HeadacheEpisode>(HeadacheEpisode.Query, new {
+            var episodes = await c.QueryAsync<SymptomEpisode>(SymptomEpisode.Query(namedSymptom: false), new {
                 start = Database.Midnight(phases[0].Start, zone), until = Database.Midnight(phases[^1].End.AddDays(1), zone)
             }, tx);
-            parameters.Add("symptomatic", HeadacheEpisode.SymptomaticDays(episodes, phases[0].Start, phases[^1].End, zone).ToArray());
+            parameters.Add("symptomatic", SymptomEpisode.SymptomaticDays(episodes, phases[0].Start, phases[^1].End, zone).ToArray());
         }
         if (series != null) parameters.AddDynamicParams(series);
         var sourceLabel = series == null ? null : await c.QuerySingleOrDefaultAsync<string>(

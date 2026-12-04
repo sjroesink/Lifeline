@@ -810,6 +810,122 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
+                    content: {
+                        "application/json": components["schemas"]["FoodSymptomReport"];
+                    };
+                };
+                /** @description Owner sign-in required. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/analyses/food-symptom": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-Life-Request": "1";
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["FoodSymptomRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["FoodSymptomReport"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Owner sign-in required. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Request header missing or invalid. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/analyses/food-symptom/names": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query: {
+                    days: number | string;
+                    end: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": string[];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
                     content?: never;
                 };
                 /** @description Owner sign-in required. */
@@ -4687,6 +4803,40 @@ export interface components {
             /** Format: double */
             value: number | string;
         };
+        FoodSymptomReport: {
+            /** Format: int32 */
+            clock: number | string;
+            /** Format: int32 */
+            conflicting: number | string;
+            /** Format: int32 */
+            eligible: number | string;
+            /** Format: date */
+            end: string;
+            /** Format: date */
+            from: string;
+            /** Format: int32 */
+            hours: number | string;
+            ingredients: components["schemas"]["IngredientFrequency"][];
+            method: string;
+            /** Format: int32 */
+            missingControl: number | string;
+            /** Format: int32 */
+            missingDiary: number | string;
+            /** Format: int32 */
+            onsetDays: number | string;
+            /** Format: int32 */
+            unknownMeals: number | string;
+            zone: string;
+        };
+        FoodSymptomRequest: {
+            /** Format: int32 */
+            days: number | string;
+            /** Format: date */
+            end: string;
+            /** Format: int32 */
+            hours: number | string;
+            symptom: string;
+        };
         GarminAccountStatus: {
             configured: boolean;
         };
@@ -4700,6 +4850,15 @@ export interface components {
             score: null | number | string;
             /** Format: int32 */
             seconds: null | number | string;
+        };
+        IngredientFrequency: {
+            /** Format: int32 */
+            control: number | string;
+            /** Format: double */
+            differencePoints: null | number | string;
+            name: string;
+            /** Format: int32 */
+            onset: number | string;
         };
         Interval: {
             /** Format: int32 */

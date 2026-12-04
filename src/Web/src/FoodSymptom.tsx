@@ -1,24 +1,39 @@
 import { useEffect, useState } from "react";
-import { api } from "./data";
+import { ownerApi, requireData, writeHeaders } from "./data";
+import type { components } from "./owner-api";
 import labels from "./locales/nl.json";
 
-type Report = {
-  onsetDays: number;
-  eligible: number;
-  missingControl: number;
-  conflicting: number;
-  clock: number;
-  missingDiary: number;
-  unknownMeals: number;
-  ingredients: {
-    name: string;
-    onset: number;
-    control: number;
-    differencePoints: number | null;
-  }[];
-};
+type Report = components["schemas"]["FoodSymptomReport"];
 
-export function FoodHeadache({ day, days }: { day: string; days: number }) {
+type Range = { day: string; days: number };
+
+export function NamedFoodSymptom({ day, days }: Range) {
+  const [names, setNames] = useState<string[]>([]);
+  const [input, setInput] = useState("");
+  const [selected, setSelected] = useState("");
+  useEffect(() => {
+    let active = true;
+    setNames([]);
+    ownerApi.GET("/api/v1/analyses/food-symptom/names", { params: { query: { end: day, days } } }).then(requireData)
+      .then(items => { if (active) setNames(items); })
+      .catch(() => { /* The owner can still enter the journal name manually. */ });
+    return () => { active = false; };
+  }, [day, days]);
+  return <section>
+    <h3>{labels.foodSymptomQuestion}</h3>
+    <form onSubmit={event => { event.preventDefault(); setSelected(input.trim()); }}>
+      <label>{labels.foodSymptomName}
+        <input required maxLength={8000} list="food-symptom-names" value={input}
+          onChange={event => { setInput(event.target.value); setSelected(""); }} />
+      </label>
+      <datalist id="food-symptom-names">{names.map(name => <option key={name} value={name} />)}</datalist>
+      <button disabled={!input.trim()}>{labels.compareSymptom}</button>
+    </form>
+    {selected && <FoodComparison key={selected} day={day} days={days} symptom={selected} />}
+  </section>;
+}
+
+export function FoodComparison({ day, days, symptom }: Range & { symptom?: string }) {
   const [hours, setHours] = useState(6);
   const [result, setResult] = useState<Report | null>(null);
   const [error, setError] = useState("");
@@ -27,15 +42,10 @@ export function FoodHeadache({ day, days }: { day: string; days: number }) {
     let active = true;
     setResult(null);
     setError("");
-    api<Report>(
-      "/analyses/food-headache?" +
-        new URLSearchParams({
-          end: day,
-          days: String(days),
-          hours: String(hours),
-        }),
-    )
-      .then((report) => {
+    const request = symptom
+      ? ownerApi.POST("/api/v1/analyses/food-symptom", { params: { header: writeHeaders }, body: { end: day, days, hours, symptom } })
+      : ownerApi.GET("/api/v1/analyses/food-headache", { params: { query: { end: day, days, hours } } });
+    request.then(requireData).then((report) => {
         if (active) setResult(report);
       })
       .catch((e: Error) => {
@@ -44,13 +54,13 @@ export function FoodHeadache({ day, days }: { day: string; days: number }) {
     return () => {
       active = false;
     };
-  }, [day, days, hours]);
+  }, [day, days, hours, symptom]);
   const row =
     result?.ingredients.find((i) => i.name === ingredient) ??
     result?.ingredients[0];
   return (
     <section aria-live="polite">
-      <h3>{labels.foodHeadacheQuestion}</h3>
+      {symptom ? <h4>{symptom}</h4> : <h3>{labels.foodHeadacheQuestion}</h3>}
       <label>
         {labels.foodLookback}
         <select
@@ -71,7 +81,7 @@ export function FoodHeadache({ day, days }: { day: string; days: number }) {
       ) : (
         <>
           <p>
-            {labels.headachePairs} {result.eligible} / {result.onsetDays}
+            {symptom ? labels.symptomPairs : labels.headachePairs} {result.eligible} / {result.onsetDays}
           </p>
           {row ? (
             <>
@@ -90,7 +100,7 @@ export function FoodHeadache({ day, days }: { day: string; days: number }) {
               </label>
               <dl>
                 <div>
-                  <dt>{labels.foodBeforeHeadache}</dt>
+                  <dt>{symptom ? labels.foodBeforeSymptom : labels.foodBeforeHeadache}</dt>
                   <dd>
                     {row.onset} / {result.eligible}
                   </dd>
@@ -106,7 +116,7 @@ export function FoodHeadache({ day, days }: { day: string; days: number }) {
                   <dd>
                     {row.differencePoints == null
                       ? labels.needFivePairs
-                      : row.differencePoints.toLocaleString("nl-NL", {
+                      : Number(row.differencePoints).toLocaleString("nl-NL", {
                           maximumFractionDigits: 1,
                           signDisplay: "exceptZero",
                         }) +
@@ -124,8 +134,8 @@ export function FoodHeadache({ day, days }: { day: string; days: number }) {
             <dl>
               {(
                 [
-                  [labels.noHeadacheFreeDay, result.missingControl],
-                  [labels.conflictingHeadache, result.conflicting],
+                  [symptom ? labels.noSymptomFreeDay : labels.noHeadacheFreeDay, result.missingControl],
+                  [symptom ? labels.conflictingSymptom : labels.conflictingHeadache, result.conflicting],
                   [labels.ambiguousControlClock, result.clock],
                   [labels.missingFoodDiary, result.missingDiary],
                   [labels.missingMealIngredients, result.unknownMeals],
@@ -140,7 +150,7 @@ export function FoodHeadache({ day, days }: { day: string; days: number }) {
           </details>
         </>
       )}
-      <p>{labels.foodHeadacheMethod}</p>
+      <p>{symptom ? labels.foodSymptomMethod : labels.foodHeadacheMethod}</p>
     </section>
   );
 }

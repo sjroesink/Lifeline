@@ -4,7 +4,7 @@ import { BaselineDay } from "./BaselineDay";
 import { AnomalyDays } from "./AnomalyDays";
 import { BedroomTemperature } from "./BedroomTemperature";
 import { CorrelationExplorer } from "./CorrelationExplorer";
-import { FoodHeadache } from "./FoodHeadache";
+import { FoodComparison, NamedFoodSymptom } from "./FoodSymptom";
 import { MealNutrition } from "./MealNutrition";
 import { TrainingRecovery } from "./TrainingRecovery";
 import { questionRange } from "./questionRange";
@@ -17,6 +17,7 @@ import labels from "./locales/nl.json";
 const questions = {
   training: labels.trainingRecoveryQuestion,
   food: labels.foodHeadacheQuestion,
+  foodSymptom: labels.foodSymptomQuestion,
   nutrition: labels.mealNutritionQuestion,
   caffeine: labels.caffeineQuestion,
   correlation: labels.correlationQuestion,
@@ -128,6 +129,7 @@ export function JournalQuestions({
         topic === "anomalies" ||
         topic === "training" ||
         topic === "food" ||
+        topic === "foodSymptom" ||
         topic === "nutrition" ||
         topic === "energy" ||
         topic === "temperature" ||
@@ -253,7 +255,8 @@ export function JournalQuestions({
       {selection === "anomalies" && <AnomalyDays end={day} days={days} onDay={onDay} />}
       {selection === "energy" && <EnergyWeekdays day={day} days={days} />}
       {selection === "caffeine" && <CaffeineSleep end={day} days={days} query={query} zone={zone} onDay={onDay} />}
-      {selection === "food" && <FoodHeadache day={day} days={days} />}
+      {selection === "food" && <FoodComparison day={day} days={days} />}
+      {selection === "foodSymptom" && <NamedFoodSymptom day={day} days={days} />}
       {selection === "nutrition" && <MealNutrition end={day} days={days} query={period.search} onDay={onDay} />}
       {selection === "training" && <TrainingRecovery day={day} days={days} />}
       {selection === "correlation" && (

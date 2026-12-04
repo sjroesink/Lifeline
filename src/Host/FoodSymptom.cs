@@ -5,7 +5,13 @@ using Npgsql;
 
 namespace Life;
 
-static class FoodHeadache
+record FoodSymptomRequest(DateOnly End, int Days, int Hours, string Symptom);
+record IngredientFrequency(string Name, int Onset, int Control, double? DifferencePoints);
+record FoodSymptomReport(string Method, DateOnly From, DateOnly End, string Zone, int Hours,
+    int OnsetDays, int Conflicting, int MissingControl, int Clock, int MissingDiary, int UnknownMeals,
+    int Eligible, IngredientFrequency[] Ingredients);
+
+static class FoodSymptom
 {
     record Confirmation(string Type, string Day);
 
@@ -17,12 +23,32 @@ static class FoodHeadache
 
     record Window(HashSet<string> Ingredients, bool MissingDiary, bool UnknownMeal);
 
-    internal static async Task<IResult> Report(
+    internal static async Task<string[]> Names(DateOnly end, int days, NpgsqlDataSource db, TimeZoneInfo zone)
+    {
+        var from = JournalAnalyses.RangeStart(end, days);
+        await using var connection = await db.OpenConnectionAsync();
+        return (await connection.QueryAsync<string>("""
+            SELECT min(btrim(values_json->>'name')) FROM entries
+            WHERE type='symptom' AND NOT deleted AND observed_at>=@start AND observed_at<@until
+                AND btrim(values_json->>'name')<>''
+            GROUP BY lower(btrim(values_json->>'name')) ORDER BY count(*) DESC,min(btrim(values_json->>'name')) LIMIT 100
+            """, new { start = Database.Midnight(from, zone), until = Database.Midnight(end.AddDays(1), zone) })).ToArray();
+    }
+
+    internal static Task<FoodSymptomReport> NamedReport(FoodSymptomRequest request, NpgsqlDataSource db, TimeZoneInfo zone)
+    {
+        if (string.IsNullOrWhiteSpace(request.Symptom) || request.Symptom.Length > 8000)
+            throw new ArgumentException("Enter a symptom from the journal.");
+        return Report(db, zone, JournalAnalyses.RangeStart(request.End, request.Days), request.End, request.Hours, request.Symptom.Trim());
+    }
+
+    internal static async Task<FoodSymptomReport> Report(
         NpgsqlDataSource db,
         TimeZoneInfo zone,
         DateOnly from,
         DateOnly end,
-        int hours
+        int hours,
+        string? symptom = null
     )
     {
         if (hours is not (6 or 24))
@@ -31,14 +57,17 @@ static class FoodHeadache
         var start = Database.Midnight(firstControlDay, zone);
         var earliest = start.AddHours(-hours);
         var until = Database.Midnight(end.AddDays(1), zone);
+        var freeType = symptom == null ? "journal.headache_free" : "journal.symptom_free";
         DateOnly Day(DateTime utc) =>
             DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(utc, zone));
         await using var connection = await db.OpenConnectionAsync();
         await using var tx = await connection.BeginTransactionAsync(IsolationLevel.RepeatableRead);
         using var rows = await connection.QueryMultipleAsync(
-            HeadacheEpisode.Query + """
+            SymptomEpisode.Query(namedSymptom: symptom != null) + """
             SELECT DISTINCT type,values_json->>'day' AS day FROM entries
-            WHERE NOT deleted AND type IN ('journal.food_complete','journal.headache_free') AND zone=@zone
+            WHERE NOT deleted AND zone=@zone
+                AND (type='journal.food_complete' OR (type=@freeType AND
+                    (@symptom::text IS NULL OR lower(btrim(values_json->>'name'))=lower(@symptom))))
                 AND values_json->>'day' BETWEEN @firstDay AND @lastDay;
             SELECT observed_at AS at,ARRAY(SELECT trim(i->>'name')
                 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(values_json->'ingredients')='array'
@@ -54,10 +83,12 @@ static class FoodHeadache
                 firstDay = Day(earliest).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
                 lastDay = end.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
                 zone = zone.Id,
+                freeType,
+                symptom,
             },
             tx
         );
-        var headaches = (await rows.ReadAsync<HeadacheEpisode>()).ToArray();
+        var episodes = (await rows.ReadAsync<SymptomEpisode>()).ToArray();
         var confirmations = (await rows.ReadAsync<Confirmation>()).ToLookup(
             c => c.Type,
             c => DateOnly.ParseExact(c.Day, "yyyy-MM-dd", CultureInfo.InvariantCulture)
@@ -66,8 +97,8 @@ static class FoodHeadache
         await tx.CommitAsync();
 
         var complete = confirmations["journal.food_complete"].ToHashSet();
-        var free = confirmations["journal.headache_free"].ToHashSet();
-        var symptomatic = HeadacheEpisode.SymptomaticDays(headaches, firstControlDay, end, zone);
+        var free = confirmations[freeType].ToHashSet();
+        var symptomatic = SymptomEpisode.SymptomaticDays(episodes, firstControlDay, end, zone);
 
         Window Before(DateTime at)
         {
@@ -87,7 +118,7 @@ static class FoodHeadache
             return new(ingredients, missing, unknown);
         }
 
-        var cases = headaches.Where(h => Day(h.At) >= from).GroupBy(h => Day(h.At)).ToArray();
+        var cases = episodes.Where(h => Day(h.At) >= from).GroupBy(h => Day(h.At)).ToArray();
         int conflicting = 0,
             missingControl = 0,
             clock = 0,
@@ -136,33 +167,11 @@ static class FoodHeadache
                 }
             }
         }
-        return Results.Ok(
-            new
-            {
-                method = "food-headache-week-matched-v1",
-                from,
-                end,
-                zone = zone.Id,
-                hours,
-                onsetDays = cases.Length,
-                conflicting,
-                missingControl,
-                clock,
-                missingDiary,
-                unknownMeals,
-                eligible,
-                ingredients = counts
-                    .OrderBy(p => p.Key, StringComparer.OrdinalIgnoreCase)
-                    .Select(p => new
-                    {
-                        name = p.Key,
-                        onset = p.Value.Onset,
-                        control = p.Value.Control,
-                        differencePoints = eligible >= 5
-                            ? (double?)(100.0 * (p.Value.Onset - p.Value.Control) / eligible)
-                            : null,
-                    }),
-            }
-        );
+        var ingredients = counts.OrderBy(p => p.Key, StringComparer.OrdinalIgnoreCase)
+            .Select(p => new IngredientFrequency(p.Key, p.Value.Onset, p.Value.Control,
+                eligible >= 5 ? 100.0 * (p.Value.Onset - p.Value.Control) / eligible : null)).ToArray();
+        return new(symptom == null ? "food-headache-week-matched-v1" : "food-named-symptom-week-matched-v1",
+            from, end, zone.Id, hours, cases.Length, conflicting, missingControl, clock, missingDiary,
+            unknownMeals, eligible, ingredients);
     }
 }

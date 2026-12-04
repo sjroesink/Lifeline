@@ -2,25 +2,26 @@ using System.Globalization;
 
 namespace Life;
 
-sealed record HeadacheEpisode(DateTime At, string? Until, string Zone)
+sealed record SymptomEpisode(DateTime At, string? Until, string Zone)
 {
-    internal const string Query = """
+    internal static string Query(bool namedSymptom) => $"""
             SELECT observed_at AS at, values_json->>'end' AS until, zone FROM entries
-            WHERE NOT deleted AND type='headache' AND observed_at<@until
+            WHERE NOT deleted AND {(namedSymptom ? "type='symptom' AND lower(btrim(values_json->>'name'))=lower(@symptom)" : "type='headache'")}
+                AND observed_at<@until
                 AND (observed_at>=@start OR values_json->>'end' IS NOT NULL)
             ORDER BY observed_at;
             """;
 
-    internal static HashSet<DateOnly> SymptomaticDays(IEnumerable<HeadacheEpisode> headaches,
+    internal static HashSet<DateOnly> SymptomaticDays(IEnumerable<SymptomEpisode> episodes,
         DateOnly from, DateOnly end, TimeZoneInfo zone)
     {
         DateOnly Day(DateTime utc) => DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(utc, zone));
         var symptomatic = new HashSet<DateOnly>();
-        foreach (var headache in headaches)
+        foreach (var episode in episodes)
         {
-            var first = Day(headache.At);
+            var first = Day(episode.At);
             var last = first;
-            if (EndUtc(headache) is DateTime finish && finish > headache.At)
+            if (EndUtc(episode) is DateTime finish && finish > episode.At)
                 last = Day(finish.AddTicks(-1));
             for (
                 var d = first < from ? from : first;
@@ -32,7 +33,7 @@ sealed record HeadacheEpisode(DateTime At, string? Until, string Zone)
         return symptomatic;
     }
 
-    static DateTime? EndUtc(HeadacheEpisode h)
+    static DateTime? EndUtc(SymptomEpisode h)
     {
         if (
             !DateTime.TryParse(

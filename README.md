@@ -155,6 +155,8 @@ In **Inzichten**, the training and recovery question compares sleep duration, sl
 
 To explore food and headaches, record ingredients with each meal, log headache onset, and use the entry picker to confirm complete food diaries and whole headache-free days. In **Inzichten**, choose the ingredient and headache question and a 6- or 24-hour window. The report matches each onset day with the same clock time one week earlier and shows ingredient frequencies, usable pairs and reasons for exclusion.
 
+For another physical symptom, record its name under **Lichamelijke klacht**. On a day when that symptom was absent, open **Tijdlijn → Dag zonder deze klacht vastleggen** and enter the same name. Under **Inzichten**, choose the ingredients question for a physical symptom. Pick a suggested name or enter it yourself. Both food diaries must be complete. An overlapping episode on the comparison day excludes the pair. The report shows a percentage-point difference from five usable pairs onward.
+
 The entry picker includes ratings for concentration, perceived stress, motivation, fatigue, pain and workload, as well as supplements and special events. Start an illness or vacation with the date it began. The timeline carries it forward until its optional last local day, inclusive. Open it from any covered day to correct or close it.
 
 The journal shows the time zone beside the event time. New entries from **Vandaag** use the device zone. Entries added to a selected timeline date and AI draft reviews use the installation zone. Corrections open in the saved entry zone and show the original registration time. During a clock change, choose the first or second occurrence of a repeated minute. A skipped minute requires another time. These controls also work offline.

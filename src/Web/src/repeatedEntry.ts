@@ -30,6 +30,7 @@ export function prepareRepeat(types: EntryType[], item: { type: string; typeVers
   const values: Values = {};
   let review = item.typeVersion == null ? versions.length > 1 : item.typeVersion !== current.version;
   for (const [key, value] of Object.entries(repeatValues(item.type, item.values))) {
+    if (current.dayConfirmation && key === "day") continue;
     const field = current.fields.find((f) => f.key === key);
     // Older unversioned shortcuts can only carry a value whose meaning is compatible in every candidate version.
     if (field && previous.length && previous.every((type) => {

@@ -21,7 +21,7 @@ record EntryType(string Key, string Label, Field[] Fields, int Version = 1);
 static class Catalog
 {
     internal static bool IsDayConfirmation(string key) =>
-        key is "complete" or "journal.food_complete" or "journal.headache_free";
+        key is "complete" or "journal.food_complete" or "journal.headache_free" or "journal.symptom_free";
 
     internal static readonly EntryType[] Builtins =
     [
@@ -176,6 +176,10 @@ static class Catalog
         DayConfirmation("complete", "Beverage log complete"),
         DayConfirmation("journal.food_complete", "Food and ingredient log complete"),
         DayConfirmation("journal.headache_free", "Headache-free day"),
+        new("journal.symptom_free", JournalLabels.Get("Day without a named symptom"), [
+            new("name", JournalLabels.Get("Symptom"), "text", true),
+            new("day", JournalLabels.Get("Confirmed day"), "date", true),
+        ]),
     ];
 
     internal static IEnumerable<EntryType> StoredVersions =>

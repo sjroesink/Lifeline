@@ -31,8 +31,10 @@ static class JournalAnalyses
         api.MapGet(
             "/analyses/food-headache",
             (DateOnly end, int days, int hours, NpgsqlDataSource db, TimeZoneInfo zone) =>
-                FoodHeadache.Report(db, zone, RangeStart(end, days), end, hours)
+                FoodSymptom.Report(db, zone, RangeStart(end, days), end, hours)
         );
+        api.MapGet("/analyses/food-symptom/names", FoodSymptom.Names).Produces<string[]>().Produces(400);
+        api.MapPost("/analyses/food-symptom", FoodSymptom.NamedReport).Produces<FoodSymptomReport>().Produces(400);
         api.MapGet(
             "/analyses/rest-before-illness",
             async (DateOnly end, int days, NpgsqlDataSource db, TimeZoneInfo zone) =>

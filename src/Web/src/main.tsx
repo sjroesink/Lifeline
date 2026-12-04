@@ -692,6 +692,7 @@ function App() {
               {[
                 ["complete", labels.drinksComplete],
                 ["journal.food_complete", labels.confirmFoodDay],
+                ["journal.symptom_free", labels.confirmSymptomFreeDay],
               ].map(([type, label]) => (
                 <button key={type} onClick={() => setEditing({
                   type, values: { day }, zone,
