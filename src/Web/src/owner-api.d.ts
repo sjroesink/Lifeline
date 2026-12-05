@@ -3373,6 +3373,7 @@ export interface paths {
                 content: {
                     "application/json": string;
                     "application/octet-stream": string;
+                    "application/zip": string;
                 };
             };
             responses: {
@@ -5023,14 +5024,19 @@ export interface components {
             duplicates: number | string;
             /** Format: int64 */
             excluded: number | string;
+            formats: string[];
             /** Format: date */
             from: null | string;
+            /** Format: int32 */
+            ignoredFiles: number | string;
             /** Format: int64 */
             importable: number | string;
             /** Format: int64 */
             pathPoints: number | string;
             /** Format: int64 */
             positions: number | string;
+            /** Format: int64 */
+            routeGeometries: number | string;
             /** Format: int64 */
             skipped: number | string;
             /** Format: date */
@@ -5067,6 +5073,7 @@ export interface components {
             placeName: null | string;
             /** Format: double */
             probability: null | number | string;
+            routeEvidence?: null | components["schemas"]["TimelineRouteEvidence"];
             /** Format: double */
             speedMetersPerSecond: null | number | string;
             /** Format: int64 */
@@ -5588,6 +5595,20 @@ export interface components {
             /** Format: uuid */
             source: string;
             unit: string;
+        };
+        TimelineCoordinate: {
+            /** Format: double */
+            latitude?: number | string;
+            /** Format: double */
+            longitude?: number | string;
+        };
+        TimelineRouteEvidence: {
+            source: null | string;
+            waypoints: components["schemas"]["TimelineRouteVertex"][];
+        };
+        TimelineRouteVertex: {
+            gapBefore: boolean;
+            position: components["schemas"]["TimelineCoordinate"];
         };
     };
     responses: never;

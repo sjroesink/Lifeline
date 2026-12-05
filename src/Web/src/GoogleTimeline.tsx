@@ -5,6 +5,7 @@ import labels from "./locales/nl.json";
 
 type Inventory = components["schemas"]["GoogleTimelineInventory"];
 type LocationDay = components["schemas"]["GoogleTimelineDay"];
+const importFormats = new Map(Object.entries(labels.googleImportFormats));
 
 export function GoogleTimelineImport({
   openDay,
@@ -28,7 +29,9 @@ export function GoogleTimelineImport({
           method: "POST",
           headers: {
             ...writeHeaders,
-            "Content-Type": "application/json",
+            "Content-Type": file.name.toLowerCase().endsWith(".zip")
+              ? "application/zip"
+              : "application/json",
             ...(confirm ? { "If-Match": `"${inventory?.digest}"` } : {}),
           },
           body: file,
@@ -70,12 +73,22 @@ export function GoogleTimelineImport({
             {labels.googleExportHelp}
           </a>
         </p>
+        <p>{labels.googleTakeoutInstructions}</p>
+        <p>
+          <a
+            href="https://support.google.com/accounts/answer/3024190?hl=nl"
+            target="_blank"
+            rel="noreferrer"
+          >
+            {labels.googleTakeoutHelp}
+          </a>
+        </p>
         <p>{labels.googleImportPrivacy}</p>
         <label>
           {labels.googleExportFile}
           <input
             type="file"
-            accept=".json,application/json"
+            accept=".json,.zip,application/json,application/zip"
             disabled={busy}
             onChange={(event) => {
               setFile(event.target.files?.[0]);
@@ -91,6 +104,14 @@ export function GoogleTimelineImport({
         {busy && <p role="status">{labels.googleReadingFile}</p>}
         {inventory && (
           <>
+            {!!inventory.formats?.length && (
+              <p>
+                {inventory.formats
+                  .map((format) => importFormats.get(format))
+                  .filter(Boolean)
+                  .join(" · ")}
+              </p>
+            )}
             {inventory.from && inventory.to && (
               <p>
                 {inventory.from} – {inventory.to}
@@ -102,8 +123,10 @@ export function GoogleTimelineImport({
                   [labels.googleVisits, inventory.visits],
                   [labels.googleTrips, inventory.trips],
                   [labels.googlePathPoints, inventory.pathPoints],
+                  [labels.googleUntimedRoutes, inventory.routeGeometries],
                   [labels.googlePositions, inventory.positions],
                   [labels.googleSkipped, inventory.skipped],
+                  [labels.googleIgnoredFiles, inventory.ignoredFiles],
                   [labels.googleDuplicates, inventory.duplicates],
                   [labels.googleConflicts, inventory.conflicts],
                   [labels.googleExcluded, inventory.excluded],
@@ -112,12 +135,22 @@ export function GoogleTimelineImport({
                     inventory.importable,
                   ],
                 ] as const
-              ).map(([label, count]) => (
-                <div key={label}>
-                  <dt>{label}</dt>
-                  <dd>{count}</dd>
-                </div>
-              ))}
+              )
+                .filter(
+                  ([label, count]) =>
+                    count != null &&
+                    (count !== 0 ||
+                      ![
+                        labels.googleIgnoredFiles,
+                        labels.googleUntimedRoutes,
+                      ].some((optional) => optional === label)),
+                )
+                .map(([label, count]) => (
+                  <div key={label}>
+                    <dt>{label}</dt>
+                    <dd>{count}</dd>
+                  </div>
+                ))}
             </dl>
             {saved && <p role="status">{labels.googleImportSaved}</p>}
             <div className="actions">
@@ -209,6 +242,11 @@ export function GoogleLocationDay({ day }: { day: string }) {
                   })}{" "}
                   km
                 </small>
+              )}
+              {row.routeEvidence && (
+                <div>
+                  <small>{labels.googleUntimedRoute}</small>
+                </div>
               )}
             </li>
           );

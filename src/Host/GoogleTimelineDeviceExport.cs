@@ -1,5 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Serialization;
+using static Life.GoogleTimelineJson;
 
 namespace Life;
 
@@ -11,7 +13,11 @@ internal sealed record TimelineVisit(
 
 internal sealed record TimelineTrip(
     DateTimeOffset Start, DateTimeOffset End, TimelineCoordinate? Origin, TimelineCoordinate? Destination,
-    string? Mode, double? DistanceMeters, double? Probability);
+    string? Mode, double? DistanceMeters, double? Probability, TimelineRouteEvidence? RouteEvidence = null);
+
+internal sealed record TimelineRouteVertex(TimelineCoordinate Position, [property: JsonPropertyName("gapBefore")] bool GapBefore);
+
+internal sealed record TimelineRouteEvidence(string? Source, IReadOnlyList<TimelineRouteVertex> Waypoints);
 
 internal sealed record TimelineLocation(
     DateTimeOffset At, TimelineCoordinate Position, double? AccuracyMeters = null,
@@ -19,14 +25,14 @@ internal sealed record TimelineLocation(
 
 internal sealed record TimelinePathPoint(TimelineLocation Location, bool GapBefore);
 
-internal sealed record TimelineDeviceSegment(
+internal sealed record TimelineSegment(
     TimelineVisit? Visit, TimelineTrip? Trip, IReadOnlyList<TimelinePathPoint> Path, int Skipped);
 
 // Parses individual entries of the Android device export. Keep observed positions, Google inferences,
 // and the endpoints of inferred trips distinct so a trip can be shown without fabricating a path.
 internal static class GoogleTimelineDeviceExport
 {
-    internal static TimelineDeviceSegment ReadSegment(JsonElement row)
+    internal static TimelineSegment ReadSegment(JsonElement row)
     {
         var start = Instant(Property(row, "startTime"), Property(row, "startTimeTimezoneUtcOffsetMinutes"));
         var end = Instant(Property(row, "endTime"), Property(row, "endTimeTimezoneUtcOffsetMinutes"));
@@ -98,20 +104,6 @@ internal static class GoogleTimelineDeviceExport
             Number(Property(rawPosition, "speedMetersPerSecond"), 0));
     }
 
-    static DateTimeOffset? Instant(JsonElement value, JsonElement reportedOffset = default)
-    {
-        // A wall-clock value without an offset cannot safely be assigned to the host time zone.
-        var text = String(value);
-        if (text == null || (!text.EndsWith('Z') &&
-            (text.Length < 6 || text[^6] is not ('+' or '-') || text[^3] != ':')) ||
-            !DateTimeOffset.TryParseExact(text, "yyyy-MM-dd'T'HH:mm:ss.FFFFFFFK", CultureInfo.InvariantCulture,
-                DateTimeStyles.None, out var instant) || instant.UtcDateTime.Year is < 1970 or > 9998)
-            return null;
-        return Number(reportedOffset, -840, 840) is double minutes && minutes == Math.Truncate(minutes)
-            ? instant.ToOffset(TimeSpan.FromMinutes(minutes))
-            : instant;
-    }
-
     static DateTimeOffset? RelativeTime(DateTimeOffset? start, JsonElement offset)
     {
         // Guard the addition before converting source supplemental times into instants.
@@ -138,21 +130,4 @@ internal static class GoogleTimelineDeviceExport
     static bool Coordinate(ReadOnlySpan<char> value, int bound, out double result) =>
         double.TryParse(value.Trim().TrimEnd('°'), NumberStyles.Float, CultureInfo.InvariantCulture, out result) &&
         double.IsFinite(result) && Math.Abs(result) <= bound;
-
-    static JsonElement Property(JsonElement row, string key) =>
-        row.ValueKind == JsonValueKind.Object && row.TryGetProperty(key, out var value) ? value : default;
-
-    static string? String(JsonElement value) => value.ValueKind == JsonValueKind.String ? value.GetString() : null;
-
-    static double? Number(JsonElement value, double minimum = double.MinValue, double maximum = double.MaxValue)
-    {
-        var parsed = value.ValueKind switch
-        {
-            JsonValueKind.Number when value.TryGetDouble(out var number) => number,
-            JsonValueKind.String when double.TryParse(value.GetString(), NumberStyles.Float,
-                CultureInfo.InvariantCulture, out var number) => number,
-            _ => double.NaN
-        };
-        return double.IsFinite(parsed) && parsed >= minimum && parsed <= maximum ? parsed : null;
-    }
 }

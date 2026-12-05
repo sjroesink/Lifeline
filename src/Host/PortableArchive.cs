@@ -67,10 +67,15 @@ static class PortableArchive
         .. VersionSeven,
         ("night_corrections", "source_id,day,revision,recorded_at,original_seconds,original_score,seconds,score"),
     ];
-    static readonly (string Name, string Columns)[] Tables =
+    static readonly (string Name, string Columns)[] VersionNine =
     [
         .. VersionEight,
         ("google_timeline_records", GoogleTimelineImport.Columns + ",ingested_at"),
+    ];
+    static readonly (string Name, string Columns)[] Tables =
+    [
+        .. VersionNine,
+        ("google_timeline_evidence", "record_id,route_evidence"),
     ];
     const long ArchiveLimit = 32L * 1024 * 1024 * 1024;
 
@@ -109,7 +114,7 @@ static class PortableArchive
                         stream,
                         new
                         {
-                            format = "lifeline-csv-9",
+                            format = "lifeline-csv-10",
                             photos,
                             zone = zone.Id,
                             createdAt = DateTime.UtcNow,
@@ -221,7 +226,7 @@ static class PortableArchive
                 else if (format == "lifeline-csv-2")
                     tables = VersionTwo;
                 else if (
-                    format is "lifeline-csv-3" or "lifeline-csv-4" or "lifeline-csv-5" or "lifeline-csv-6" or "lifeline-csv-7" or "lifeline-csv-8" or "lifeline-csv-9"
+                    format is "lifeline-csv-3" or "lifeline-csv-4" or "lifeline-csv-5" or "lifeline-csv-6" or "lifeline-csv-7" or "lifeline-csv-8" or "lifeline-csv-9" or "lifeline-csv-10"
                     && doc.RootElement.TryGetProperty("photos", out var list)
                 )
                 {
@@ -231,6 +236,7 @@ static class PortableArchive
                     if (format == "lifeline-csv-6") tables = VersionSix;
                     if (format == "lifeline-csv-7") tables = VersionSeven;
                     if (format == "lifeline-csv-8") tables = VersionEight;
+                    if (format == "lifeline-csv-9") tables = VersionNine;
                     photos = list.Deserialize<MealPhotos.Attachment[]>(Database.Json)
                         ?? throw new InvalidDataException("Missing photo manifest.");
                 }

@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Dapper;
 using Microsoft.AspNetCore.Mvc;
 using Npgsql;
@@ -10,18 +11,21 @@ internal sealed record GoogleTimelineRecord(
     string Id, string Kind, long StartMs, long EndMs, short StartOffsetMinutes, short EndOffsetMinutes,
     double? Latitude, double? Longitude, double? EndLatitude, double? EndLongitude,
     string? PlaceId, string? PlaceName, string? Category, double? Probability, double? DistanceMeters,
-    double? AccuracyMeters, double? AltitudeMeters, double? SpeedMetersPerSecond, string? TrackId, bool GapBefore)
+    double? AccuracyMeters, double? AltitudeMeters, double? SpeedMetersPerSecond, string? TrackId, bool GapBefore,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] TimelineRouteEvidence? RouteEvidence = null)
 {
     internal static GoogleTimelineRecord From(string kind, DateTimeOffset start, DateTimeOffset end,
         TimelineCoordinate? position, TimelineCoordinate? destination = null, string? placeId = null,
         string? placeName = null, string? category = null, double? probability = null, double? distance = null,
-        TimelineLocation? location = null, string? trackId = null, bool gapBefore = false)
+        TimelineLocation? location = null, string? trackId = null, bool gapBefore = false,
+        TimelineRouteEvidence? route = null)
     {
         var row = new GoogleTimelineRecord("", kind, start.ToUnixTimeMilliseconds(), end.ToUnixTimeMilliseconds(),
             (short)start.Offset.TotalMinutes, (short)end.Offset.TotalMinutes, position?.Latitude, position?.Longitude,
             destination?.Latitude, destination?.Longitude, SourceText(placeId), SourceText(placeName),
             SourceText(category), probability, distance, location?.AccuracyMeters, location?.AltitudeMeters,
-            location?.SpeedMetersPerSecond, trackId, gapBefore);
+            location?.SpeedMetersPerSecond, trackId, gapBefore,
+            route == null ? null : route with { Source = SourceText(route.Source) });
         return row with { Id = GoogleTimelineImport.Digest(row) };
     }
 
@@ -29,7 +33,8 @@ internal sealed record GoogleTimelineRecord(
 }
 
 internal sealed record GoogleTimelineInventory(string Digest, DateOnly? From, DateOnly? To, long Visits,
-    long Trips, long PathPoints, long Positions, long Skipped, long Duplicates, long Excluded, long Conflicts, long Importable);
+    long Trips, long PathPoints, long Positions, long Skipped, long Duplicates, long Excluded, long Conflicts,
+    long Importable, string[] Formats, int IgnoredFiles, long RouteGeometries);
 
 internal sealed record GoogleTimelineDay(DateOnly Day, string Zone, IReadOnlyList<GoogleTimelineRecord> Records, bool Truncated);
 
@@ -46,7 +51,7 @@ internal static class GoogleTimelineImport
     internal static void Map(RouteGroupBuilder api)
     {
         api.MapPost("/location-history/google/{operation}", Upload)
-            .WithBinaryBody("application/json", "application/octet-stream")
+            .WithBinaryBody("application/json", "application/octet-stream", "application/zip")
             .WithMatchHeader("Import requires the quoted digest of the previewed file.", required: false)
             .WithMetadata(new RequestSizeLimitAttribute(MaxUpload))
             .Produces<GoogleTimelineInventory>();
@@ -63,40 +68,34 @@ internal static class GoogleTimelineImport
         var expected = request.Headers.IfMatch.ToString();
         if (apply && (expected.Length != 66 || expected[0] != '"' || expected[^1] != '"'))
             return Results.BadRequest(new { error = "Preview the selected file before importing it." });
-        if (request.ContentType is not ("application/json" or "application/octet-stream"))
+        if (request.ContentType is not ("application/json" or "application/octet-stream" or "application/zip"))
             return Results.StatusCode(415);
 
         await using var connection = await db.OpenConnectionAsync(ct);
         await using var tx = await connection.BeginTransactionAsync(ct);
         await connection.ExecuteAsync(new CommandDefinition($"""
-            CREATE TEMP TABLE google_timeline_stage (LIKE {Table} INCLUDING DEFAULTS, PRIMARY KEY (id)) ON COMMIT DROP
+            CREATE TEMP TABLE google_timeline_stage (
+                LIKE {Table} INCLUDING DEFAULTS, route_evidence jsonb, PRIMARY KEY (id)
+            ) ON COMMIT DROP
             """, transaction: tx, cancellationToken: ct));
         using var sha = SHA256.Create();
         await using var body = new CryptoStream(request.Body, sha, CryptoStreamMode.Read, leaveOpen: true);
         var batch = new List<GoogleTimelineRecord>(BatchSize);
+        var collections = new HashSet<GoogleTimelineCollection>();
         long encountered = 0, skipped = 0;
+        int ignoredFiles = 0;
         try
         {
-            await foreach (var (collection, document) in new GoogleTimelineJson().Read(body, ct))
-            {
-                using (document)
-                {
-                    if (collection == GoogleTimelineCollection.Segments)
-                    {
-                        var segment = GoogleTimelineDeviceExport.ReadSegment(document.RootElement);
-                        skipped += segment.Skipped;
-                        foreach (var row in Flatten(segment)) await Stage(row);
-                    }
-                    else if (GoogleTimelineDeviceExport.ReadPosition(document.RootElement) is { } location)
-                        await Stage(Position("position", location));
-                    else skipped++;
-                }
-            }
+            if (request.ContentType == "application/zip")
+                ignoredFiles = await GoogleTimelineArchive.Read(body, ReadJson, ct);
+            else
+                await ReadJson(body, null);
+            if (collections.Count == 0) throw new InvalidDataException("No supported Google Timeline collections found.");
             if (batch.Count > 0) await Flush();
         }
         catch (Exception e) when (e is InvalidDataException or JsonException)
         {
-            return Results.BadRequest(new { error = "Unsupported or invalid Google Timeline JSON." });
+            return Results.BadRequest(new { error = "Unsupported or invalid Google Timeline export." });
         }
         var digest = Convert.ToHexString(sha.Hash!);
         if (apply && expected != $"\"{digest}\"")
@@ -114,26 +113,76 @@ internal static class GoogleTimelineImport
             FROM google_timeline_stage s
             """;
         var totals = await connection.QuerySingleAsync<(long UniqueCount, long Visits, long Trips, long PathPoints, long Positions,
-            long Duplicates, long Excluded, long Conflicts, long Importable, long? Start, long? End)>(new CommandDefinition($"""
+            long Duplicates, long Excluded, long Conflicts, long Importable, long? Start, long? End, long RouteGeometries)>(new CommandDefinition($"""
             WITH classified AS MATERIALIZED ({classified})
             SELECT count(*), count(*) FILTER(WHERE kind='visit'), count(*) FILTER(WHERE kind='trip'),
                 count(*) FILTER(WHERE kind='path'), count(*) FILTER(WHERE kind='position'),
                 count(*) FILTER(WHERE duplicate AND NOT excluded), count(*) FILTER(WHERE excluded),
                 count(*) FILTER(WHERE conflict AND NOT (duplicate OR excluded)), count(*) FILTER(WHERE NOT (duplicate OR excluded)),
-                min(start_ms),max(greatest(start_ms,end_ms-1))
+                min(start_ms),max(greatest(start_ms,end_ms-1)),count(route_evidence)
             FROM classified
             """, transaction: tx, cancellationToken: ct));
         if (apply)
         {
             await connection.ExecuteAsync(new CommandDefinition($"""
                 INSERT INTO {Table} ({Columns}) SELECT {Columns} FROM ({classified}) eligible
-                WHERE NOT (duplicate OR excluded) ON CONFLICT DO NOTHING
+                WHERE NOT (duplicate OR excluded) ON CONFLICT DO NOTHING;
+                INSERT INTO google_timeline_evidence (record_id,route_evidence)
+                SELECT s.id,s.route_evidence FROM google_timeline_stage s JOIN {Table} r USING (id)
+                WHERE s.route_evidence IS NOT NULL ON CONFLICT DO NOTHING;
                 """, transaction: tx, cancellationToken: ct));
             await tx.CommitAsync(ct);
         }
+        var formats = new List<string>(3);
+        if (collections.Contains(GoogleTimelineCollection.Segments) || collections.Contains(GoogleTimelineCollection.Signals))
+            formats.Add("android");
+        if (collections.Contains(GoogleTimelineCollection.Locations)) formats.Add("takeout-records");
+        if (collections.Contains(GoogleTimelineCollection.Objects)) formats.Add("takeout-semantic");
         return Results.Ok(new GoogleTimelineInventory(digest, LocalDay(totals.Start, zone), LocalDay(totals.End, zone),
             totals.Visits, totals.Trips, totals.PathPoints, totals.Positions, skipped,
-            totals.Duplicates + encountered - totals.UniqueCount, totals.Excluded, totals.Conflicts, totals.Importable));
+            totals.Duplicates + encountered - totals.UniqueCount, totals.Excluded, totals.Conflicts, totals.Importable,
+            formats.ToArray(), ignoredFiles, totals.RouteGeometries));
+
+        async Task<bool> ReadJson(Stream source, long? expectedBytes)
+        {
+            var reader = new GoogleTimelineJson();
+            await foreach (var (collection, document) in reader.Read(source, expectedBytes, ct))
+            {
+                using (document)
+                {
+                    var root = document.RootElement;
+                    switch (collection)
+                    {
+                        case GoogleTimelineCollection.Segments:
+                            await StageSegment(GoogleTimelineDeviceExport.ReadSegment(root));
+                            break;
+                        case GoogleTimelineCollection.Objects:
+                            foreach (var segment in GoogleTimelineTakeout.ReadObject(root)) await StageSegment(segment);
+                            break;
+                        case GoogleTimelineCollection.Signals:
+                            await StageLocation(GoogleTimelineDeviceExport.ReadPosition(root));
+                            break;
+                        case GoogleTimelineCollection.Locations:
+                            await StageLocation(GoogleTimelineTakeout.ReadLocation(root));
+                            break;
+                    }
+                }
+            }
+            collections.UnionWith(reader.Collections);
+            return reader.Collections.Count != 0;
+        }
+
+        async Task StageSegment(TimelineSegment segment)
+        {
+            skipped += segment.Skipped;
+            foreach (var row in Flatten(segment)) await Stage(row);
+        }
+
+        async Task StageLocation(TimelineLocation? location)
+        {
+            if (location != null) await Stage(Position("position", location));
+            else skipped++;
+        }
 
         async ValueTask Stage(GoogleTimelineRecord row)
         {
@@ -145,21 +194,21 @@ internal static class GoogleTimelineImport
         async Task Flush()
         {
             await connection.ExecuteAsync(new CommandDefinition($"""
-                INSERT INTO google_timeline_stage ({Columns}) SELECT {Columns}
-                FROM jsonb_populate_recordset(NULL::{Table}, CAST(@data AS jsonb)) ON CONFLICT DO NOTHING
+                INSERT INTO google_timeline_stage ({Columns},route_evidence) SELECT {Columns},route_evidence
+                FROM jsonb_populate_recordset(NULL::google_timeline_stage, CAST(@data AS jsonb)) ON CONFLICT DO NOTHING
                 """, new { data = JsonSerializer.Serialize(batch, StageJson) }, tx, cancellationToken: ct));
             batch.Clear();
         }
     }
 
-    static IEnumerable<GoogleTimelineRecord> Flatten(TimelineDeviceSegment segment)
+    static IEnumerable<GoogleTimelineRecord> Flatten(TimelineSegment segment)
     {
         if (segment.Visit is { } visit)
             yield return GoogleTimelineRecord.From("visit", visit.Start, visit.End, visit.Position,
                 placeId: visit.PlaceId, placeName: visit.PlaceName, category: visit.SemanticType, probability: visit.Probability);
         if (segment.Trip is { } trip)
             yield return GoogleTimelineRecord.From("trip", trip.Start, trip.End, trip.Origin, trip.Destination,
-                category: trip.Mode, probability: trip.Probability, distance: trip.DistanceMeters);
+                category: trip.Mode, probability: trip.Probability, distance: trip.DistanceMeters, route: trip.RouteEvidence);
         string? trackId = null;
         foreach (var point in segment.Path)
         {
@@ -183,20 +232,22 @@ internal static class GoogleTimelineImport
     {
         var (start, end) = RouteTracks.Bounds(day, day, zone);
         const string sql = $"""
-            SELECT id,kind,start_ms AS StartMs,end_ms AS EndMs,
-                start_offset_minutes AS StartOffsetMinutes,end_offset_minutes AS EndOffsetMinutes,
-                latitude,longitude,end_latitude AS EndLatitude,end_longitude AS EndLongitude,
-                place_id AS PlaceId,place_name AS PlaceName,category,probability,distance_meters AS DistanceMeters,
-                accuracy_meters AS AccuracyMeters,altitude_meters AS AltitudeMeters,speed_meters_per_second AS SpeedMetersPerSecond,
-                track_id AS TrackId,gap_before AS GapBefore
-            FROM {Table} WHERE {Range} && int8range(@start,@end,'[)')
-            ORDER BY (kind IN ('visit','trip')) DESC,start_ms,id LIMIT @limit
+            SELECT row_to_json(day_record)::text FROM (
+                SELECT id,kind,start_ms AS "startMs",end_ms AS "endMs",
+                    start_offset_minutes AS "startOffsetMinutes",end_offset_minutes AS "endOffsetMinutes",
+                    latitude,longitude,end_latitude AS "endLatitude",end_longitude AS "endLongitude",
+                    place_id AS "placeId",place_name AS "placeName",category,probability,distance_meters AS "distanceMeters",
+                    accuracy_meters AS "accuracyMeters",altitude_meters AS "altitudeMeters",speed_meters_per_second AS "speedMetersPerSecond",
+                    track_id AS "trackId",gap_before AS "gapBefore",route_evidence AS "routeEvidence"
+                FROM {Table} LEFT JOIN google_timeline_evidence ON id=record_id
+                WHERE {Range} && int8range(@start,@end,'[)')
+                ORDER BY (kind IN ('visit','trip')) DESC,start_ms,id LIMIT @limit
+            ) day_record
             """;
         await using var connection = await db.OpenConnectionAsync(ct);
-        var rows = (await connection.QueryAsync<GoogleTimelineRecord>(new CommandDefinition(sql,
+        var rows = (await connection.QueryAsync<string>(new CommandDefinition(sql,
             new { start, end, limit = MaxDayRows + 1 }, cancellationToken: ct))).AsList();
-        var truncated = rows.Count > MaxDayRows;
-        if (truncated) rows.RemoveAt(MaxDayRows);
-        return new(day, zone.Id, rows, truncated);
+        return new(day, zone.Id, rows.Take(MaxDayRows)
+            .Select(row => JsonSerializer.Deserialize<GoogleTimelineRecord>(row, Database.Json)!).ToArray(), rows.Count > MaxDayRows);
     }
 }

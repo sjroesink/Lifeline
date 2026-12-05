@@ -85,3 +85,61 @@ test("the owner imports an Android Timeline file and opens a historical day", as
   ).toBeDisabled();
   await expect(await records()).toHaveLength(2);
 });
+
+test("the owner previews a Takeout month and reads its route evidence by day", async ({
+  page,
+}) => {
+  const day = "2003-10-25";
+  await page.goto("/");
+  await page
+    .getByRole("button", { name: labels.settings, exact: true })
+    .click();
+  const panel = page.getByRole("region", { name: labels.googleTimelineImport });
+  await panel.getByText(labels.googleExportAndImport).click();
+  await expect(panel.getByText(labels.googleTakeoutInstructions)).toBeVisible();
+  await panel.getByLabel(labels.googleExportFile).setInputFiles({
+    name: "2003_OCTOBER.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(
+      JSON.stringify({
+        timelineObjects: [
+          {
+            activitySegment: {
+              duration: {
+                startTimestamp: `${day}T08:30:00Z`,
+                endTimestamp: `${day}T09:30:00Z`,
+              },
+              distance: 6200,
+              activityType: "IN_BUS",
+              waypointPath: {
+                source: "INFERRED",
+                waypoints: [
+                  { latE7: 512000001, lngE7: 50000000 },
+                  { latE7: 512010001, lngE7: 50010000 },
+                ],
+              },
+            },
+          },
+        ],
+      }),
+    ),
+  });
+  await panel.getByRole("button", { name: labels.googlePreview }).click();
+  await expect(
+    panel.getByText(labels.googleImportFormats["takeout-semantic"]),
+  ).toBeVisible();
+  await expect(
+    panel.getByText(labels.googleUntimedRoutes).locator("..").locator("dd"),
+  ).toHaveText("1");
+  await panel.getByRole("button", { name: labels.googleConfirm }).click();
+  await panel.getByRole("button", { name: labels.googleOpenFirstDay }).click();
+  const report = page.getByRole("region", { name: labels.googleLocationDay });
+  const trip = report
+    .getByRole("listitem")
+    .filter({ hasText: labels.googleTravelModes.IN_BUS });
+  await expect(trip).toContainText(labels.googleUntimedRoute);
+  await expect(trip).toContainText("6,2 km");
+  await expect(
+    report.getByText(/geïmporteerde routepunten en locatiemetingen/),
+  ).toHaveCount(0);
+});

@@ -1,9 +1,10 @@
+using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 
 namespace Life;
 
-internal enum GoogleTimelineCollection { Segments, Signals }
+internal enum GoogleTimelineCollection { Segments, Signals, Locations, Objects }
 
 // Read one source record at a time. A long location history may be hundreds of MiB.
 internal sealed class GoogleTimelineJson
@@ -15,18 +16,23 @@ internal sealed class GoogleTimelineJson
     GoogleTimelineCollection? collection;
     bool started;
     bool completed;
+    internal IReadOnlySet<GoogleTimelineCollection> Collections => seen;
 
     internal async IAsyncEnumerable<(GoogleTimelineCollection Collection, JsonDocument Record)> Read(
-        Stream source, [EnumeratorCancellation] CancellationToken ct)
+        Stream source, long? expectedBytes, [EnumeratorCancellation] CancellationToken ct)
     {
         var buffer = new byte[64 * 1024];
         var length = 0;
+        long totalRead = 0;
         var atStart = true;
         while (true)
         {
             var read = await source.ReadAsync(buffer.AsMemory(length), ct);
             length += read;
+            totalRead += read;
             var final = read == 0;
+            if (totalRead > expectedBytes || (final && expectedBytes != null && totalRead != expectedBytes))
+                throw new InvalidDataException("A Timeline archive entry has an unexpected size.");
             var consumed = 0;
             if (atStart)
             {
@@ -44,8 +50,8 @@ internal sealed class GoogleTimelineJson
             consumed += used;
             if (final)
             {
-                if (!completed || consumed != length || seen.Count == 0)
-                    throw new InvalidDataException("The file contains no supported Android Timeline collections.");
+                if (!completed || consumed != length)
+                    throw new InvalidDataException("The Timeline JSON document is incomplete.");
                 yield break;
             }
 
@@ -54,7 +60,7 @@ internal sealed class GoogleTimelineJson
             if (length == buffer.Length)
             {
                 if (buffer.Length >= MaxRecordBytes)
-                    throw new InvalidDataException("An Android Timeline record exceeds the size limit.");
+                    throw new InvalidDataException("A Timeline record exceeds the size limit.");
                 Array.Resize(ref buffer, buffer.Length * 2);
             }
         }
@@ -79,7 +85,7 @@ internal sealed class GoogleTimelineJson
             if (!started)
             {
                 if (reader.TokenType != JsonTokenType.StartObject)
-                    throw new InvalidDataException("An Android Timeline export must be a JSON object.");
+                    throw new InvalidDataException("A Timeline export must be a JSON object.");
                 started = true;
                 continue;
             }
@@ -99,7 +105,9 @@ internal sealed class GoogleTimelineJson
             if (reader.TokenType == JsonTokenType.PropertyName)
             {
                 pending = reader.ValueTextEquals("semanticSegments"u8) ? GoogleTimelineCollection.Segments
-                    : reader.ValueTextEquals("rawSignals"u8) ? GoogleTimelineCollection.Signals : null;
+                    : reader.ValueTextEquals("rawSignals"u8) ? GoogleTimelineCollection.Signals
+                    : reader.ValueTextEquals("locations"u8) ? GoogleTimelineCollection.Locations
+                    : reader.ValueTextEquals("timelineObjects"u8) ? GoogleTimelineCollection.Objects : null;
             }
             else if (pending is { } next)
             {
@@ -111,5 +119,36 @@ internal sealed class GoogleTimelineJson
             else if (reader.TokenType == JsonTokenType.EndArray)
                 collection = null;
         }
+    }
+
+    internal static DateTimeOffset? Instant(JsonElement value, JsonElement reportedOffset = default)
+    {
+        // A wall-clock value without an offset cannot safely be assigned to the host time zone.
+        var text = String(value);
+        if (text == null || (!text.EndsWith('Z') &&
+            (text.Length < 6 || text[^6] is not ('+' or '-') || text[^3] != ':')) ||
+            !DateTimeOffset.TryParseExact(text, "yyyy-MM-dd'T'HH:mm:ss.FFFFFFFK", CultureInfo.InvariantCulture,
+                DateTimeStyles.None, out var instant) || instant.UtcDateTime.Year is < 1970 or > 9998)
+            return null;
+        return Number(reportedOffset, -840, 840) is double minutes && minutes == Math.Truncate(minutes)
+            ? instant.ToOffset(TimeSpan.FromMinutes(minutes))
+            : instant;
+    }
+
+    internal static JsonElement Property(JsonElement row, string key) =>
+        row.ValueKind == JsonValueKind.Object && row.TryGetProperty(key, out var value) ? value : default;
+
+    internal static string? String(JsonElement value) => value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+
+    internal static double? Number(JsonElement value, double minimum = double.MinValue, double maximum = double.MaxValue)
+    {
+        var parsed = value.ValueKind switch
+        {
+            JsonValueKind.Number when value.TryGetDouble(out var number) => number,
+            JsonValueKind.String when double.TryParse(value.GetString(), NumberStyles.Float,
+                CultureInfo.InvariantCulture, out var number) => number,
+            _ => double.NaN
+        };
+        return double.IsFinite(parsed) && parsed >= minimum && parsed <= maximum ? parsed : null;
     }
 }

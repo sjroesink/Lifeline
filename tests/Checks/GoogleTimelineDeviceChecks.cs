@@ -1,5 +1,7 @@
+using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Json;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Life;
@@ -71,27 +73,50 @@ static class GoogleTimelineDeviceChecks
     const string ImportPath = "location-history/google/";
     const string RetainedDay = "2024-10-28";
     const string ErasedDay = "2024-10-27";
+    const string TakeoutDay = "2017-01-21";
+    const string TakeoutErasedDay = "2017-01-22";
+    const string Locations = """
+        {"locations":[
+          {"latitudeE7":522000001,"longitudeE7":50000008,"accuracy":13,"altitude":-7,"velocity":2,
+           "source":"GPS","timestampMs":"1484989143000"},
+          {"latitudeE7":522000002,"longitudeE7":50000009,"timestamp":"2017-01-21T09:00:02.321Z"}
+        ]}
+        """;
+    const string Semantic = """
+        {"timelineObjects":[
+          {"placeVisit":{"duration":{"startTimestampMs":"1484989200000","endTimestampMs":"1484992800000"},
+            "location":{"latitudeE7":522000001,"longitudeE7":50000008,"name":"Fixture library","placeId":"fixture-library"},
+            "visitConfidence":80}},
+          {"activitySegment":{"duration":{"startTimestamp":"2017-01-21T10:00:00Z","endTimestamp":"2017-01-21T11:00:00Z"},
+            "startLocation":{"latitudeE7":522000001,"longitudeE7":50000008},
+            "endLocation":{"latitudeE7":523000000,"longitudeE7":51000000},"distance":1500,
+            "activityType":"IN_BUS","activities":[{"activityType":"IN_BUS","probability":75}],
+            "simplifiedRawPath":{"points":[{"latE7":523000000,"lngE7":51000000,"timestamp":"2017-01-21T10:58:00Z","accuracyMeters":18}]},
+            "waypointPath":{"source":"INFERRED","waypoints":[{"latE7":522000001,"lngE7":50000008},
+             {"latE7":523000000,"lngE7":51000000}]}}}
+        ]}
+        """;
 
     internal static async Task Seed(HttpClient api)
     {
         var archive = new UTF8Encoding(true).GetPreamble().Concat(Encoding.UTF8.GetBytes(Sample.Replace(
             "\"visit\":{", "\"ignored\":\"" + new string('x', 70_000) + "\",\"visit\":{"))).ToArray();
-        var preview = await Upload("preview", archive);
+        var preview = await Upload(api, "preview", archive);
         if (preview is not { Visits: 1, Trips: 1, PathPoints: 3, Positions: 1, Skipped: 3, Importable: 6 }
             || preview.From != new DateOnly(2024, 10, 27) || (await Day(api, ErasedDay)).Records.Count != 0)
             throw new Exception("A Google preview must parse a streamed export and leave the timeline untouched.");
 
         var modified = archive.Concat(" "u8.ToArray()).ToArray();
-        using (var mismatch = await Send("import", modified, preview.Digest))
+        using (var mismatch = await Send(api, "import", modified, preview.Digest))
             if (mismatch.StatusCode != HttpStatusCode.PreconditionFailed)
                 throw new Exception("Only the exact bytes previewed can be imported.");
-        using (var truncated = await Send("preview", archive[..^7]))
+        using (var truncated = await Send(api, "preview", archive[..^7]))
             if (truncated.StatusCode != HttpStatusCode.BadRequest)
                 throw new Exception("A truncated Google export must fail rather than accept its partial contents.");
         if ((await Day(api, ErasedDay)).Records.Count != 0)
             throw new Exception("A failed Google import must leave the timeline untouched.");
 
-        var imports = await Task.WhenAll(Upload("import", archive, preview.Digest), Upload("import", archive, preview.Digest));
+        var imports = await Task.WhenAll(Upload(api, "import", archive, preview.Digest), Upload(api, "import", archive, preview.Digest));
         var day = await Day(api, ErasedDay);
         if (imports.Sum(x => x.Importable) != 6 || imports.Sum(x => x.Duplicates) != 6 || day.Records.Count != 6
             || !day.Records.Any(r => r is { Kind: "visit", StartOffsetMinutes: 120, EndOffsetMinutes: 60 })
@@ -103,28 +128,53 @@ static class GoogleTimelineDeviceChecks
         var retained = Encoding.UTF8.GetBytes("""
             {"rawSignals":[{"position":{"LatLng":"51,0","timestamp":"2024-10-28T12:00:00Z"}}]}
             """);
-        var keepPreview = await Upload("preview", retained);
-        await Upload("import", retained, keepPreview.Digest);
+        var keepPreview = await Upload(api, "preview", retained);
+        await Upload(api, "import", retained, keepPreview.Digest);
         Console.WriteLine("OK Google Android import streams bytes, previews without writes, rejects incomplete input and deduplicates concurrent confirmation");
 
-        async Task<GoogleTimelineInventory> Upload(string operation, byte[] bytes, string? digest = null)
-        {
-            using var response = await Send(operation, bytes, digest);
-            if (!response.IsSuccessStatusCode)
-                throw new Exception($"Timeline {operation} failed: {await response.Content.ReadAsStringAsync()}");
-            return (await response.Content.ReadFromJsonAsync<GoogleTimelineInventory>())!;
-        }
+        await SeedTakeout(api);
+    }
 
-        async Task<HttpResponseMessage> Send(string operation, byte[] bytes, string? digest = null)
-        {
-            using var request = new HttpRequestMessage(HttpMethod.Post, ImportPath + operation)
-            {
-                Content = new ByteArrayContent(bytes)
-            };
-            request.Content.Headers.ContentType = new("application/json");
-            if (digest != null) request.Headers.IfMatch.ParseAdd($"\"{digest}\"");
-            return await api.SendAsync(request);
-        }
+    static async Task SeedTakeout(HttpClient api)
+    {
+        const string zip = "application/zip";
+        var file = Archive(
+            ("Takeout/Location History (Timeline)/Records.json", Locations),
+            ("Takeout/Location History (Timeline)/Semantic Location History/2017/2017_JANUARY.json", Semantic),
+            ("Takeout/Chrome/Records.json", Locations.Replace("522000001", "899000001")));
+        var preview = await Upload(api, "preview", file, mediaType: zip);
+        if (preview is not { Visits: 1, Trips: 1, Positions: 2, PathPoints: 1, RouteGeometries: 1, IgnoredFiles: 1, Importable: 5 }
+            || !preview.Formats.SequenceEqual(new[] { "takeout-records", "takeout-semantic" }))
+            throw new Exception("A Takeout ZIP preview must recognise both location formats and skip unrelated products.");
+        var broken = Archive(("Records.json", Locations), ("2017_JANUARY.json", Semantic[..^7]));
+        using (var failed = await Send(api, "import", broken, Convert.ToHexString(SHA256.HashData(broken)), zip))
+            if (failed.StatusCode != HttpStatusCode.BadRequest || (await Day(api, TakeoutDay)).Records.Count != 0)
+                throw new Exception("A malformed recognized Takeout member must roll back the entire archive.");
+        await Upload(api, "import", file, preview.Digest, zip);
+        await CheckTakeoutDay(api);
+
+        var records = Encoding.UTF8.GetBytes(Locations);
+        var seen = await Upload(api, "preview", records);
+        if (seen is not { Duplicates: 2, Importable: 0 })
+            throw new Exception("The same records restored from standalone JSON must match records from a ZIP.");
+
+        var extra = Encoding.UTF8.GetBytes(Semantic.Replace(TakeoutDay, TakeoutErasedDay));
+        var next = await Upload(api, "preview", extra);
+        await Upload(api, "import", extra, next.Digest);
+        Console.WriteLine("OK Google Takeout ZIP and JSON preserve visits, both timestamp formats and separate untimed route geometry");
+    }
+
+    static async Task CheckTakeoutDay(HttpClient api)
+    {
+        var day = await Day(api, TakeoutDay);
+        var trip = day.Records.Single(r => r.Kind == "trip");
+        if (day.Records.Count != 5 || trip.RouteEvidence is not { Source: "INFERRED", Waypoints.Count: 2 }
+            || !trip.RouteEvidence.Waypoints[0].GapBefore || trip.RouteEvidence.Waypoints[1].GapBefore
+            || trip is not { Probability: 0.75, Category: "IN_BUS" }
+            || !day.Records.Any(r => r is { PlaceName: "Fixture library", StartMs: 1484989200000, Probability: 0.8 })
+            || !day.Records.Any(r => r is { Kind: "position", StartMs: 1484989143000, AltitudeMeters: -7, AccuracyMeters: 13 })
+            || day.Records.Count(r => r.Kind == "path") != 1)
+            throw new Exception("Takeout coordinates, route geometry and time evidence must survive together without invented timestamps.");
     }
 
     internal static async Task Erase(HttpClient api)
@@ -138,13 +188,49 @@ static class GoogleTimelineDeviceChecks
         var inventory = await response.Content.ReadFromJsonAsync<GoogleTimelineInventory>();
         if (inventory is not { Excluded: 6, Importable: 0 } || (await Day(api, ErasedDay)).Records.Count != 0)
             throw new Exception("Erasing a location day removes Google records and prevents their import again.");
+        var takeoutDay = DateOnly.ParseExact(TakeoutErasedDay, "yyyy-MM-dd");
+        (await api.PostAsJsonAsync("routes/erase", new RoutePeriod(takeoutDay, takeoutDay))).EnsureSuccessStatusCode();
+        if ((await Day(api, TakeoutErasedDay)).Records.Count != 0)
+            throw new Exception("A Takeout route's untimed geometry must share its trip's erasure.");
     }
 
     internal static async Task VerifyRestored(HttpClient api)
     {
-        if ((await Day(api, ErasedDay)).Records.Count != 0 || (await Day(api, RetainedDay)).Records.Count != 1)
+        if ((await Day(api, ErasedDay)).Records.Count != 0 || (await Day(api, RetainedDay)).Records.Count != 1
+            || (await Day(api, TakeoutErasedDay)).Records.Count != 0)
             throw new Exception("Portable restore must keep Google history while applying newer location erasures.");
+        await CheckTakeoutDay(api);
         Console.WriteLine("OK portable archive restores retained Google locations and honors newer location erasure");
+    }
+
+    static byte[] Archive(params (string Path, string Content)[] files)
+    {
+        using var buffer = new MemoryStream();
+        using (var zip = new ZipArchive(buffer, ZipArchiveMode.Create, leaveOpen: true))
+            foreach (var (path, content) in files)
+            {
+                using var entry = new StreamWriter(zip.CreateEntry(path).Open());
+                entry.Write(content);
+            }
+        return buffer.ToArray();
+    }
+
+    static async Task<GoogleTimelineInventory> Upload(HttpClient api, string operation, byte[] bytes,
+        string? digest = null, string mediaType = "application/json")
+    {
+        using var response = await Send(api, operation, bytes, digest, mediaType);
+        if (!response.IsSuccessStatusCode)
+            throw new Exception($"Timeline {operation} failed: {await response.Content.ReadAsStringAsync()}");
+        return (await response.Content.ReadFromJsonAsync<GoogleTimelineInventory>())!;
+    }
+
+    static async Task<HttpResponseMessage> Send(HttpClient api, string operation, byte[] bytes,
+        string? digest = null, string mediaType = "application/json")
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, ImportPath + operation) { Content = new ByteArrayContent(bytes) };
+        request.Content.Headers.ContentType = new(mediaType);
+        if (digest != null) request.Headers.IfMatch.ParseAdd($"\"{digest}\"");
+        return await api.SendAsync(request);
     }
 
     static async Task<GoogleTimelineDay> Day(HttpClient api, string day) =>
