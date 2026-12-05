@@ -226,7 +226,57 @@ static class RouteTrackChecks
         if ((await owner.GetFromJsonAsync<LocationTimelineDay>(reportPath + "2026-04-06"))!.PhoneActivity.Count != 0)
             throw new Exception("The corrected date cannot disclose a visit whose source day was erased.");
         var retained = (await owner.GetFromJsonAsync<LocationTimelineDay>(reportPath + "2026-04-04"))!.PhoneActivity.Single(row => row.Kind == "stop");
+        const string knownPlace = "Fixture retained phone name";
         (await owner.PostAsJsonAsync(names, new VisitNameEdit(new(2026, 4, 4), retained.Id,
-            "Fixture retained phone name", null))).EnsureSuccessStatusCode();
+            knownPlace, null, ReuseName: true))).EnsureSuccessStatusCode();
+
+        async Task RecordStay(int minutes, double lat, float accuracy = 4)
+        {
+            var separate = Guid.NewGuid();
+            await send(batch with { RequestId = Guid.NewGuid(), Points =
+                [Point(minutes, lat, accuracy: accuracy) with { SessionId = separate },
+                 Point(minutes + 6, lat, accuracy: accuracy) with { SessionId = separate }] });
+        }
+
+        await RecordStay(3 * 1440 + 600, 52.0001);
+        await RecordStay(3 * 1440 + 660, 52.0008, 24);
+        const string recurring = "2026-04-08";
+        var recurringDay = new DateOnly(2026, 4, 8);
+        var recognized = (await owner.GetFromJsonAsync<LocationTimelineDay>(reportPath + recurring))!;
+        if (recognized.PhoneActivity.Count != 2 || recognized.PhoneActivity[0].ReusedName != knownPlace ||
+            recognized.PhoneActivity[0].VisitName != null || recognized.PhoneActivity[1].ReusedName != null)
+            throw new Exception("Only a supported return visit inherits its saved place name. An uncertain boundary stays unnamed.");
+        var recognizedMobile = (await phone.GetFromJsonAsync<LocationTimelineDay>("/api/mobile/v1/" + reportPath + recurring))!;
+        if (recognizedMobile.PhoneActivity[0].ReusedName != knownPlace)
+            throw new Exception("Paired Android and web display the same recognized place.");
+        var recognizedQuery = new LocationSearchQuery(knownPlace, recurringDay, recurringDay, IncludePhoneNames: true);
+        var match = (await Search(phone, "/api/mobile/v1/" + search, recognizedQuery)).Visits.Single();
+        if (match.Id != recognized.PhoneActivity[0].Id ||
+            !(await owner.GetAsync(reportPath + recurring + "&visit=" + match.Id)).IsSuccessStatusCode)
+            throw new Exception("Recognized phone visits must be searchable and openable in the shared timeline.");
+
+        await RecordStay(2 * 1440 + 600, 52.0005);
+        var competingDay = new DateOnly(2026, 4, 7);
+        var competing = (await owner.GetFromJsonAsync<LocationTimelineDay>(reportPath + "2026-04-07"))!.PhoneActivity.Single();
+        var competingEdit = new VisitNameEdit(competingDay, competing.Id, "Fixture competing place", null, true);
+        (await phone.PostAsJsonAsync("/api/mobile/v1/" + names, competingEdit)).EnsureSuccessStatusCode();
+        if ((await owner.GetFromJsonAsync<LocationTimelineDay>(reportPath + recurring))!.PhoneActivity.Any(stop => stop.ReusedName != null)
+            || (await Search(owner, search, recognizedQuery)).Visits.Count != 0)
+            throw new Exception("Overlapping places with different names must not label a visit or show it in search.");
+        (await owner.PostAsJsonAsync("routes/erase", new RoutePeriod(competingDay, competingDay))).EnsureSuccessStatusCode();
+        if ((await Search(owner, search, recognizedQuery)).Visits.Single().Id != match.Id)
+            throw new Exception("Erasing an anchor also removes its competing reusable place.");
+
+        var overrideEdit = new VisitNameEdit(recurringDay, match.Id, "Fixture named for this visit", null);
+        using var overrideResponse = await owner.PostAsJsonAsync(names, overrideEdit);
+        overrideResponse.EnsureSuccessStatusCode();
+        if ((await owner.GetFromJsonAsync<LocationTimelineDay>(reportPath + recurring))!.PhoneActivity[0] is not
+            { ReusedName: null, VisitName.Name: "Fixture named for this visit" })
+            throw new Exception("An explicit visit name takes precedence over recognition.");
+        var singleVisit = (await overrideResponse.Content.ReadFromJsonAsync<VisitName>())!;
+        (await owner.PostAsJsonAsync(names, overrideEdit with { Name = null, Revision = singleVisit.Revision })).EnsureSuccessStatusCode();
+        if ((await Search(owner, search, recognizedQuery)).Visits.Single().Id != match.Id)
+            throw new Exception("Resetting an explicit override restores recognition.");
+        Console.WriteLine("OK reusable place names support phone returns, uncertainty, overlapping places, explicit overrides and erasures");
     }
 }

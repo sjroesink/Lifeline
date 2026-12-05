@@ -5725,6 +5725,7 @@ export interface components {
             placeName: null | string;
             /** Format: double */
             probability: null | number | string;
+            reusedName?: null | string;
             routeEvidence?: null | components["schemas"]["TimelineRouteEvidence"];
             /** Format: double */
             speedMetersPerSecond: null | number | string;
@@ -5817,6 +5818,7 @@ export interface components {
             id: string;
             kind: string;
             path: components["schemas"]["ActivityCoordinate"][];
+            reusedName?: null | string;
             /** Format: int64 */
             startMs: number | string;
             tripMode?: null | components["schemas"]["TripMode"];
@@ -5854,6 +5856,7 @@ export interface components {
             canEditLocationCorrections: boolean;
             canEditVisitNames: boolean;
             canEditVisitPosition?: boolean;
+            canReuseVisitNames?: boolean;
             /** Format: date */
             day: string;
             google: components["schemas"]["GoogleTimelineRecord"][];
@@ -6365,6 +6368,8 @@ export interface components {
             id: string;
             name: null | string;
             position?: null | components["schemas"]["ActivityCoordinate"];
+            /** @default false */
+            reuseName?: boolean;
             /** Format: uuid */
             revision: string;
         };
@@ -6372,6 +6377,7 @@ export interface components {
             /** Format: date */
             day: string;
             name: null | string;
+            reuseName?: null | boolean;
             /** Format: uuid */
             revision: null | string;
             visitId: string;

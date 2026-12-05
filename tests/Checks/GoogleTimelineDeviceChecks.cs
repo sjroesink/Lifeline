@@ -143,10 +143,10 @@ static class GoogleTimelineDeviceChecks
         var day = new DateOnly(2002, 1, 10);
         var lower = new DateTimeOffset(2002, 1, 9, 23, 0, 0, TimeSpan.Zero);
         var overnight = lower.AddMinutes(-4);
-        static object Visit(DateTimeOffset start, DateTimeOffset end, string name) => new
+        static object Visit(DateTimeOffset start, DateTimeOffset end, string name, string? placeId = null) => new
         {
             startTime = start.ToString("O"), endTime = end.ToString("O"),
-            visit = new { topCandidate = new { name, placeLocation = new { latLng = "52°, 5°" } } },
+            visit = new { topCandidate = new { name, placeId, placeLocation = new { latLng = "52°, 5°" } } },
         };
         var fixtures = Enumerable.Range(1, 26).Select(index =>
         {
@@ -154,7 +154,9 @@ static class GoogleTimelineDeviceChecks
             return Visit(start, start.AddMinutes(2), $"Fixture %_ Court {index}");
         }).Append(Visit(overnight, lower.AddMinutes(1), "Fixture %_ Court overnight"))
           .Append(Visit(lower.AddHours(3), lower.AddHours(4), "Fixture other Court"))
-          .Append(Visit(lower.AddDays(1), lower.AddDays(1).AddMinutes(2), "Fixture %_ Court next day"));
+          .Append(Visit(lower.AddDays(1), lower.AddDays(1).AddMinutes(2), "Fixture %_ Court next day", "fixture-court"))
+          .Append(Visit(lower.AddDays(3).AddHours(12), lower.AddDays(3).AddHours(13), "Fixture Google place", "fixture-court"))
+          .Append(Visit(lower.AddDays(3).AddHours(14), lower.AddDays(3).AddHours(15), "Fixture adjacent place", "fixture-other"));
         var bytes = JsonSerializer.SerializeToUtf8Bytes(new { semanticSegments = fixtures });
         var preview = await Upload(api, "preview", bytes);
         await Upload(api, "import", bytes, preview.Digest);
@@ -183,7 +185,7 @@ static class GoogleTimelineDeviceChecks
         if ((await Search(query)).Visits.Count != 0)
             throw new Exception("Erased visits cannot remain discoverable by place name.");
         var retained = await Day(api, "2002-01-11");
-        await NameVisit(api, retained, "Fixture retained alias");
+        await NameVisit(api, retained, "Fixture retained alias", reuse: true);
         var named = (await Day(api, "2002-01-11")).Records.Single();
         var laterArrival = lower.AddDays(2).AddHours(1).ToUnixTimeMilliseconds();
         (await api.PostAsJsonAsync("location-history/visit-time", new VisitTimeEdit(retained.Day,
@@ -206,11 +208,15 @@ static class GoogleTimelineDeviceChecks
         if (corrected.Latitude != movedVisit.Latitude || corrected.Longitude != movedVisit.Longitude
             || corrected.VisitName is not { Position: { Latitude: 51.9, Longitude: 5.2 }, ArrivalMs: not null })
             throw new Exception("The corrected pin must coexist with its original position and corrected time.");
-        var movedMatch = (await Search(new("Fixture retained alias"))).Visits.Single();
+        var matches = (await Search(new("Fixture retained alias"))).Visits;
+        var movedMatch = matches.Single(row => row.Day == new DateOnly(2002, 1, 12));
         if ((await Day(api, "2002-01-11")).Records.Count != 0 ||
             (await Day(api, "2002-01-12")).Records.Single().StartMs != named.StartMs ||
             movedMatch.Day != new DateOnly(2002, 1, 12) || movedMatch.StartMs != laterArrival)
             throw new Exception("An imported visit moves on the calendar and in search while retaining its source times.");
+        if (matches.Count != 2 || matches[0].Day != new DateOnly(2002, 1, 13))
+            throw new Exception("Place search finds later visits to the same explicit Google place.");
+        await CheckRepeatedGoogleVisit(api, "Fixture retained alias");
         Console.WriteLine("OK private place search matches literal names, pages by visit and opens a calendar day across midnight");
     }
 
@@ -291,23 +297,25 @@ static class GoogleTimelineDeviceChecks
             throw new Exception("Portable restore retains a manually corrected mode beside its source classification.");
         var restoredNames = await Day(api, "2002-01-12");
         if (restoredNames.Records.Single().VisitName is not
-            { Name: "Fixture retained alias", ArrivalMs: not null, Position: { Latitude: 51.9, Longitude: 5.2 } } alias)
+            { Name: "Fixture retained alias", ArrivalMs: not null, Position: { Latitude: 51.9, Longitude: 5.2 }, ReuseName: true } alias)
             throw new Exception("Portable restore must retain the visit's own name, position and corrected times.");
+        await CheckRepeatedGoogleVisit(api, "Fixture retained alias");
         var restoredVisitId = restoredNames.Records.Single().Id;
         using var resetTime = await api.PostAsJsonAsync("location-history/visit-time", new VisitTimeEdit(restoredNames.Day,
             restoredVisitId, null, null, alias.Revision));
         resetTime.EnsureSuccessStatusCode();
         var reset = (await resetTime.Content.ReadFromJsonAsync<VisitName>())!;
-        if (reset.Name != alias.Name || reset.Position != alias.Position || (await Day(api, "2002-01-12")).Records.Count != 0)
+        if (reset.Name != alias.Name || reset.Position != alias.Position || !reset.ReuseName || (await Day(api, "2002-01-12")).Records.Count != 0)
             throw new Exception("Resetting corrected times moves the visit back while retaining its custom name and position.");
         using var resetPosition = await api.PostAsJsonAsync("location-history/visit-position",
             new VisitPositionEdit(new(2002, 1, 11), restoredVisitId, null, null, reset.Revision));
         resetPosition.EnsureSuccessStatusCode();
         var originalPosition = (await resetPosition.Content.ReadFromJsonAsync<VisitName>())!;
-        if (originalPosition.Position != null || originalPosition.Name != alias.Name)
+        if (originalPosition.Position != null || originalPosition.Name != alias.Name || !originalPosition.ReuseName)
             throw new Exception("Restoring a visit's position preserves its name.");
         (await api.PostAsJsonAsync("location-history/visit-name", new VisitNameEdit(new(2002, 1, 11),
             restoredVisitId, null, originalPosition.Revision))).EnsureSuccessStatusCode();
+        await CheckRepeatedGoogleVisit(api, null);
         if ((await Day(api, "2002-01-11")).Records.Single().PlaceName != "Fixture %_ Court next day")
             throw new Exception("Resetting a name must recover the imported source name without modifying it.");
         using var search = await api.PostAsJsonAsync("location-history/search", new LocationSearchQuery("Fixture private erased visit"));
@@ -319,10 +327,18 @@ static class GoogleTimelineDeviceChecks
             throw new Exception("Portable restore must retain a phone stop name with its original observation.");
     }
 
-    static async Task NameVisit(HttpClient api, GoogleTimelineDay day, string name)
+    static async Task CheckRepeatedGoogleVisit(HttpClient api, string? expected)
+    {
+        var day = (await api.GetFromJsonAsync<LocationTimelineDay>("location-history/day?day=2002-01-13"))!;
+        if (day.Google.Single(row => row.PlaceId == "fixture-court") is not { PlaceName: "Fixture Google place" } visit
+            || visit.ReusedName != expected || day.Google.Single(row => row.PlaceId == "fixture-other").ReusedName != null)
+            throw new Exception("Google place identity must preserve the source name and exclude a neighboring place at the same coordinates.");
+    }
+
+    static async Task NameVisit(HttpClient api, GoogleTimelineDay day, string name, bool? reuse = null)
     {
         var visit = day.Records.Single(row => row.Kind == "visit");
-        (await api.PostAsJsonAsync("location-history/visit-name", new VisitNameEdit(day.Day, visit.Id, name, null)))
+        (await api.PostAsJsonAsync("location-history/visit-name", new VisitNameEdit(day.Day, visit.Id, name, null, reuse)))
             .EnsureSuccessStatusCode();
     }
 

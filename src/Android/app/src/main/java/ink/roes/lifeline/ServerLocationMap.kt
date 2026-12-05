@@ -175,7 +175,7 @@ private fun ColumnScope.ServerLocationContent(report: ServerLocationDay, region:
                     }
                 }
             }
-            if (editing) ServerVisitNameEditor(phone, day, selectedItem, onDismiss = { editing = false },
+            if (editing) ServerVisitNameEditor(phone, day, selectedItem, report.canReuseVisitNames, onDismiss = { editing = false },
                 onSaved = { id -> editing = false; onSaved(id) })
             if (correcting) ServerLocationCorrectionEditor(phone, day, report.zone, selectedItem, onDismiss = { correcting = false },
                 onSaved = { id, nextDay -> correcting = false; onCorrection(id, nextDay) })
@@ -227,6 +227,8 @@ private fun TimelineItem(item: HistoryItem, zone: ZoneId) {
         }
         Text(stringResource(source),
             style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (item.reusedName != null)
+            Text(stringResource(R.string.server_location_known_place), style = MaterialTheme.typography.labelSmall)
         if (item.visitName?.arrivalMs != null || item.visitName?.position != null || item.tripMode?.mode != null)
             Text(stringResource(R.string.server_location_corrected), style = MaterialTheme.typography.labelSmall)
         if (item.visitName?.position != null) {
@@ -279,7 +281,7 @@ private fun HistoryItem.titleKey(): Int = when (kind) {
 }
 
 @Composable
-private fun HistoryItem.title() = name ?: stringResource(locationModeOptions[tripMode?.mode] ?: titleKey())
+private fun HistoryItem.title() = reusedName ?: name ?: stringResource(locationModeOptions[tripMode?.mode] ?: titleKey())
 
 private fun HistoryItem.times(zone: ZoneId) = historyTimes(displayStart, displayEnd, zone)
 

@@ -7,7 +7,7 @@ internal sealed record ActivityCoordinate(double Latitude, double Longitude);
 internal sealed record LocationActivityInterval(string Id, string Kind, long StartMs, long EndMs,
     IReadOnlyList<ActivityCoordinate> Path, long? ArrivalAfterMs = null, long? DepartureBeforeMs = null,
     double? DistanceMeters = null, VisitName? VisitName = null, TripMode? TripMode = null,
-    [property: JsonIgnore] Guid? EndPointId = null);
+    [property: JsonIgnore] Guid? EndPointId = null, string? ReusedName = null);
 
 internal static class LocationActivity
 {
@@ -17,11 +17,13 @@ internal static class LocationActivity
     const double MinimumTripDisplacementMeters = 150;
 
     internal static IReadOnlyList<LocationActivityInterval> Infer(IReadOnlyList<PhoneLocationPoint> points,
-        IReadOnlyList<VisitNameRow> names, IReadOnlyList<TripModeRow> modes, long start, long end)
+        IReadOnlyList<VisitNameRow> names, IReadOnlyList<TripModeRow> modes, long start, long end,
+        IReadOnlyList<ReusablePlaceName>? reusableNames = null)
     {
         var result = new List<LocationActivityInterval>();
         var anchoredNames = names.ToDictionary(x => (x.DeviceId, x.PointId), x => x.Value);
         var anchoredModes = modes.ToLookup(x => (x.DeviceId, x.PointId));
+        var places = reusableNames ?? [];
         var segment = new List<PhoneLocationPoint>();
         PhoneLocationPoint? previous = null;
         foreach (var point in points)
@@ -29,7 +31,7 @@ internal static class LocationActivity
             var sameTrack = previous is not null && previous.DeviceId == point.DeviceId && previous.SessionId == point.SessionId;
             if (!sameTrack || point.GapBefore || !Usable(point))
             {
-                ReadSegment(segment, start, end, anchoredNames, anchoredModes, result);
+                ReadSegment(segment, start, end, anchoredNames, anchoredModes, places, result);
                 segment.Clear();
             }
             if (sameTrack && point.GapBefore && previous is { Mock: false } && !point.Mock &&
@@ -39,14 +41,15 @@ internal static class LocationActivity
                 segment.Add(point);
             previous = point;
         }
-        ReadSegment(segment, start, end, anchoredNames, anchoredModes, result);
+        ReadSegment(segment, start, end, anchoredNames, anchoredModes, places, result);
         var applied = result.Where(item => item.VisitName != null).Select(item => item.VisitName!.Id).ToHashSet();
         foreach (var name in names)
         {
             var value = name.Value;
             if (value.HasChanges && !applied.Contains(value.Id) &&
                 Overlaps(name.ArrivalMs ?? name.StartMs, name.DepartureMs ?? name.EndMs, start, end))
-                result.Add(new(value.Id, "stop", name.StartMs, name.EndMs, [new(name.Latitude, name.Longitude)], VisitName: value));
+                result.Add(new(value.Id, "stop", name.StartMs, name.EndMs, [new(name.Latitude, name.Longitude)], VisitName: value,
+                    ReusedName: LocationPlaceNames.Pinned(value, name.StartMs, places)));
         }
         var appliedModes = result.Where(item => item.TripMode != null).Select(item => item.TripMode!.Id).ToHashSet();
         foreach (var mode in modes)
@@ -59,7 +62,7 @@ internal static class LocationActivity
 
     static void ReadSegment(List<PhoneLocationPoint> points, long start, long end,
         IReadOnlyDictionary<(Guid Device, Guid Point), VisitName> names, ILookup<(Guid Device, Guid Point), TripModeRow> modes,
-        List<LocationActivityInterval> result)
+        IReadOnlyList<ReusablePlaceName> places, List<LocationActivityInterval> result)
     {
         if (points.Count < 2)
             return;
@@ -92,7 +95,8 @@ internal static class LocationActivity
                 if (Overlaps(label?.ArrivalMs ?? anchor.ObservedAt, label?.DepartureMs ?? points[last].ObservedAt, start, end))
                     result.Add(new(Key("stop", anchor), "stop", anchor.ObservedAt, points[last].ObservedAt,
                         [Position(best)], first > 0 ? points[first - 1].ObservedAt : null,
-                        next < points.Count ? points[next].ObservedAt : null, VisitName: label));
+                        next < points.Count ? points[next].ObservedAt : null, VisitName: label,
+                        ReusedName: LocationPlaceNames.Observed(points, first, last, label, places)));
                 tripStart = last;
             }
             first = next;
@@ -134,13 +138,6 @@ internal static class LocationActivity
     static string Key(string kind, PhoneLocationPoint point) => $"{kind}-{point.DeviceId:N}-{point.Id:N}";
     static ActivityCoordinate Position(PhoneLocationPoint point) => new(point.Latitude, point.Longitude);
 
-    static double Distance(PhoneLocationPoint left, PhoneLocationPoint right)
-    {
-        const double radians = Math.PI / 180;
-        var latitude = Math.Sin((right.Latitude - left.Latitude) * radians / 2);
-        var longitude = Math.Sin((right.Longitude - left.Longitude) * radians / 2);
-        var a = latitude * latitude + longitude * longitude *
-            Math.Cos(left.Latitude * radians) * Math.Cos(right.Latitude * radians);
-        return 12_742_000 * Math.Asin(Math.Sqrt(Math.Clamp(a, 0, 1)));
-    }
+    static double Distance(PhoneLocationPoint left, PhoneLocationPoint right) =>
+        LocationPlaceNames.Distance(left.Latitude, left.Longitude, right.Latitude, right.Longitude);
 }

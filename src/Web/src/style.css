@@ -57,6 +57,8 @@
 .location-search-fields { display: flex; flex-wrap: wrap; align-items: end; gap: 0.6rem; margin: 0.65rem 0; }
 .location-search-fields label { display: grid; flex: 1 1 8rem; gap: 0.2rem; }
 .location-search-fields input { min-width: 0; width: 100%; }
+.location-search-fields .location-reuse-option { display: flex; flex: 1 0 100%; align-items: center; gap: 0.45rem; }
+.location-search-fields .location-reuse-option input { width: auto; }
 .location-search > button { margin: 0.55rem 0; }
 .location-fixes { color: var(--muted); font-size: 0.85rem; margin-top: 0.4rem; }
 .location-items { display: grid; gap: 0.4rem; margin: 0; padding: 0; list-style: none; }

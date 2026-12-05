@@ -14,7 +14,8 @@ internal sealed record GoogleTimelineRecord(
     double? AccuracyMeters, double? AltitudeMeters, double? SpeedMetersPerSecond, string? TrackId, bool GapBefore,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] TimelineRouteEvidence? RouteEvidence = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] VisitName? VisitName = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] TripMode? TripMode = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] TripMode? TripMode = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ReusedName = null)
 {
     internal static GoogleTimelineRecord From(string kind, DateTimeOffset start, DateTimeOffset end,
         TimelineCoordinate? position, TimelineCoordinate? destination = null, string? placeId = null,
@@ -265,7 +266,7 @@ internal static class GoogleTimelineImport
                     route_evidence AS "routeEvidence",
                     CASE WHEN n.id IS NOT NULL THEN jsonb_build_object(
                         'id','named-'||replace(n.id::text,'-',''),'name',n.name,'revision',n.revision,
-                        'arrivalMs',n.arrival_ms,'departureMs',n.departure_ms,
+                        'arrivalMs',n.arrival_ms,'departureMs',n.departure_ms,'reuseName',n.reuse_name,
                         'position',CASE WHEN n.corrected_latitude IS NOT NULL THEN
                             jsonb_build_object('latitude',n.corrected_latitude,'longitude',n.corrected_longitude) END) END AS "visitName",
                     CASE WHEN m.id IS NOT NULL THEN jsonb_build_object(

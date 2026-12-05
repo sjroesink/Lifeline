@@ -141,7 +141,7 @@ sealed class MealPhotoChecks
         NpgsqlConnection sql
     )
     {
-        for (var version = 12; version >= 1; version--)
+        for (var version = 13; version >= 1; version--)
         {
             var format = version == 1 ? "daglicht-csv-1" : $"lifeline-csv-{version}";
             var supportsPhotos = version >= 3;
@@ -180,7 +180,7 @@ sealed class MealPhotoChecks
                         e.Delete();
                 if (version >= 11)
                 {
-                    // This fixture appends only nullable numeric columns. Visit names cannot contain line breaks.
+                    // This fixture appends numeric and boolean columns. Visit names cannot contain line breaks.
                     const string visits = "location_visit_names.csv";
                     var positions = zip.GetEntry(visits)!;
                     string[] lines;
@@ -191,7 +191,7 @@ sealed class MealPhotoChecks
                     foreach (var source in lines)
                     {
                         var line = source.TrimEnd('\r');
-                        for (var removed = 0; removed < (version == 12 ? 2 : 4); removed++)
+                        for (var removed = 0; removed < 1 + (13 - version) * 2; removed++)
                             line = line[..line.LastIndexOf(',')];
                         await writer.WriteLineAsync(line);
                     }
@@ -211,9 +211,9 @@ sealed class MealPhotoChecks
                 );
             if (version >= 11 && !await sql.ExecuteScalarAsync<bool>("""
                 SELECT EXISTS(SELECT FROM location_visit_names WHERE name='Fixture retained alias'
-                    AND (arrival_ms IS NOT NULL)=@hasTimes AND corrected_latitude IS NULL)
-                """, new { hasTimes = version >= 12 }))
-                throw new Exception("Archive versions 11 and 12 must restore their supported visit changes.");
+                    AND (arrival_ms IS NOT NULL)=@hasTimes AND (corrected_latitude IS NOT NULL)=@hasPosition AND NOT reuse_name)
+                """, new { hasTimes = version >= 12, hasPosition = version >= 13 }))
+                throw new Exception("Earlier archive versions must restore their supported visit changes.");
             await sql.ExecuteAsync(
                 "TRUNCATE garmin_account,sources,entries,analysis_experiments,route_points,screen_intervals,google_timeline_records CASCADE"
             );

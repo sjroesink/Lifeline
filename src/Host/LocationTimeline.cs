@@ -12,6 +12,7 @@ internal sealed record LocationTimelineDay(DateOnly Day, string Zone, bool Local
     IReadOnlyList<LocationActivityInterval> PhoneActivity, bool Truncated, bool CanEditVisitNames, bool CanEditLocationCorrections)
 {
     public bool CanEditVisitPosition => CanEditLocationCorrections;
+    public bool CanReuseVisitNames => CanEditVisitNames;
 }
 
 internal static class LocationTimeline
@@ -62,9 +63,9 @@ internal static class LocationTimeline
 
     internal static async Task<LocationTimelineDay> Read(DateOnly day, string? visit, TimeZoneInfo zone,
         bool localBasemap, bool canEditNames, bool canEditCorrections,
-        NpgsqlConnection c, NpgsqlTransaction tx, CancellationToken ct)
+        NpgsqlConnection c, NpgsqlTransaction tx, CancellationToken ct, IReadOnlyList<ReusablePlaceName>? reusableNames = null)
     {
-        if (visit != null && !LocationSearch.IsVisitId(visit) && !LocationVisitNames.IsNameId(visit))
+        if (visit != null && !LocationSearch.IsVisitId(visit) && !LocationSearch.IsPhoneStopId(visit) && !LocationVisitNames.IsNameId(visit))
             throw new ArgumentException("Invalid visit identifier.");
         var (start, end) = RouteTracks.Bounds(day, day, zone);
         var google = await GoogleTimelineImport.ReadDay(day, zone, start, end, c, tx, ct, visit);
@@ -119,9 +120,14 @@ internal static class LocationTimeline
         var truncated = dayTruncated || before > MaxContextPoints || after > MaxContextPoints;
         var names = await LocationVisitNames.PhoneNames(start - ContextMs, end + ContextMs, c, tx, ct);
         var modes = await LocationTripModes.PhoneModes(start - ContextMs, end + ContextMs, c, tx, ct);
-        return new(day, zone.Id, localBasemap, google.Records,
+        var places = reusableNames ?? await LocationPlaceNames.Read(end, c, tx, ct);
+        var placeOverflow = places.Count > LocationPlaceNames.MaximumPlaces;
+        if (placeOverflow) places = [];
+        return new(day, zone.Id, localBasemap, places.Count == 0 ? google.Records : google.Records
+                .Select(row => row with { ReusedName = LocationPlaceNames.Imported(row, places) }).ToArray(),
             dayTruncated ? phone.Take(MaxPhonePoints).Select(point => point with { GapBefore = true }).ToArray() : phone,
-            LocationActivity.Infer(truncated ? [] : phones, names, modes, start, end), google.Truncated || truncated,
+            LocationActivity.Infer(truncated ? [] : phones, names, modes, start, end, places),
+            google.Truncated || truncated || placeOverflow,
             canEditNames, canEditCorrections);
     }
 

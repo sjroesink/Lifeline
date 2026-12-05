@@ -193,6 +193,7 @@ function LocationDayContent({
           key={`name-${chosen.id}`}
           day={day}
           visit={chosen}
+          allowReuse={report.canReuseVisitNames}
           onSaved={() => setRefresh((value) => value + 1)}
         />
       )}
@@ -232,6 +233,7 @@ function LocationDayContent({
                   <small>{item.source}</small>
                 </span>
                 <span>{displayTime(item.start, item.end)}</span>
+                {item.reusedName && <small>{labels.locationKnownPlace}</small>}
                 {(item.visitName?.arrivalMs != null ||
                   item.visitName?.position ||
                   item.tripMode?.mode != null) && (

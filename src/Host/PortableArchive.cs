@@ -88,10 +88,16 @@ static class PortableArchive
         (LocationVisitNames.Table, LocationVisitNames.Columns + ",arrival_ms,departure_ms"),
         (LocationTripModes.Table, LocationTripModes.Columns),
     ];
+    static readonly (string Name, string Columns)[] VersionThirteen =
+    [
+        .. VersionTen,
+        (LocationVisitNames.Table, LocationVisitNames.PositionColumns),
+        (LocationTripModes.Table, LocationTripModes.Columns),
+    ];
     static readonly (string Name, string Columns)[] Tables =
     [
         .. VersionTen,
-        (LocationVisitNames.Table, LocationVisitNames.Columns + ",arrival_ms,departure_ms,corrected_latitude,corrected_longitude"),
+        (LocationVisitNames.Table, LocationVisitNames.PositionColumns + ",reuse_name"),
         (LocationTripModes.Table, LocationTripModes.Columns),
     ];
     const long ArchiveLimit = 32L * 1024 * 1024 * 1024;
@@ -131,7 +137,7 @@ static class PortableArchive
                         stream,
                         new
                         {
-                            format = "lifeline-csv-13",
+                            format = "lifeline-csv-14",
                             photos,
                             zone = zone.Id,
                             createdAt = DateTime.UtcNow,
@@ -243,7 +249,7 @@ static class PortableArchive
                 else if (format == "lifeline-csv-2")
                     tables = VersionTwo;
                 else if (
-                    format is "lifeline-csv-3" or "lifeline-csv-4" or "lifeline-csv-5" or "lifeline-csv-6" or "lifeline-csv-7" or "lifeline-csv-8" or "lifeline-csv-9" or "lifeline-csv-10" or "lifeline-csv-11" or "lifeline-csv-12" or "lifeline-csv-13"
+                    format is "lifeline-csv-3" or "lifeline-csv-4" or "lifeline-csv-5" or "lifeline-csv-6" or "lifeline-csv-7" or "lifeline-csv-8" or "lifeline-csv-9" or "lifeline-csv-10" or "lifeline-csv-11" or "lifeline-csv-12" or "lifeline-csv-13" or "lifeline-csv-14"
                     && doc.RootElement.TryGetProperty("photos", out var list)
                 )
                 {
@@ -257,6 +263,7 @@ static class PortableArchive
                     if (format == "lifeline-csv-10") tables = VersionTen;
                     if (format == "lifeline-csv-11") tables = VersionEleven;
                     if (format == "lifeline-csv-12") tables = VersionTwelve;
+                    if (format == "lifeline-csv-13") tables = VersionThirteen;
                     photos = list.Deserialize<MealPhotos.Attachment[]>(Database.Json)
                         ?? throw new InvalidDataException("Missing photo manifest.");
                 }
@@ -304,6 +311,10 @@ static class PortableArchive
                     );
                     await CopyText(reader, target, ct);
                 }
+                if (table == LocationVisitNames.Table && columns.EndsWith(",reuse_name", StringComparison.Ordinal) &&
+                    await c.ExecuteScalarAsync<int>("SELECT count(*)::int FROM stage WHERE reuse_name", transaction: tx)
+                        > LocationPlaceNames.MaximumPlaces)
+                    return Results.BadRequest(new { error = "Archive exceeds the number of reusable place names." });
                 if (table == "points")
                     await c.ExecuteAsync(
                         "UPDATE stage SET unit='steps' WHERE dataset='daily-summary' AND metric='totalSteps' AND unit<>'steps'",

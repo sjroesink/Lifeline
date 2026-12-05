@@ -6,14 +6,17 @@ import labels from "./locales/nl.json";
 export function LocationVisitNameEditor({
   day,
   visit,
+  allowReuse,
   onSaved,
 }: {
   day: string;
   visit: LocationItem;
+  allowReuse?: boolean;
   onSaved: () => void;
 }) {
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState("");
+  const [reuseName, setReuseName] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -31,6 +34,7 @@ export function LocationVisitNameEditor({
             visitId: visit.visitId,
             name: nextName,
             revision: visit.visitName?.revision ?? null,
+            reuseName: allowReuse ? nextName != null && reuseName : undefined,
           },
         },
       );
@@ -55,6 +59,7 @@ export function LocationVisitNameEditor({
         type="button"
         onClick={() => {
           setName(visit.placeName ?? "");
+          setReuseName(!!visit.visitName?.reuseName);
           setEditing(true);
           setError("");
         }}
@@ -81,6 +86,17 @@ export function LocationVisitNameEditor({
           autoComplete="off"
         />
       </label>
+      {allowReuse && visit.canReuseName && (
+        <label className="location-reuse-option">
+          <input
+            type="checkbox"
+            checked={reuseName}
+            onChange={(event) => setReuseName(event.target.checked)}
+            disabled={busy}
+          />
+          {labels.locationReuseVisitName}
+        </label>
+      )}
       <button disabled={busy || !name.trim()}>
         {labels.locationVisitNameSave}
       </button>

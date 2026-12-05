@@ -6,28 +6,30 @@ using Npgsql;
 namespace Life;
 
 internal sealed record VisitName(string Id, string? Name, Guid Revision, long? ArrivalMs = null, long? DepartureMs = null,
-    ActivityCoordinate? Position = null)
+    ActivityCoordinate? Position = null, bool ReuseName = false)
 {
     [JsonIgnore]
     internal bool HasChanges => Name != null || ArrivalMs != null || Position != null;
 }
-internal sealed record VisitNameEdit(DateOnly Day, string VisitId, [property: JsonRequired] string? Name, Guid? Revision);
+internal sealed record VisitNameEdit(DateOnly Day, string VisitId, [property: JsonRequired] string? Name, Guid? Revision,
+    bool? ReuseName = null);
 internal sealed record VisitTimeEdit(DateOnly Day, string VisitId, [property: JsonRequired] long? ArrivalMs,
     [property: JsonRequired] long? DepartureMs, Guid? Revision);
 internal sealed record VisitPositionEdit(DateOnly Day, string VisitId, [property: JsonRequired] double? Latitude,
     [property: JsonRequired] double? Longitude, Guid? Revision);
 internal sealed record VisitNameRow(Guid Id, Guid DeviceId, Guid PointId, long StartMs, long EndMs,
     string? Name, Guid Revision, double Latitude, double Longitude, long? ArrivalMs, long? DepartureMs,
-    double? CorrectedLatitude, double? CorrectedLongitude)
+    double? CorrectedLatitude, double? CorrectedLongitude, bool ReuseName)
 {
     internal VisitName Value => LocationVisitNames.Display(Id, Name, Revision, ArrivalMs, DepartureMs,
-        CorrectedLatitude, CorrectedLongitude);
+        CorrectedLatitude, CorrectedLongitude, ReuseName);
 }
 
 internal static class LocationVisitNames
 {
     internal const string Table = "location_visit_names";
     internal const string Columns = "id,google_id,device_id,point_id,start_ms,end_ms,name,revision";
+    internal const string PositionColumns = Columns + ",arrival_ms,departure_ms,corrected_latitude,corrected_longitude";
     internal const string Range = "int8range(start_ms,greatest(end_ms,start_ms+1),'[)')";
     internal const string CorrectedRange = "int8range(arrival_ms,greatest(departure_ms,arrival_ms+1),'[)')";
     const string Path = "/location-history/visit-name";
@@ -52,9 +54,9 @@ internal static class LocationVisitNames
     }
 
     internal static VisitName Display(Guid id, string? name, Guid revision, long? arrival, long? departure,
-        double? latitude, double? longitude) =>
+        double? latitude, double? longitude, bool reuseName) =>
         new($"named-{id:N}", name, revision, arrival, departure,
-            latitude is { } lat && longitude is { } lon ? new(lat, lon) : null);
+            latitude is { } lat && longitude is { } lon ? new(lat, lon) : null, reuseName);
     internal static bool IsNameId(string? value) => NameId(value) != null;
 
     static Guid? NameId(string? value) => value is { Length: 38 } && value.StartsWith("named-", StringComparison.Ordinal)
@@ -64,7 +66,7 @@ internal static class LocationVisitNames
         NpgsqlTransaction tx, CancellationToken ct) => (await c.QueryAsync<VisitNameRow>(new CommandDefinition($"""
             SELECT n.id, n.device_id AS DeviceId, n.point_id AS PointId, n.start_ms AS StartMs, n.end_ms AS EndMs,
                 n.name,n.revision,p.latitude,p.longitude,n.arrival_ms AS ArrivalMs,n.departure_ms AS DepartureMs,
-                n.corrected_latitude AS CorrectedLatitude,n.corrected_longitude AS CorrectedLongitude
+                n.corrected_latitude AS CorrectedLatitude,n.corrected_longitude AS CorrectedLongitude,n.reuse_name AS ReuseName
             FROM {Table} n JOIN route_points p ON p.device_id=n.device_id AND p.id=n.point_id
             WHERE {Range} && int8range(@start,@end,'[)')
                 OR (arrival_ms IS NOT NULL AND {CorrectedRange} && int8range(@start,@end,'[)'))
@@ -125,10 +127,19 @@ internal static class LocationVisitNames
         var departure = timing == null ? known?.DepartureMs : timing.DepartureMs;
         var latitude = position == null ? known?.Position?.Latitude : position.Latitude;
         var longitude = position == null ? known?.Position?.Longitude : position.Longitude;
+        var supportedPlace = latitude != null || imported?.PlaceId != null || imported?.Latitude != null || stop?.Path.Count > 0;
+        if (edit.ReuseName == true && (name == null || !supportedPlace))
+            throw new ArgumentException("Reusing a place name requires a named visit with a known place or position.");
+        var reuseName = name != null && supportedPlace && (edit.ReuseName ?? known?.ReuseName ?? false);
         if (known != null && known.Name == name && known.ArrivalMs == arrival && known.DepartureMs == departure
-            && known.Position?.Latitude == latitude && known.Position?.Longitude == longitude)
+            && known.Position?.Latitude == latitude && known.Position?.Longitude == longitude && known.ReuseName == reuseName)
             return Results.Ok(known);
         if (known == null && name == null && arrival == null && latitude == null) return Results.BadRequest();
+        if (reuseName && known?.ReuseName != true &&
+            await c.ExecuteScalarAsync<int>(new CommandDefinition("""
+                SELECT count(*)::int FROM location_visit_names WHERE reuse_name
+                """, transaction: tx, cancellationToken: ct)) >= LocationPlaceNames.MaximumPlaces)
+            return Results.Conflict();
         if (arrival != null && await c.ExecuteScalarAsync<bool>(new CommandDefinition("""
             SELECT EXISTS (SELECT FROM erased_route_periods
                 WHERE start_ms<greatest(@departure,@arrival+1) AND end_ms>@arrival)
@@ -145,21 +156,21 @@ internal static class LocationVisitNames
             point = Guid.ParseExact(parts[2], "N");
         }
         var revision = Guid.NewGuid();
-        var args = new { id, name, revision, google = imported?.Id, device, point, arrival, departure, latitude, longitude,
+        var args = new { id, name, revision, google = imported?.Id, device, point, arrival, departure, latitude, longitude, reuseName,
             start = imported?.StartMs ?? stop!.StartMs, end = imported?.EndMs ?? stop!.EndMs };
         if (known == null)
             await c.ExecuteAsync(new CommandDefinition($"""
-                INSERT INTO {Table} ({Columns},arrival_ms,departure_ms,corrected_latitude,corrected_longitude)
-                VALUES (@id,@google,@device,@point,@start,@end,@name,@revision,@arrival,@departure,@latitude,@longitude)
+                INSERT INTO {Table} ({PositionColumns},reuse_name)
+                VALUES (@id,@google,@device,@point,@start,@end,@name,@revision,@arrival,@departure,@latitude,@longitude,@reuseName)
                 """, args, tx, cancellationToken: ct));
         else
             await c.ExecuteAsync(new CommandDefinition($"""
                 UPDATE {Table} SET name=@name,revision=@revision,start_ms=@start,end_ms=@end,
                     arrival_ms=@arrival,departure_ms=@departure,
-                    corrected_latitude=@latitude,corrected_longitude=@longitude WHERE id=@id
+                    corrected_latitude=@latitude,corrected_longitude=@longitude,reuse_name=@reuseName WHERE id=@id
                 """,
                 args, tx, cancellationToken: ct));
         await tx.CommitAsync(ct);
-        return Results.Ok(Display(id, name, revision, arrival, departure, latitude, longitude));
+        return Results.Ok(Display(id, name, revision, arrival, departure, latitude, longitude, reuseName));
     }
 }

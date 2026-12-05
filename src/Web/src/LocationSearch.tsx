@@ -111,6 +111,7 @@ export function LocationSearch({
           {labels.locationSearchSubmit}
         </button>
       </form>
+      <p>{labels.locationRecognizedVisitSearchHint}</p>
       {error && <p role="status">{error}</p>}
       {busy && <p role="status">{labels.locationSearchLoading}</p>}
       {report && !report.visits.length && (

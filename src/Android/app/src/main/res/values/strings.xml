@@ -163,6 +163,9 @@
     <string name="server_location_search_dates_invalid">Kies een einddatum op of na de begindatum.</string>
     <string name="server_location_search_failed">De zoekopdracht kon niet worden uitgevoerd.</string>
     <string name="server_location_name_visit">Bezoek benoemen</string>
+    <string name="server_location_reuse_visit_name">Naam hergebruiken bij nieuwe bezoeken</string>
+    <string name="server_location_known_place">Herkende plek</string>
+    <string name="server_location_recognized_search_hint">Kies een begin- en einddatum, maximaal 31 dagen, om ook herkende telefoonbezoeken te vinden.</string>
     <string name="server_location_name_save">Plaatsnaam opslaan</string>
     <string name="server_location_name_reset">Oorspronkelijke naam herstellen</string>
     <string name="server_location_name_stale">Dit bezoek is gewijzigd. Vernieuw de tijdlijn en probeer opnieuw.</string>

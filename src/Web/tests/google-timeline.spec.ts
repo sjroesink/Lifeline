@@ -21,6 +21,7 @@ test("the day map makes two unnamed stops, their trip and a measurement gap sele
   const { token } = await paired.json();
   const start = Date.parse(`${day}T08:30:00Z`);
   const sessionId = crypto.randomUUID();
+  const installationKey = crypto.randomUUID().replaceAll("-", "").repeat(2);
   const samples = [
     [0, 52],
     [6, 52],
@@ -50,11 +51,31 @@ test("the day map makes two unnamed stops, their trip and a measurement gap sele
     headers: { ...headers, Authorization: `Bearer ${token}` },
     data: {
       requestId: crypto.randomUUID(),
-      installationKey: crypto.randomUUID().replaceAll("-", "").repeat(2),
+      installationKey,
       points,
     },
   });
   expect(uploaded.ok()).toBe(true);
+  const returnDay = "2003-10-28";
+  const returnAt = Date.parse(`${returnDay}T08:30:00Z`);
+  const returnSession = crypto.randomUUID();
+  const returned = await page.request.post("/api/mobile/v1/routes/batch", {
+    headers: { ...headers, Authorization: `Bearer ${token}` },
+    data: {
+      requestId: crypto.randomUUID(),
+      installationKey,
+      points: [0, 6].map((minutes, index) => ({
+        ...points[3],
+        id: crypto.randomUUID(),
+        sessionId: returnSession,
+        observedAt: returnAt + minutes * 60_000,
+        receivedAt: returnAt + minutes * 60_000,
+        elapsedNanos: (minutes + 1) * 60_000_000_000,
+        gapBefore: index === 0,
+      })),
+    },
+  });
+  expect(returned.ok()).toBe(true);
 
   await page
     .getByRole("button", { name: labels.timeline, exact: true })
@@ -103,6 +124,9 @@ test("the day map makes two unnamed stops, their trip and a measurement gap sele
     .getByRole("textbox", { name: labels.locationSearchName })
     .fill(place);
   await report
+    .getByRole("checkbox", { name: labels.locationReuseVisitName })
+    .check();
+  await report
     .getByRole("button", { name: labels.locationVisitNameSave })
     .click();
   await expect(
@@ -124,6 +148,29 @@ test("the day map makes two unnamed stops, their trip and a measurement gap sele
   await expect(
     report.locator("button.location-item-body[aria-pressed=true]"),
   ).toContainText(place);
+  await report.getByLabel(labels.locationSearchFrom).fill(returnDay);
+  await report.getByLabel(labels.locationSearchTo).fill(returnDay);
+  await report
+    .getByRole("button", { name: labels.locationSearchSubmit, exact: true })
+    .click();
+  await report
+    .locator(".location-search")
+    .getByRole("button", { name: new RegExp(place) })
+    .click();
+  await expect(page.getByLabel(labels.timelineDate)).toHaveValue(returnDay);
+  await expect(
+    report.locator("button.location-item-body[aria-pressed=true]"),
+  ).toContainText(labels.locationKnownPlace);
+  await report.getByLabel(labels.locationSearchFrom).fill("");
+  await report.getByLabel(labels.locationSearchTo).fill("");
+  await report
+    .getByRole("button", { name: labels.locationSearchSubmit, exact: true })
+    .click();
+  await report
+    .locator(".location-search")
+    .getByRole("button", { name: new RegExp(`${place} 24 okt`) })
+    .click();
+  await expect(page.getByLabel(labels.timelineDate)).toHaveValue(day);
   await report.getByRole("button", { name: labels.locationNameVisit }).click();
   await report
     .getByRole("button", { name: labels.locationVisitNameReset })

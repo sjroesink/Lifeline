@@ -103,6 +103,7 @@ internal fun ServerPlaceSearch(phone: PhoneConnection, day: LocalDate, onOpen: (
                         Text(stringResource(R.string.server_location_search_dates_clear))
                     }
                 }
+                Text(stringResource(R.string.server_location_recognized_search_hint), style = MaterialTheme.typography.bodySmall)
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 if (error != 0) Text(stringResource(error), color = MaterialTheme.colorScheme.error)
                 result?.let { matches ->

@@ -34,6 +34,8 @@ export type LocationItem = {
   sourceStart?: number;
   sourceEnd?: number;
   sourcePosition?: Coordinate;
+  reusedName?: string;
+  canReuseName?: boolean;
 };
 
 const modes = new Map(Object.entries(labels.googleTravelModes));
@@ -145,7 +147,7 @@ export function locationItems(report: LocationDay) {
         id,
         kind: visit ? "visit" : "google-trip",
         title: visit
-          ? row.placeName || labels.googleUnknownPlace
+          ? row.reusedName || row.placeName || labels.googleUnknownPlace
           : (correctedModes.get(row.tripMode?.mode ?? "") ??
             modes.get(row.category ?? "") ??
             labels.googleUnknownMode),
@@ -158,7 +160,11 @@ export function locationItems(report: LocationDay) {
         untimed: part.length > 0,
         visitId: visit ? row.id : undefined,
         visitName: visit ? row.visitName : undefined,
-        placeName: visit ? (row.placeName ?? undefined) : undefined,
+        placeName: visit
+          ? (row.reusedName ?? row.placeName ?? undefined)
+          : undefined,
+        reusedName: row.reusedName ?? undefined,
+        canReuseName: visit && (!!(corrected ?? position) || !!row.placeId),
         tripId: visit ? undefined : row.id,
         tripMode: row.tripMode,
         sourceMode: row.category,
@@ -207,12 +213,15 @@ export function locationItems(report: LocationDay) {
       ...display[kind],
       title:
         activity.visitName?.name ??
+        activity.reusedName ??
         correctedModes.get(activity.tripMode?.mode ?? "") ??
         display[kind].title,
       id: activity.id,
       visitId: kind === "stop" ? activity.id : undefined,
       visitName: activity.visitName,
-      placeName: activity.visitName?.name ?? undefined,
+      placeName: activity.visitName?.name ?? activity.reusedName ?? undefined,
+      reusedName: activity.reusedName ?? undefined,
+      canReuseName: kind === "stop" && (corrected != null || path.length > 0),
       source:
         kind === "gap" ? labels.locationPhone : labels.locationPhoneEstimate,
       start: Number(activity.visitName?.arrivalMs ?? activity.startMs),

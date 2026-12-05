@@ -81,6 +81,7 @@ class ServerLocationMapTest {
         val expectSearch = args.getString("expectSearch") == "true"
         val expectNames = args.getString("expectNames") == "true"
         val expectCorrections = args.getString("expectCorrections") == "true"
+        val expectReuse = args.getString("expectReuse") == "true"
         val instrument = InstrumentationRegistry.getInstrumentation()
         val app = instrument.targetContext
         val phone = PhoneConnection(app)
@@ -193,8 +194,13 @@ class ServerLocationMapTest {
                         assertTrue(name.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply {
                             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "Fixture native alias")
                         }))
+                        if (expectReuse) click(app.getString(R.string.server_location_reuse_visit_name))
                         click(app.getString(R.string.server_location_name_save))
                         waitFor("Fixture native alias ·")
+                        if (expectReuse) runBlocking {
+                            val recurring = loadServerLocationDay(phone, day) as ServerLocationState.Data
+                            assertTrue(recurring.report.intervals.any { it.reusedName == "Fixture native alias" })
+                        }
                     }
                     if (expectCorrections) {
                         click(app.getString(R.string.server_location_edit_times))

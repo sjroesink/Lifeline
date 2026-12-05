@@ -10,7 +10,7 @@ import org.json.JSONObject
 
 internal data class HistoryCoordinate(val latitude: Double, val longitude: Double)
 internal data class VisitNameInfo(val id: String, val name: String?, val revision: String,
-    val arrivalMs: Long?, val departureMs: Long?, val position: HistoryCoordinate?) {
+    val arrivalMs: Long?, val departureMs: Long?, val position: HistoryCoordinate?, val reuseName: Boolean) {
     companion object {
         fun read(row: JSONObject) = VisitNameInfo(row.getString("id"),
             if (row.isNull("name")) null else row.getString("name"), row.getString("revision"),
@@ -20,7 +20,7 @@ internal data class VisitNameInfo(val id: String, val name: String?, val revisio
                 val longitude = coordinate.optDouble("longitude")
                 if (latitude in -90.0..90.0 && longitude in -180.0..180.0)
                     HistoryCoordinate(latitude, longitude) else null
-            })
+            }, row.optBoolean("reuseName"))
     }
 }
 internal data class TripModeInfo(val id: String, val mode: String?, val revision: String) {
@@ -47,6 +47,8 @@ internal data class HistoryItem(
     val visitName: VisitNameInfo? = null,
     val tripId: String? = null,
     val tripMode: TripModeInfo? = null,
+    val reusedName: String? = null,
+    val hasKnownPlaceId: Boolean = false,
 ) {
     val displayStart get() = visitName?.arrivalMs ?: startMs
     val displayEnd get() = visitName?.departureMs ?: endMs
@@ -61,6 +63,7 @@ internal data class ServerLocationDay(
     val canEditVisitNames: Boolean,
     val canEditLocationCorrections: Boolean,
     val canEditVisitPosition: Boolean,
+    val canReuseVisitNames: Boolean,
 ) {
     companion object {
         fun read(day: LocalDate, body: JSONObject): ServerLocationDay {
@@ -87,7 +90,8 @@ internal data class ServerLocationDay(
                 when (row.text("kind")) {
                     "visit" -> intervals += HistoryItem("visit-$id", HistoryKind.VISIT, start, end,
                         listOfNotNull(point?.let(::listOf)), name = row.text("placeName"), visitId = id,
-                        visitName = row.optJSONObject("visitName")?.let(VisitNameInfo::read))
+                        visitName = row.optJSONObject("visitName")?.let(VisitNameInfo::read),
+                        reusedName = row.text("reusedName"), hasKnownPlaceId = row.text("placeId") != null)
                     "trip" -> {
                         val shape = split(row.optJSONObject("routeEvidence")?.objects("waypoints") ?: emptySequence(),
                             { it.optJSONObject("position")?.coordinate() }, { it.optBoolean("gapBefore") })
@@ -139,11 +143,13 @@ internal data class ServerLocationDay(
                     departureBeforeMs = row.millis("departureBeforeMs")?.takeIf { it > end },
                     visitId = id.takeIf { kind == HistoryKind.PHONE_STOP }, visitName = visitName,
                     tripId = id.takeIf { kind == HistoryKind.PHONE_TRIP },
-                    tripMode = row.optJSONObject("tripMode")?.let(TripModeInfo::read))
+                    tripMode = row.optJSONObject("tripMode")?.let(TripModeInfo::read),
+                    reusedName = row.text("reusedName"))
             }
             return ServerLocationDay(zone, intervals.sortedWith(compareBy(HistoryItem::displayStart, HistoryItem::id)),
                 positions, body.optBoolean("truncated"), body.optBoolean("canEditVisitNames"),
-                body.optBoolean("canEditLocationCorrections"), body.optBoolean("canEditVisitPosition"))
+                body.optBoolean("canEditLocationCorrections"), body.optBoolean("canEditVisitPosition"),
+                body.optBoolean("canReuseVisitNames"))
         }
 
         private data class TrackSample(val kind: HistoryKind, val at: Long, val point: HistoryCoordinate, val gap: Boolean)
@@ -213,10 +219,11 @@ internal suspend fun loadServerPlaceSearch(phone: PhoneConnection, term: String,
         MobileApi.locationSearch(origin, token, criteria)
     }, PlaceSearchPage::read)
 
-internal suspend fun saveServerVisitName(phone: PhoneConnection, day: LocalDate, id: String, name: String?, revision: String?) =
+internal suspend fun saveServerVisitName(phone: PhoneConnection, day: LocalDate, id: String, name: String?, revision: String?,
+    reuseName: Boolean?) =
     fetchServerLocation(phone, { origin, token ->
         val edit = JSONObject().put("day", day.toString()).put("visitId", id)
-            .put("name", name ?: JSONObject.NULL).put("revision", revision)
+            .put("name", name ?: JSONObject.NULL).put("revision", revision).put("reuseName", reuseName)
         MobileApi.post(origin, "location-history/visit-name", edit, token)
     }, VisitNameInfo::read)
 

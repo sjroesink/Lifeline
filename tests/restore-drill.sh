@@ -104,6 +104,10 @@ location_day 2025-01-03 |
     "${request[@]}" -d "$visit" "$base/location-history/visit-position" > /dev/null
   done
 location_day 2025-01-03 |
+  jq -ce '.google[] | select(.placeName == "Fixture retained visit") |
+    {day:"2025-01-03",visitId:.id,revision:.visitName.revision,name:.placeName,reuseName:true}' |
+  "${request[@]}" -d @- "$base/location-history/visit-name" > /dev/null
+location_day 2025-01-03 |
   jq -ce '.google[] | select(.kind == "trip") | {day:"2025-01-03",tripId:.id,mode:"IN_TRAIN"}' |
   "${request[@]}" -d @- "$base/location-history/trip-mode" > /dev/null
 location_day 2025-01-03 | jq -e 'any(.google[]; .placeName == "Fixture erased visit" and .visitName.position.latitude == 43.72)'
@@ -112,7 +116,8 @@ retained_locations() {
     jq -ceS '[.google[] | select(
       (.placeName == "Fixture retained visit" and .visitName.arrivalMs == (.startMs + 300000)
         and .visitName.departureMs == (.endMs + 300000)
-        and .latitude == 43.74 and .visitName.position == {latitude:43.72,longitude:7.41})
+        and .latitude == 43.74 and .visitName.position == {latitude:43.72,longitude:7.41}
+        and .visitName.reuseName == true)
       or (.kind == "trip" and .category == "IN_BUS" and .tripMode.mode == "IN_TRAIN")
     )] | select(length == 2)'
 }
