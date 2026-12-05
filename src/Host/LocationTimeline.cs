@@ -14,7 +14,7 @@ internal sealed record LocationTimelineDay(DateOnly Day, string Zone, bool Local
     IReadOnlyList<LocationActivityInterval> PhoneActivity, bool Truncated, bool CanEditVisitNames, bool CanEditLocationCorrections,
     IReadOnlyList<ManualLocationVisit> ManualVisits, bool CanManageManualVisits = false, LocationDayNavigation? Navigation = null,
     bool CanEraseGoogleRecords = false, IReadOnlyList<LocationHourPresence>? Hours = null,
-    IReadOnlyList<ManualLocationTrip>? ManualTrips = null)
+    IReadOnlyList<ManualLocationTrip>? ManualTrips = null, bool CanManageManualTrips = false)
 {
     public bool CanEditVisitPosition => CanEditLocationCorrections;
     public bool CanReuseVisitNames => CanEditVisitNames;
@@ -50,6 +50,7 @@ internal static class LocationTimeline
         LocationVisitNames.MapMobile(mobile);
         LocationTripModes.MapMobile(mobile);
         ManualLocationVisits.MapMobile(mobile);
+        ManualLocationTrips.MapMobile(mobile);
         GoogleTimelineErasure.MapMobile(mobile);
     }
 
@@ -60,7 +61,7 @@ internal static class LocationTimeline
         await using var tx = await c.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
         var report = await Read(day, visit, zone, BasemapFile(cfg).Exists, true, true, c, tx, ct, includeOverview: true);
         await tx.CommitAsync(ct);
-        return report with { CanManageManualVisits = true, CanEraseGoogleRecords = true };
+        return report with { CanManageManualVisits = true, CanManageManualTrips = true, CanEraseGoogleRecords = true };
     }
 
     static async Task<IResult> MobileDay(DateOnly day, string? visit, HttpContext context, TimeZoneInfo zone,
@@ -73,7 +74,12 @@ internal static class LocationTimeline
         if (!grant.LocationHistoryAccess) return Results.StatusCode(403);
         var report = await Read(day, visit, zone, false, grant.LocationNameEdit, grant.LocationCorrectionEdit, c, tx, ct, includeOverview: true);
         await tx.CommitAsync(ct);
-        return Results.Ok(report with { CanManageManualVisits = grant.LocationManualEdit, CanEraseGoogleRecords = grant.GoogleTimelineErase });
+        return Results.Ok(report with
+        {
+            CanManageManualVisits = grant.LocationManualEdit,
+            CanManageManualTrips = grant.LocationManualTripEdit,
+            CanEraseGoogleRecords = grant.GoogleTimelineErase
+        });
     }
 
     internal static async Task<LocationTimelineDay> Read(DateOnly day, string? visit, TimeZoneInfo zone,

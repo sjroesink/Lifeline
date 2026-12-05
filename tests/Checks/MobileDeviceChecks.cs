@@ -79,6 +79,7 @@ static class MobileDeviceChecks
                 "The paired phone receives the original size-bound map bytes over its private connection.");
         }
         await ManualLocationVisitChecks.CheckPhone(owner, phone, device.Id);
+        await ManualLocationTripChecks.CheckPhone(owner, phone, device.Id);
         await GoogleTimelineDeviceChecks.CheckPhoneImport(owner, phone, device.Id, sql);
         await RouteTrackChecks.Run(owner, phone, device.Id);
         await ScreenTimeChecks.Run(owner, phone, sql);

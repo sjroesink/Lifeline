@@ -13,17 +13,17 @@ internal sealed class ManualLocationTripChecks
     readonly ManualTripEdit erased = new(Guid.NewGuid(), "Fixture deleted trip", Start, End, 52.1, 5.2, 52.15, 5.3);
     readonly ManualTripEdit moved = new(Guid.NewGuid(), "Fixture moved trip", Start, End, 52.1, 5.2, 52.15, 5.3);
 
-    static async Task<ManualLocationTrip> Save(HttpClient owner, ManualTripEdit edit)
+    static async Task<ManualLocationTrip> Save(HttpClient client, ManualTripEdit edit, string path = Path)
     {
-        using var response = await owner.PostAsJsonAsync(Path, edit);
+        using var response = await client.PostAsJsonAsync(path, edit);
         return (await response.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<ManualLocationTrip>())!;
     }
 
-    static async Task<HttpStatusCode> Delete(HttpClient owner, Guid id, Guid? revision)
+    static async Task<HttpStatusCode> Delete(HttpClient client, Guid id, Guid? revision, string path = Path)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Delete, Path + "/" + id);
+        using var request = new HttpRequestMessage(HttpMethod.Delete, path + "/" + id);
         if (revision.HasValue) request.Headers.IfMatch.ParseAdd($"\"{revision}\"");
-        using var response = await owner.SendAsync(request);
+        using var response = await client.SendAsync(request);
         return response.StatusCode;
     }
 
@@ -82,16 +82,48 @@ internal sealed class ManualLocationTripChecks
         Console.WriteLine("OK manual trips, ordered endpoints, owner revisions, recorded hours and erasure across archive restore");
     }
 
-    internal static async Task CheckPhone(HttpClient owner, HttpClient phone)
+    internal static async Task CheckPhone(HttpClient owner, HttpClient phone, Guid deviceId)
     {
+        const string mobilePath = "/api/mobile/v1/" + Path;
+        const string mobileDay = "/api/mobile/v1/location-history/day?day=" + DayBefore;
+        const string tripGrant = "location-manual-trip-edit";
         var edit = new ManualTripEdit(Guid.NewGuid(), "Fixture mobile trip visibility", Start, End, 52.01, 5.05, 52.02, 5.06);
         var trip = await Save(owner, edit);
-        const string mobile = "/api/mobile/v1/location-history/day?day=" + DayBefore;
+        async Task<HttpStatusCode> Permission(string setting, bool enabled) =>
+            (await owner.PutAsJsonAsync($"mobile-devices/{deviceId}/{setting}", new LocationHistoryAccess(enabled))).StatusCode;
+
         using var unauthorizedWrite = await phone.PostAsJsonAsync("/api/v1/" + Path, edit);
         if (unauthorizedWrite.StatusCode != HttpStatusCode.Unauthorized ||
-            !(await phone.GetFromJsonAsync<LocationTimelineDay>(mobile))!.ManualTrips!.Contains(trip))
-            throw new Exception("A phone with location history access can read manual trips. The owner session is required to write.");
-        if (await Delete(owner, trip.Id, trip.Revision) != HttpStatusCode.NoContent)
-            throw new Exception("The owner can erase the shared fixture trip.");
+            await Permission(tripGrant, true) != HttpStatusCode.Conflict ||
+            await Permission("location-history", true) != HttpStatusCode.NoContent ||
+            await Permission("location-manual-edit", true) != HttpStatusCode.NoContent ||
+            (await phone.PostAsJsonAsync(mobilePath, edit)).StatusCode != HttpStatusCode.Forbidden ||
+            await Delete(phone, trip.Id, trip.Revision, mobilePath) != HttpStatusCode.Forbidden)
+            throw new Exception("Editing manual visits does not grant writes to manual trips.");
+        var readOnly = (await phone.GetFromJsonAsync<LocationTimelineDay>(mobileDay))!;
+        if (readOnly.CanManageManualTrips || !readOnly.ManualTrips!.Contains(trip) ||
+            await Permission(tripGrant, true) != HttpStatusCode.NoContent ||
+            !(await phone.GetFromJsonAsync<LocationTimelineDay>(mobileDay))!.CanManageManualTrips)
+            throw new Exception("The mobile report advertises manual trip editing only after the owner grants it.");
+
+        var added = await Save(phone, edit with { Id = Guid.NewGuid(), Name = "Fixture phone added trip" }, mobilePath);
+        var changed = await Save(phone, edit with { Revision = trip.Revision, EndLatitude = 52.03 }, mobilePath);
+        if (!(await Day(owner, DayBefore, trip.Id)).ManualTrips!.Contains(changed) ||
+            await Delete(phone, trip.Id, trip.Revision, mobilePath) != HttpStatusCode.PreconditionFailed ||
+            await Permission(tripGrant, false) != HttpStatusCode.NoContent ||
+            await Delete(phone, trip.Id, changed.Revision, mobilePath) != HttpStatusCode.Forbidden ||
+            !(await phone.GetFromJsonAsync<LocationTimelineDay>(mobileDay))!.CanManageManualVisits ||
+            await Permission(tripGrant, true) != HttpStatusCode.NoContent ||
+            await Permission("location-history", false) != HttpStatusCode.NoContent ||
+            await Permission("location-history", true) != HttpStatusCode.NoContent ||
+            (await phone.GetFromJsonAsync<LocationTimelineDay>(mobileDay))!.CanManageManualTrips ||
+            await Delete(phone, trip.Id, changed.Revision, mobilePath) != HttpStatusCode.Forbidden ||
+            await Permission(tripGrant, true) != HttpStatusCode.NoContent ||
+            await Delete(phone, trip.Id, changed.Revision, mobilePath) != HttpStatusCode.NoContent ||
+            (await Day(owner, DayBefore)).ManualTrips!.Any(t => t.Id == trip.Id) ||
+            await Delete(owner, added.Id, added.Revision) != HttpStatusCode.NoContent ||
+            await Permission("location-history", false) != HttpStatusCode.NoContent)
+            throw new Exception("Mobile trip edits share revisions with web, reject stale erasures and require a current independent grant.");
+        Console.WriteLine("OK mobile manual trip creation, shared correction and erasure with independent revocable access");
     }
 }

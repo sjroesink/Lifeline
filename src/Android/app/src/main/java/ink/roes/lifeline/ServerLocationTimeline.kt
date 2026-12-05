@@ -48,11 +48,18 @@ internal enum class HistoryKind {
     val isVisit get() = this == VISIT || this == PHONE_STOP || this == MANUAL_VISIT
 }
 
-internal data class ManualVisitVersion(val id: UUID, val revision: UUID) {
-    val focus get() = "manual-" + id.toString().replace("-", "")
+internal enum class ManualLocationKind(val path: String, val itemKind: HistoryKind, val prefix: String) {
+    VISIT("location-history/manual-visits", HistoryKind.MANUAL_VISIT, "manual-"),
+    TRIP("location-history/manual-trips", HistoryKind.MANUAL_TRIP, "manual-trip-");
+
+    fun focus(id: String) = prefix + id.replace("-", "")
+}
+
+internal data class ManualLocationVersion(val kind: ManualLocationKind, val id: UUID, val revision: UUID) {
+    val focus get() = kind.focus(id.toString())
 
     companion object {
-        fun read(row: JSONObject) = ManualVisitVersion(
+        fun read(kind: ManualLocationKind, row: JSONObject) = ManualLocationVersion(kind,
             UUID.fromString(row.getString("id")), UUID.fromString(row.getString("revision")),
         )
     }
@@ -77,7 +84,7 @@ internal data class HistoryItem(
     val reusedName: String? = null,
     val hasKnownPlaceId: Boolean = false,
     val travelEstimate: TravelEstimateInfo? = null,
-    val manualVersion: ManualVisitVersion? = null,
+    val manualVersion: ManualLocationVersion? = null,
     val sourceOffsets: SourceOffsets? = null,
     val googleRecordId: String? = null,
 ) {
@@ -114,7 +121,13 @@ internal data class ServerLocationDay(
     val previousRecordedDay: LocalDate?,
     val nextRecordedDay: LocalDate?,
     val hours: List<LocationHourPresence>,
+    val canManageManualTrips: Boolean,
 ) {
+    fun canManage(kind: ManualLocationKind) = when (kind) {
+        ManualLocationKind.VISIT -> canManageManualVisits
+        ManualLocationKind.TRIP -> canManageManualTrips
+    }
+
     companion object {
         fun read(day: LocalDate, body: JSONObject): ServerLocationDay {
             require(day.toString() == body.getString("day"))
@@ -138,8 +151,9 @@ internal data class ServerLocationDay(
                 val end = row.millis("endMs")?.takeIf { it >= start } ?: return@forEach
                 val point = row.coordinate() ?: return@forEach
                 val name = row.text("name") ?: return@forEach
-                val version = runCatching { ManualVisitVersion.read(row) }.getOrNull()
-                intervals += HistoryItem("manual-${id.replace("-", "")}", HistoryKind.MANUAL_VISIT,
+                val kind = ManualLocationKind.VISIT
+                val version = runCatching { ManualLocationVersion.read(kind, row) }.getOrNull()
+                intervals += HistoryItem(kind.focus(id), kind.itemKind,
                     start, end, listOf(listOf(point)), name = name, manualVersion = version)
             }
 
@@ -150,8 +164,10 @@ internal data class ServerLocationDay(
                 val startPoint = row.coordinate() ?: return@forEach
                 val endPoint = row.coordinate("endLatitude", "endLongitude") ?: return@forEach
                 val name = row.text("name") ?: return@forEach
-                intervals += HistoryItem("manual-trip-${id.replace("-", "")}", HistoryKind.MANUAL_TRIP,
-                    start, end, listOf(listOf(startPoint), listOf(endPoint)), name = name, category = row.text("mode"))
+                val kind = ManualLocationKind.TRIP
+                val version = runCatching { ManualLocationVersion.read(kind, row) }.getOrNull()
+                intervals += HistoryItem(kind.focus(id), kind.itemKind, start, end, listOf(listOf(startPoint), listOf(endPoint)),
+                    name = name, category = row.text("mode"), manualVersion = version)
             }
 
             body.objects("google").forEach { row ->
@@ -236,7 +252,7 @@ internal data class ServerLocationDay(
                     if (start !in -86_400_000L..253402300799999L || end <= start || end > start + 3_600_000L) null
                     else LocationHourPresence(start, end, row.optBoolean("google"), row.optBoolean("phone"),
                         row.optBoolean("erased"), row.optBoolean("manual"))
-                }.toList())
+                }.toList(), body.optBoolean("canManageManualTrips"))
         }
 
         private data class TrackSample(val kind: HistoryKind, val at: Long, val point: HistoryCoordinate, val gap: Boolean)
@@ -364,18 +380,20 @@ internal suspend fun saveServerVisitPosition(phone: PhoneConnection, day: LocalD
         MobileApi.post(origin, "location-history/visit-position", edit, token)
     }, VisitNameInfo::read)
 
-internal suspend fun saveServerManualVisit(phone: PhoneConnection, id: UUID, revision: UUID?, name: String,
-    start: Long, end: Long, pin: HistoryCoordinate) =
+internal suspend fun saveServerManualLocation(phone: PhoneConnection, kind: ManualLocationKind, id: UUID, revision: UUID?,
+    name: String, start: Long, end: Long, pin: HistoryCoordinate, endPin: HistoryCoordinate?, mode: String?) =
     fetchServerLocation(phone, { origin, token ->
         val body = JSONObject().put("id", id.toString()).put("revision", revision?.toString())
             .put("name", name).put("startMs", start).put("endMs", end)
             .put("latitude", pin.latitude).put("longitude", pin.longitude)
-        MobileApi.post(origin, "location-history/manual-visits", body, token)
-    }, ManualVisitVersion::read)
+        if (endPin != null)
+            body.put("endLatitude", endPin.latitude).put("endLongitude", endPin.longitude).put("mode", mode)
+        MobileApi.post(origin, kind.path, body, token)
+    }) { ManualLocationVersion.read(kind, it) }
 
-internal suspend fun eraseServerManualVisit(phone: PhoneConnection, version: ManualVisitVersion) =
+internal suspend fun eraseServerManualLocation(phone: PhoneConnection, version: ManualLocationVersion) =
     fetchServerLocation(phone, { origin, token ->
-        MobileApi.eraseManualVisit(origin, token, version.id, version.revision)
+        MobileApi.eraseManualLocation(origin, token, version)
     }) { Unit }
 
 internal suspend fun eraseServerGoogleRecord(phone: PhoneConnection, id: String, revision: String) =

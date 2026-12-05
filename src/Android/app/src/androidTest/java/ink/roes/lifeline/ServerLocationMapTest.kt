@@ -2,6 +2,7 @@ package ink.roes.lifeline
 
 import android.graphics.Rect
 import android.os.Bundle
+import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.util.Base64
 import android.view.InputDevice
@@ -58,7 +59,8 @@ class ServerLocationMapTest {
             ],"manualTrips":[
               {"id":"80babdb8-0703-4f69-bee0-8a383546ac71","name":"Fixture manual trip",
                "startMs":1729988200000,"endMs":1729988300000,"latitude":52.01,"longitude":5.04,
-               "endLatitude":52.023,"endLongitude":5.06,"mode":"IN_FERRY"}
+               "endLatitude":52.023,"endLongitude":5.06,"mode":"IN_FERRY",
+               "revision":"18387fa5-9d8b-4683-96d2-8d641c5a7996"}
             ],"phone":[
               {"deviceId":"d","sessionId":"route","observedAt":1729988000001,"latitude":52,"longitude":5},
               {"deviceId":"d","sessionId":"route","observedAt":1729988000002,"latitude":52.05,"longitude":5,"gapBefore":true},
@@ -103,6 +105,9 @@ class ServerLocationMapTest {
         assertEquals(1729988300000L, manualTrip.displayEnd)
         assertEquals(listOf(listOf(HistoryCoordinate(52.01, 5.04)), listOf(HistoryCoordinate(52.023, 5.06))), manualTrip.displayPaths)
         assertNull(manualTrip.tripId)
+        assertEquals(manualTrip.id, manualTrip.manualVersion?.focus)
+        assertEquals(ManualLocationKind.TRIP, manualTrip.manualVersion?.kind)
+        assertFalse(report.canManageManualTrips)
     }
 
     @Test
@@ -188,6 +193,22 @@ class ServerLocationMapTest {
                 finally { event.recycle() }
             }
         }
+        fun setEditorName(value: String) {
+            val field = requireNotNull(findNode { it.className == "android.widget.EditText" })
+            assertTrue(field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply {
+                putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value)
+            }))
+        }
+        fun revealEditorAction(label: String) {
+            repeat(6) {
+                if (find(label) != null) return
+                val scroll = findNode { it.isScrollable &&
+                    AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD in it.actionList }
+                if (scroll != null) scroll.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+                SystemClock.sleep(250)
+            }
+            waitFor(label)
+        }
         fun mapView(view: View): RouteMapView? {
             if (view is RouteMapView) return view
             if (view is ViewGroup) for (index in 0 until view.childCount) mapView(view.getChildAt(index))?.let { return it }
@@ -211,8 +232,10 @@ class ServerLocationMapTest {
                 signal("denied")
                 val report = runBlocking {
                     withTimeout(20_000) {
+                        val expectTripEdit = args.getString("expectManualTripEdit") == "true"
                         var result = loadServerLocationDay(phone, day)
-                        while (result == ServerLocationState.Forbidden || result == ServerLocationState.Unavailable) {
+                        while (result == ServerLocationState.Forbidden || result == ServerLocationState.Unavailable ||
+                            (expectTripEdit && (result as? ServerLocationState.Data)?.report?.canManageManualTrips == false)) {
                             delay(100)
                             result = loadServerLocationDay(phone, day)
                         }
@@ -299,16 +322,11 @@ class ServerLocationMapTest {
                         assertTrue(shapes.count { it is FixedPixelCircle } >= 3)
                 }
                 if (args.getString("expectManualEdit") == "true") {
-                    fun placeName(value: String) {
-                        val field = requireNotNull(findNode { it.className == "android.widget.EditText" })
-                        assertTrue(field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply {
-                            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value)
-                        }))
-                    }
                     val title = "Fixture Android manual stop"
+                    if (report.canManageManualTrips) click(app.getString(R.string.server_location_manual_choose_kind))
                     click(app.getString(R.string.server_location_manual_add))
                     waitFor(app.getString(R.string.server_location_search_name))
-                    placeName(title)
+                    setEditorName(title)
                     click(app.getString(R.string.server_location_manual_pick_pin))
                     waitFor(app.getString(R.string.server_location_map))
                     click(app.getString(R.string.server_location_save_position))
@@ -316,7 +334,7 @@ class ServerLocationMapTest {
                     waitFor("$title ·")
                     click(app.getString(R.string.server_location_manual_edit))
                     waitFor(app.getString(R.string.server_location_search_name))
-                    placeName("$title revised")
+                    setEditorName("$title revised")
                     click(app.getString(R.string.server_location_manual_save))
                     waitFor("$title revised ·")
                     click(app.getString(R.string.server_location_manual_edit))
@@ -327,6 +345,56 @@ class ServerLocationMapTest {
                     runBlocking {
                         val reloaded = loadServerLocationDay(phone, day) as ServerLocationState.Data
                         assertTrue(reloaded.report.intervals.none { it.name?.startsWith(title) == true })
+                    }
+                }
+                if (args.getString("expectManualTripEdit") == "true") {
+                    val title = "Fixture ride entered on Android"
+                    assertTrue(report.canManageManualTrips)
+                    click(app.getString(R.string.server_location_manual_choose_kind))
+                    click(app.getString(R.string.server_location_manual_trip_add))
+                    waitFor(app.getString(R.string.server_location_manual_trip_name))
+                    setEditorName(title)
+                    val unspecified = app.getString(R.string.server_location_manual_trip_mode_unspecified)
+                    revealEditorAction(unspecified)
+                    click(unspecified)
+                    click(app.getString(R.string.travel_cycle))
+                    val startPin = app.getString(R.string.server_location_manual_trip_pick_start)
+                    revealEditorAction(startPin)
+                    click(startPin)
+                    waitFor(app.getString(R.string.server_location_map))
+                    click(app.getString(R.string.server_location_save_position))
+                    val endPin = app.getString(R.string.server_location_manual_trip_pick_end)
+                    revealEditorAction(endPin)
+                    click(endPin)
+                    val bounds = Rect().also(waitFor(app.getString(R.string.server_location_map))::getBoundsInScreen)
+                    val pan = instrument.uiAutomation.executeShellCommand(
+                        "input swipe ${bounds.centerX()} ${bounds.centerY()} ${bounds.centerX() - bounds.width() / 4} ${bounds.centerY()} 500",
+                    )
+                    ParcelFileDescriptor.AutoCloseInputStream(pan).use { it.readBytes() }
+                    click(app.getString(R.string.server_location_save_position))
+                    click(app.getString(R.string.server_location_manual_trip_save))
+                    waitFor("$title ·")
+                    val added = runBlocking {
+                        (loadServerLocationDay(phone, day) as ServerLocationState.Data).report.intervals.single { it.name == title }
+                    }
+                    assertEquals(HistoryKind.MANUAL_TRIP, added.kind)
+                    assertEquals("CYCLING", added.category)
+                    assertEquals(2, added.displayPaths.flatten().distinct().size)
+                    click(app.getString(R.string.server_location_manual_trip_edit))
+                    waitFor(app.getString(R.string.server_location_manual_trip_name))
+                    setEditorName("$title revised")
+                    click(app.getString(R.string.server_location_manual_trip_save))
+                    waitFor("$title revised ·")
+                    click(app.getString(R.string.server_location_manual_trip_edit))
+                    val erase = app.getString(R.string.server_location_manual_trip_erase)
+                    revealEditorAction(erase)
+                    click(erase)
+                    waitFor(app.getString(R.string.server_location_manual_trip_erase_confirm))
+                    click(app.getString(R.string.server_location_manual_erase_now))
+                    waitFor("Fixture meeting point")
+                    runBlocking {
+                        val reloaded = loadServerLocationDay(phone, day) as ServerLocationState.Data
+                        assertTrue(reloaded.report.intervals.none { it.id == added.id })
                     }
                 }
                 if (args.getString("expectClockDetails") == "true") {

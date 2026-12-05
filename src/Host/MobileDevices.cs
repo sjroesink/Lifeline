@@ -13,9 +13,9 @@ sealed record PairingCode(string Code, DateTime ExpiresAt);
 sealed record DeviceCode(string Code);
 sealed record DeviceCredential(Guid Id, string Token);
 sealed record PairedDevice(Guid Id, string Label, DateTime PairedAt, bool LocationHistoryAccess, bool LocationNameEdit,
-    bool LocationCorrectionEdit, bool LocationManualEdit, bool GoogleTimelineImport, bool GoogleTimelineErase);
+    bool LocationCorrectionEdit, bool LocationManualEdit, bool GoogleTimelineImport, bool GoogleTimelineErase, bool LocationManualTripEdit);
 sealed record MobileDeviceAccess(Guid Id, bool LocationHistoryAccess, bool LocationNameEdit,
-    bool LocationCorrectionEdit, bool LocationManualEdit, bool GoogleTimelineImport, bool GoogleTimelineErase);
+    bool LocationCorrectionEdit, bool LocationManualEdit, bool GoogleTimelineImport, bool GoogleTimelineErase, bool LocationManualTripEdit);
 sealed record LocationHistoryAccess([property: JsonRequired] bool Enabled);
 sealed record MobileCorrection(EntryInput Original, int ExpectedVersion, DateTimeOffset ObservedAt, JsonElement Values);
 sealed record MobileErasure(EntryInput Original, int ExpectedVersion);
@@ -42,7 +42,7 @@ static class MobileDevices
                 SELECT id,label,paired_at AS PairedAt,location_history_access AS LocationHistoryAccess,
                     location_name_edit AS LocationNameEdit,location_correction_edit AS LocationCorrectionEdit,
                     location_manual_edit AS LocationManualEdit,google_timeline_import AS GoogleTimelineImport,
-                    google_timeline_erase AS GoogleTimelineErase
+                    google_timeline_erase AS GoogleTimelineErase,location_manual_trip_edit AS LocationManualTripEdit
                 FROM mobile_devices ORDER BY paired_at,id
                 """)).ToList();
         });
@@ -51,6 +51,7 @@ static class MobileDevices
         management.MapPut("/{id:guid}/location-name-edit", SetLocationNameEdit).Produces(204).Produces(409);
         management.MapPut("/{id:guid}/location-correction-edit", SetLocationCorrectionEdit).Produces(204).Produces(409);
         management.MapPut("/{id:guid}/location-manual-edit", SetLocationManualEdit).Produces(204).Produces(409);
+        management.MapPut("/{id:guid}/location-manual-trip-edit", SetLocationManualTripEdit).Produces(204).Produces(409);
         management.MapPut("/{id:guid}/google-timeline-import", SetGoogleImport).Produces(204).Produces(409);
         management.MapPut("/{id:guid}/google-timeline-erase", SetGoogleErasure).Produces(204).Produces(409);
         management.MapDelete("/{id:guid}", async (Guid id, NpgsqlDataSource db) =>
@@ -81,6 +82,7 @@ static class MobileDevices
             UPDATE mobile_devices SET location_history_access=@enabled,location_name_edit=@enabled AND location_name_edit,
                 location_correction_edit=@enabled AND location_correction_edit,
                 location_manual_edit=@enabled AND location_manual_edit,
+                location_manual_trip_edit=@enabled AND location_manual_trip_edit,
                 google_timeline_import=@enabled AND google_timeline_import,google_timeline_erase=@enabled AND google_timeline_erase WHERE id=@id
             """,
             new { id, enabled = input.Enabled }, cancellationToken: ct));
@@ -119,6 +121,15 @@ static class MobileDevices
         await using var c = await db.OpenConnectionAsync(ct);
         var changed = await c.ExecuteAsync(new CommandDefinition("""
             UPDATE mobile_devices SET google_timeline_import=@enabled WHERE id=@id AND (NOT @enabled OR location_history_access)
+            """, new { id, enabled = input.Enabled }, cancellationToken: ct));
+        return changed == 1 ? Results.NoContent() : Results.Conflict();
+    }
+
+    static async Task<IResult> SetLocationManualTripEdit(Guid id, LocationHistoryAccess input, NpgsqlDataSource db, CancellationToken ct)
+    {
+        await using var c = await db.OpenConnectionAsync(ct);
+        var changed = await c.ExecuteAsync(new CommandDefinition("""
+            UPDATE mobile_devices SET location_manual_trip_edit=@enabled WHERE id=@id AND (NOT @enabled OR location_history_access)
             """, new { id, enabled = input.Enabled }, cancellationToken: ct));
         return changed == 1 ? Results.NoContent() : Results.Conflict();
     }
@@ -177,7 +188,8 @@ static class MobileDevices
             """
             SELECT id,location_history_access AS LocationHistoryAccess,location_name_edit AS LocationNameEdit,
                 location_correction_edit AS LocationCorrectionEdit,location_manual_edit AS LocationManualEdit,
-                google_timeline_import AS GoogleTimelineImport,google_timeline_erase AS GoogleTimelineErase
+                google_timeline_import AS GoogleTimelineImport,google_timeline_erase AS GoogleTimelineErase,
+                location_manual_trip_edit AS LocationManualTripEdit
             FROM mobile_devices WHERE token_hash=@hash FOR SHARE
             """,
             new { hash = Hash(bearer[7..]) }, tx);

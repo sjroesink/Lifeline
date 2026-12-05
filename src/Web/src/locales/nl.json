@@ -1143,6 +1143,7 @@
   "phoneLocationNameEdit": "Plaatsnamen laten wijzigen",
   "phoneLocationCorrectionEdit": "Bezoeken en ritten laten corrigeren",
   "phoneLocationManualEdit": "Handmatige bezoeken laten toevoegen, bewerken en wissen",
+  "phoneLocationManualTripEdit": "Handmatige ritten laten toevoegen, bewerken en wissen",
   "phoneGoogleTimelineImport": "Google Maps-tijdlijn laten importeren",
   "phoneGoogleTimelineErase": "Geïmporteerde Google-bezoeken en ritten laten wissen",
   "locationEraseGoogleRecord": "Google-onderdeel wissen",

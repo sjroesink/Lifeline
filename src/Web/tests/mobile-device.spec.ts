@@ -30,6 +30,7 @@ test("the owner pairs and revokes a phone from settings", async ({ page, request
     .getByRole("checkbox", { name: labels.phoneLocationAccess });
   const nameAccess = section.getByRole("checkbox", { name: labels.phoneLocationNameEdit });
   const manualAccess = section.getByRole("checkbox", { name: labels.phoneLocationManualEdit });
+  const manualTripAccess = section.getByRole("checkbox", { name: labels.phoneLocationManualTripEdit });
   const importAccess = section.getByRole("checkbox", { name: labels.phoneGoogleTimelineImport });
   const googleAccess = () => request.get("/api/mobile/v1/location-history/google/access", {
     headers: { Authorization: "Bearer " + token },
@@ -37,6 +38,7 @@ test("the owner pairs and revokes a phone from settings", async ({ page, request
   await expect(locationAccess).not.toBeChecked();
   await expect(nameAccess).toHaveCount(0);
   await expect(manualAccess).toHaveCount(0);
+  await expect(manualTripAccess).toHaveCount(0);
   await locationAccess.click();
   await expect(locationAccess).toBeChecked();
   await expect(nameAccess).not.toBeChecked();
@@ -45,6 +47,9 @@ test("the owner pairs and revokes a phone from settings", async ({ page, request
   await expect(manualAccess).not.toBeChecked();
   await manualAccess.click();
   await expect(manualAccess).toBeChecked();
+  await expect(manualTripAccess).not.toBeChecked();
+  await manualTripAccess.click();
+  await expect(manualTripAccess).toBeChecked();
   await expect(importAccess).not.toBeChecked();
   expect((await googleAccess()).status()).toBe(403);
   await importAccess.click();
@@ -53,15 +58,18 @@ test("the owner pairs and revokes a phone from settings", async ({ page, request
   const report = await (await history()).json();
   expect(report.phone).toHaveLength(1);
   expect(report.canManageManualVisits).toBe(true);
+  expect(report.canManageManualTrips).toBe(true);
   await locationAccess.click();
   await expect(locationAccess).not.toBeChecked();
   await expect(nameAccess).toHaveCount(0);
   expect((await history()).status()).toBe(403);
   await locationAccess.click();
   await expect(manualAccess).not.toBeChecked();
+  await expect(manualTripAccess).not.toBeChecked();
   await expect(importAccess).not.toBeChecked();
   expect((await googleAccess()).status()).toBe(403);
   expect((await (await history()).json()).canManageManualVisits).toBe(false);
+  expect((await (await history()).json()).canManageManualTrips).toBe(false);
   await locationAccess.click();
   await expect(locationAccess).not.toBeChecked();
   const screenBatch = { requestId: crypto.randomUUID(), installationKey: crypto.randomUUID().replaceAll("-", "").repeat(2),

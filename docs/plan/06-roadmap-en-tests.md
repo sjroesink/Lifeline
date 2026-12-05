@@ -137,6 +137,8 @@ De overstapproef is geslaagd als de eigenaar op beide clients een bekend oud bez
 
 **Gemiste rit vastleggen.** Via **Rit toevoegen** legt de eigenaar op het web een naam, vertrek- en aankomsttijd, twee kaartpunten en eventueel een vervoerswijze vast. Een rit over middernacht verschijnt op beide dagen. Web en Android tonen beide punten en de bekende tijdsduur. GeoJSON neemt de twee punten als `MultiPoint` op. Triprevisies beschermen tegen verouderde wijzigingen. Archiefversie 17 herstelt ritten en respecteert latere wisacties, ook als de opgeslagen rit in een eerdere back-up op een andere datum viel.
 
+**Gemiste rit vastleggen op Android.** De eigenaar kan per gekoppelde telefoon apart toestemming geven om handmatige ritten toe te voegen, te bewerken en te wissen. De native serverkaart gebruikt dezelfde tijden, kaartpunten, vervoerswijzen en revisies als de webapp. Een open editor behoudt de invoer tijdens een verbindingsfout. Het intrekken van locatietoegang verwijdert het schrijfrecht. De telefoon heeft een verbinding met de eigen server nodig om de rit op te slaan.
+
 Via **Beheer → Gekoppelde telefoons** kan de eigenaar een telefoon afzonderlijk toestemming geven om handmatige bezoeken toe te voegen, te bewerken en te wissen. Dit kan op de native kaart onder **Lifeline-server**, via het LAN of Tailscale. Bewerken behoudt het oorspronkelijke registratiemoment. Gelijktijdige wijzigingen vereisen de actuele revisie. Bij het intrekken van leestoegang vervalt de beheertoestemming.
 
 ### Google-gegevens exporteren en importeren

@@ -147,6 +147,19 @@ export function MobileDevices() {
           }} />{labels.phoneLocationManualEdit}
       </label>}
       {device.locationHistoryAccess && <label className="check">
+        <input type="checkbox" checked={!!device.locationManualTripEdit} disabled={busy}
+          onChange={event => {
+            const enabled = event.target.checked;
+            void act(async () => {
+              const result = await ownerApi.PUT("/api/v1/mobile-devices/{id}/location-manual-trip-edit", {
+                params: { path: { id: device.id }, header: writeHeaders }, body: { enabled },
+              });
+              if (!result.response.ok) throw new Error("Device manual trip permission update failed.");
+              await load();
+            });
+          }} />{labels.phoneLocationManualTripEdit}
+      </label>}
+      {device.locationHistoryAccess && <label className="check">
         <input type="checkbox" checked={!!device.googleTimelineImport} disabled={busy}
           onChange={event => {
             const enabled = event.target.checked;

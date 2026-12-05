@@ -44,7 +44,7 @@ internal fun ColumnScope.ServerLocationMap(
     var search by remember { mutableStateOf(false) }
     var searchPin by remember(day, refresh) { mutableStateOf<HistoryCoordinate?>(null) }
     var calendar by remember { mutableStateOf(false) }
-    var addingVisit by remember(day, place, refresh) { mutableStateOf(false) }
+    var addingManual by remember(day, place, refresh) { mutableStateOf<ManualLocationKind?>(null) }
     var editedVisit by remember(place) { mutableStateOf<String?>(null) }
     var state by remember(day, place, refresh) { mutableStateOf<ServerLocationState<ServerLocationDay>>(ServerLocationState.Loading) }
     LaunchedEffect(day, place, refresh, lifecycle) {
@@ -70,17 +70,15 @@ internal fun ColumnScope.ServerLocationMap(
             IconButton(onClick = { calendar = true }) {
                 Icon(painterResource(R.drawable.ic_calendar), contentDescription = stringResource(R.string.server_location_calendar))
             }
-        if (current is ServerLocationState.Data && current.report.canManageManualVisits)
-            IconButton(onClick = { addingVisit = true }) {
-                Icon(painterResource(R.drawable.ic_add), contentDescription = stringResource(R.string.server_location_manual_add))
-            }
+        if (current is ServerLocationState.Data)
+            ManualLocationAddButton(ManualLocationKind.entries.filter(current.report::canManage)) { addingManual = it }
         TextButton(onClick = { refresh++ }, enabled = current != ServerLocationState.Loading) {
             Text(stringResource(R.string.server_location_reload))
         }
     }
     if (current is ServerLocationState.Data) {
         ServerLocationContent(current.report, region, trackOnly, editedVisit ?: place?.id, phone, day,
-            addingVisit, onCloseAdd = { addingVisit = false },
+            addingManual, onCloseAdd = { addingManual = null },
             onSelectPin = { searchPin = it },
             onSaved = { editedVisit = it; refresh++ },
             onCorrection = { id, nextDay ->
@@ -139,9 +137,34 @@ private fun ServerLocationState<ServerLocationDay>.zoneLabel(): String =
     if (this is ServerLocationState.Data) report.zone.id else stringResource(R.string.server_location_title)
 
 @Composable
+private fun ManualLocationAddButton(kinds: List<ManualLocationKind>, select: (ManualLocationKind) -> Unit) {
+    if (kinds.isEmpty()) return
+    var choose by remember(kinds) { mutableStateOf(false) }
+    val only = kinds.singleOrNull()
+    Box {
+        IconButton(onClick = { if (only == null) choose = true else select(only) }) {
+            Icon(painterResource(R.drawable.ic_add), contentDescription =
+                stringResource(only?.addLabel() ?: R.string.server_location_manual_choose_kind))
+        }
+        if (only == null) DropdownMenu(choose, onDismissRequest = { choose = false }) {
+            kinds.forEach { kind ->
+                DropdownMenuItem(text = { Text(stringResource(kind.addLabel())) }, onClick = {
+                    choose = false
+                    select(kind)
+                })
+            }
+        }
+    }
+}
+
+@StringRes
+private fun ManualLocationKind.addLabel() =
+    if (this == ManualLocationKind.TRIP) R.string.server_location_manual_trip_add else R.string.server_location_manual_add
+
+@Composable
 @OptIn(ExperimentalLayoutApi::class)
 private fun ColumnScope.ServerLocationContent(report: ServerLocationDay, region: OfflineRegion, trackOnly: Boolean,
-    visit: String?, phone: PhoneConnection, day: LocalDate, addingVisit: Boolean, onCloseAdd: () -> Unit, onSaved: (String) -> Unit,
+    visit: String?, phone: PhoneConnection, day: LocalDate, addingManual: ManualLocationKind?, onCloseAdd: () -> Unit, onSaved: (String) -> Unit,
     onSelectPin: (HistoryCoordinate?) -> Unit,
     onCorrection: (String, LocalDate) -> Unit, onErased: () -> Unit, showCredit: () -> Unit) {
     val initial = visit?.let { id -> report.intervals.firstOrNull {
@@ -167,12 +190,13 @@ private fun ColumnScope.ServerLocationContent(report: ServerLocationDay, region:
     val mapDescription = stringResource(R.string.server_location_map)
     var unreadable by remember(withRegion, region.generation) { mutableStateOf(false) }
 
-    if (report.canManageManualVisits && (addingVisit || manualItem != null)) {
+    val manualKind = manualItem?.manualVersion?.kind ?: addingManual
+    if (manualKind != null && report.canManage(manualKind)) {
         fun close() {
             manualItem = null
             onCloseAdd()
         }
-        ServerManualVisitEditor(phone, day, report.zone, manualItem, plotted, region.file.takeIf { withRegion },
+        ServerManualLocationEditor(phone, day, report.zone, manualKind, manualItem, plotted, region.file.takeIf { withRegion },
             onDismiss = ::close,
             onSaved = { id, nextDay -> close(); onCorrection(id, nextDay) },
             onErased = { close(); onErased() })
@@ -249,9 +273,11 @@ private fun ColumnScope.ServerLocationContent(report: ServerLocationDay, region:
                         Text(stringResource(R.string.server_location_edit_position))
                     }
                 }
-                if (report.canManageManualVisits && selectedItem.manualVersion != null) {
+                val editableKind = selectedItem.manualVersion?.kind?.takeIf(report::canManage)
+                if (editableKind != null) {
                     TextButton(onClick = { manualItem = selectedItem }) {
-                        Text(stringResource(R.string.server_location_manual_edit))
+                        Text(stringResource(if (editableKind == ManualLocationKind.TRIP) R.string.server_location_manual_trip_edit
+                            else R.string.server_location_manual_edit))
                     }
                 }
                 if (selectedItem.travelEstimate != null) TextButton(onClick = { estimateOpen = true }) {
