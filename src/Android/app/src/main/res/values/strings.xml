@@ -402,6 +402,9 @@
     <string name="screen_pair_first">Koppel je telefoon om schermtijd naar je eigen server te kunnen sturen.</string>
     <string name="screen_permission">Gebruikstoegang instellen</string>
     <string name="screen_settings_missing">Open de Android-instellingen en zoek naar Gebruikstoegang.</string>
+    <string name="screen_restricted_settings_help">Meldt Android dat Lifeline geen toegang heeft gekregen? Open App-info en kies in het menu ⋮ ‘Beperkte instellingen toestaan’. Stel daarna hier de gebruikstoegang opnieuw in.</string>
+    <string name="screen_open_app_info">App-info voor Lifeline openen</string>
+    <string name="screen_app_info_missing">Open Android-instellingen, kies Apps en tik op Lifeline.</string>
     <string name="screen_start">Schermtijd opnemen</string>
     <string name="screen_pause">Schermtijd pauzeren</string>
     <string name="screen_collect">Nu uitlezen</string>

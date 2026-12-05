@@ -2,6 +2,8 @@ package ink.roes.lifeline
 
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.net.Uri
+import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -71,6 +73,14 @@ internal fun ScreenPanel() {
 
     val settings = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         allowed = ScreenCapture.allowed(context)
+    }
+    fun openSettings(intent: Intent, fallback: Int) {
+        try {
+            settings.launch(intent)
+            notice = 0
+        } catch (_: ActivityNotFoundException) {
+            notice = fallback
+        }
     }
 
     val formatter = remember {
@@ -146,16 +156,32 @@ internal fun ScreenPanel() {
                 if (!allowed) {
                     Button(
                         onClick = {
-                            try {
-                                settings.launch(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
-                            } catch (_: ActivityNotFoundException) {
-                                notice = R.string.screen_settings_missing
-                            }
+                            openSettings(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS), R.string.screen_settings_missing)
                         },
                         modifier = Modifier.fillMaxWidth(),
                         shape = MaterialTheme.shapes.medium,
                     ) {
                         Text(stringResource(R.string.screen_permission))
+                    }
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        Text(
+                            stringResource(R.string.screen_restricted_settings_help),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        OutlinedButton(
+                            onClick = {
+                                val appInfo = Intent(
+                                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                    Uri.fromParts("package", context.packageName, null),
+                                )
+                                openSettings(appInfo, R.string.screen_app_info_missing)
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = MaterialTheme.shapes.medium,
+                        ) {
+                            Text(stringResource(R.string.screen_open_app_info))
+                        }
                     }
                 } else if (cursor == null) {
                     Button(
