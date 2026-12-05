@@ -243,6 +243,10 @@ class ServerLocationMapTest {
                     }
                 }
                 assertEquals("Europe/Amsterdam", report.zone.id)
+                fun openSearch(trip: Boolean = false) {
+                    if (report.hasTripSearch) click(app.getString(R.string.server_location_search_submit))
+                    click(app.getString(if (trip) R.string.server_trip_search else R.string.server_location_search))
+                }
                 assertTrue(report.intervals.any { it.name == "Fixture meeting point" && it.paths.size == 1 })
                 assertTrue(report.intervals.any { it.kind == HistoryKind.PHONE })
                 if (args.getString("expectManualTrip") == "true") {
@@ -427,7 +431,7 @@ class ServerLocationMapTest {
                     click(app.getString(R.string.map_done))
                 }
                 if (expectSearch) {
-                    click(app.getString(R.string.server_location_search))
+                    openSearch()
                     waitFor(app.getString(R.string.server_location_search_name))
                     val searchField = requireNotNull(findNode { it.className == "android.widget.EditText" })
                     assertTrue(searchField.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply {
@@ -489,9 +493,21 @@ class ServerLocationMapTest {
                         waitFor(app.getString(R.string.travel_train) + " ·")
                     }
                 }
+                if (args.getString("expectTripSearch") == "true") {
+                    assertTrue(report.hasTripSearch)
+                    openSearch(trip = true)
+                    waitFor(app.getString(R.string.server_trip_search_name))
+                    setEditorName("two pins")
+                    click(app.getString(R.string.server_trip_search_all_modes))
+                    click(app.getString(R.string.server_location_ferry))
+                    click(app.getString(R.string.server_location_search_submit))
+                    click("Fixture trip with two pins")
+                    waitFor("Fixture trip with two pins ·")
+                    assertNull(find(app.getString(R.string.server_trip_search_name)))
+                }
                 if (expectLongSearch) {
                     val place = "Fixture island return"
-                    click(app.getString(R.string.server_location_search))
+                    openSearch()
                     waitFor(app.getString(R.string.server_location_search_name))
                     val field = requireNotNull(findNode { it.className == "android.widget.EditText" })
                     assertTrue(field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply {
@@ -570,14 +586,14 @@ class ServerLocationMapTest {
                     }
                     if (args.getString("expectNearbySearch") == "true") {
                         click(name)
-                        click(app.getString(R.string.server_location_search))
+                        openSearch()
                         click(app.getString(R.string.server_location_search_near_pin))
                         click(app.getString(R.string.server_location_search_submit))
                         click("Fixture recorded Android stop")
                         waitFor("Fixture recorded Android stop ·")
                     }
                     if (args.getString("expectFreeMapSearch") == "true") {
-                        click(app.getString(R.string.server_location_search))
+                        openSearch()
                         click(app.getString(R.string.server_location_search_pick_on_map))
                         click(app.getString(R.string.server_location_search_use_map_point))
                         waitFor(app.getString(R.string.server_location_search_near_map_point))

@@ -21,6 +21,7 @@ internal sealed record LocationTimelineDay(DateOnly Day, string Zone, bool Local
     public bool HasLocationCalendar => true;
     public bool HasNearbyVisitSearch => true;
     public bool HasNearbyVisitSearchRadius => true;
+    public bool HasTripSearch => true;
 }
 
 internal static class LocationTimeline
@@ -35,6 +36,7 @@ internal static class LocationTimeline
         api.MapGet("/location-history/basemap.pmtiles", Basemap).WithBinaryDownload("application/octet-stream").Produces(404);
         LocationCalendar.Map(api);
         LocationSearch.Map(api);
+        LocationTripSearch.Map(api);
         LocationVisitNames.Map(api);
         LocationTripModes.Map(api);
         ManualLocationVisits.Map(api);
@@ -47,6 +49,7 @@ internal static class LocationTimeline
         mobile.MapGet("/location-history/day", MobileDay).ExcludeFromDescription();
         LocationCalendar.MapMobile(mobile);
         LocationSearch.MapMobile(mobile);
+        LocationTripSearch.MapMobile(mobile);
         LocationVisitNames.MapMobile(mobile);
         LocationTripModes.MapMobile(mobile);
         ManualLocationVisits.MapMobile(mobile);
@@ -88,7 +91,8 @@ internal static class LocationTimeline
     {
         if (visit != null && !LocationSearch.IsVisitId(visit) && !LocationSearch.IsPhoneStopId(visit) &&
             !LocationVisitNames.IsNameId(visit) && ManualLocationVisits.FocusId(visit) == null &&
-            ManualLocationTrips.FocusId(visit) == null)
+            ManualLocationTrips.FocusId(visit) == null && !LocationTripSearch.IsPhoneTripId(visit) &&
+            !LocationTripModes.IsCorrectionId(visit))
             throw new ArgumentException("Invalid location timeline identifier.");
         var (start, end) = RouteTracks.Bounds(day, day, zone);
         var google = await GoogleTimelineImport.ReadDay(day, zone, start, end, c, tx, ct, visit);
@@ -130,6 +134,17 @@ internal static class LocationTimeline
         var (phones, truncated) = await ReadPhones(start, end, c, tx, ct);
         var names = await LocationVisitNames.PhoneNames(start - ContextMs, end + ContextMs, c, tx, ct);
         return LocationActivity.Infer(truncated ? [] : phones, names, [], start, end, places, includeTravel: false);
+    }
+
+    internal static async Task<(IReadOnlyList<LocationActivityInterval> Trips, bool Truncated)> ReadPhoneTrips(DateOnly day,
+        TimeZoneInfo zone, NpgsqlConnection c, NpgsqlTransaction tx, CancellationToken ct)
+    {
+        var (start, end) = RouteTracks.Bounds(day, day, zone);
+        var (phones, truncated) = await ReadPhones(start, end, c, tx, ct);
+        var modes = await LocationTripModes.PhoneModes(start - ContextMs, end + ContextMs, c, tx, ct);
+        var trips = LocationActivity.Infer(truncated ? [] : phones, [], modes, start, end)
+            .Where(item => item.Kind == "trip").ToArray();
+        return (trips, truncated);
     }
 
     static async Task<(IReadOnlyList<PhoneLocationPoint> Points, bool Truncated)> ReadPhones(long start, long end,

@@ -335,7 +335,7 @@ internal static class GoogleTimelineImport
                 LEFT JOIN location_visit_names n ON n.google_id=v.id
                 LEFT JOIN location_trip_modes m ON m.google_id=v.id
                 WHERE n.arrival_ms IS NULL OR {LocationVisitNames.CorrectedRange} && int8range(@start,@end,'[)')
-                ORDER BY coalesce(kind='visit' AND v.id=CAST(@focus AS text),false) DESC,
+                ORDER BY coalesce(kind IN ('visit','trip') AND v.id=CAST(@focus AS text),false) DESC,
                     (kind IN ('visit','trip')) DESC,coalesce(n.arrival_ms,v.start_ms),v.id LIMIT @limit
             ) day_record
             """;

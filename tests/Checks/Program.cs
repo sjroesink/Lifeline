@@ -844,6 +844,7 @@ try
         await EventSearchChecks.Run(http, sql);
         await JournalTotalChecks.Run(http, sql, db);
         await CaffeineSleepChecks.Run(http, sql, garmin);
+        await LocationTripSearchChecks.Run(http, sql);
         if ((await http.GetAsync("/mcp")).StatusCode != HttpStatusCode.NotFound)
             throw new Exception("HTTP MCP must be off by default.");
         await McpHttpChecks.Run();

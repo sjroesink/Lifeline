@@ -86,6 +86,7 @@ internal sealed class ManualLocationTripChecks
     {
         const string mobilePath = "/api/mobile/v1/" + Path;
         const string mobileDay = "/api/mobile/v1/location-history/day?day=" + DayBefore;
+        const string mobileSearch = "/api/mobile/v1/location-history/trips/search";
         const string tripGrant = "location-manual-trip-edit";
         var edit = new ManualTripEdit(Guid.NewGuid(), "Fixture mobile trip visibility", Start, End, 52.01, 5.05, 52.02, 5.06);
         var trip = await Save(owner, edit);
@@ -93,7 +94,9 @@ internal sealed class ManualLocationTripChecks
             (await owner.PutAsJsonAsync($"mobile-devices/{deviceId}/{setting}", new LocationHistoryAccess(enabled))).StatusCode;
 
         using var unauthorizedWrite = await phone.PostAsJsonAsync("/api/v1/" + Path, edit);
+        var search = new TripSearchQuery(Term: edit.Name);
         if (unauthorizedWrite.StatusCode != HttpStatusCode.Unauthorized ||
+            (await phone.PostAsJsonAsync(mobileSearch, search)).StatusCode != HttpStatusCode.Forbidden ||
             await Permission(tripGrant, true) != HttpStatusCode.Conflict ||
             await Permission("location-history", true) != HttpStatusCode.NoContent ||
             await Permission("location-manual-edit", true) != HttpStatusCode.NoContent ||
@@ -101,7 +104,9 @@ internal sealed class ManualLocationTripChecks
             await Delete(phone, trip.Id, trip.Revision, mobilePath) != HttpStatusCode.Forbidden)
             throw new Exception("Editing manual visits does not grant writes to manual trips.");
         var readOnly = (await phone.GetFromJsonAsync<LocationTimelineDay>(mobileDay))!;
-        if (readOnly.CanManageManualTrips || !readOnly.ManualTrips!.Contains(trip) ||
+        using var allowedSearch = await phone.PostAsJsonAsync(mobileSearch, search);
+        if ((await allowedSearch.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<TripSearchPage>())?.Trips.Single().Name != trip.Name ||
+            readOnly.CanManageManualTrips || !readOnly.ManualTrips!.Contains(trip) ||
             await Permission(tripGrant, true) != HttpStatusCode.NoContent ||
             !(await phone.GetFromJsonAsync<LocationTimelineDay>(mobileDay))!.CanManageManualTrips)
             throw new Exception("The mobile report advertises manual trip editing only after the owner grants it.");

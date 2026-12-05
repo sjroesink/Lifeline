@@ -240,6 +240,55 @@ test("the owner records, corrects and erases a missed trip with two map points",
   await expect(report.getByText(labels.locationDayEmpty)).toBeVisible();
 });
 
+test("the owner searches imported and named trips and opens the retained day", async ({ page }) => {
+  const railDay = "2004-10-31";
+  const manualDay = "2001-08-23";
+  const headers = { "X-Life-Request": "1", "Content-Type": "application/json" };
+  await page.goto("/");
+  const google = "/api/v1/location-history/google/";
+  const data = JSON.stringify({ semanticSegments: [{
+    startTime: railDay + "T02:15:00+02:00", endTime: railDay + "T02:15:00+01:00",
+    activity: { start: { latLng: "51.9°, 5.2°" }, end: { latLng: "52°, 5.3°" }, topCandidate: { type: "IN_TRAIN" } },
+  }] });
+  const preview = await page.request.post(google + "preview", { headers, data });
+  expect(preview.ok()).toBe(true);
+  const { digest } = await preview.json();
+  expect((await page.request.post(google + "import", { headers: { ...headers, "If-Match": `"${digest}"` }, data })).ok()).toBe(true);
+  const manual = await page.request.post("/api/v1/location-history/manual-trips", { headers, data: {
+    id: crypto.randomUUID(), name: "Fixture trip to the market", startMs: Date.parse(manualDay + "T12:00:00Z"),
+    endMs: Date.parse(manualDay + "T13:00:00Z"), latitude: 51.9, longitude: 5.2, endLatitude: 52, endLongitude: 5.3, mode: "CYCLING",
+  } });
+  expect(manual.ok()).toBe(true);
+
+  await page.getByRole("button", { name: labels.timeline, exact: true }).click();
+  const date = page.getByLabel(labels.timelineDate);
+  await date.fill("2001-08-24");
+  const section = page.getByRole("region", { name: labels.locationTimeline });
+  const trips = section.locator("details").filter({ has: page.getByText(labels.locationTripSearch, { exact: true }) });
+  await trips.getByText(labels.locationTripSearch, { exact: true }).click();
+  const form = trips.getByRole("form");
+  await form.getByLabel(labels.locationTripSearchSource).selectOption("google");
+  await form.getByLabel(labels.locationTripSearchMode).selectOption("IN_TRAIN");
+  await form.getByLabel(labels.locationTripSearchFrom).fill(railDay);
+  await form.getByLabel(labels.locationTripSearchTo).fill(railDay);
+  await form.getByRole("button", { name: labels.locationSearchSubmit }).click();
+  const train = trips.getByRole("button", { name: /Trein/ });
+  await expect(train).toContainText(/02:15 GMT\+2.*02:15 GMT\+1/);
+  await train.click();
+  await expect(date).toHaveValue(railDay);
+  await expect(section.locator(".location-google-trip button")).toHaveAttribute("aria-pressed", "true");
+
+  await form.getByLabel(labels.locationTripSearchSource).selectOption("manual");
+  await form.getByLabel(labels.locationTripSearchMode).selectOption("CYCLING");
+  await form.getByLabel(labels.locationTripSearchFrom).fill(manualDay);
+  await form.getByLabel(labels.locationTripSearchTo).fill(manualDay);
+  await form.getByLabel(labels.locationTripSearchName).fill("market");
+  await form.getByRole("button", { name: labels.locationSearchSubmit }).click();
+  await trips.getByRole("button", { name: /Fixture trip to the market/ }).click();
+  await expect(date).toHaveValue(manualDay);
+  await expect(section.locator(".location-manual-trip button")).toHaveAttribute("aria-pressed", "true");
+});
+
 test("the owner moves the search pin freely and widens the radius", async ({ page }) => {
   const day = "2000-05-07";
   const otherDay = "2000-04-04";

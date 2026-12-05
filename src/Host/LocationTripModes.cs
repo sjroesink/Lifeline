@@ -25,6 +25,8 @@ internal static class LocationTripModes
     };
 
     internal static bool IsSupported(string mode) => Options.Contains(mode);
+    internal static bool IsCorrectionId(string? value) => value is { Length: 37 } && value.StartsWith("mode-", StringComparison.Ordinal)
+        && Guid.TryParseExact(value.AsSpan(5), "N", out _);
 
     internal static void Map(RouteGroupBuilder owner) =>
         owner.MapPost(Path, SaveOwner).WithMetadata(new RequestSizeLimitAttribute(4096))

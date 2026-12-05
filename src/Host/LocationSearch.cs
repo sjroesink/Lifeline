@@ -35,7 +35,7 @@ internal static class LocationSearch
         """;
     internal sealed record Row(string Id, string? Name, long StartMs, long EndMs);
     // A null ID resumes strictly before the first day already checked, even if it had no visits.
-    sealed record Position(long StartMs, string? Id);
+    internal sealed record Position(long StartMs, string? Id);
 
     internal static void Map(RouteGroupBuilder owner) =>
         owner.MapPost(Path, Search).WithMetadata(new RequestSizeLimitAttribute(8192)).Produces(400);
@@ -87,7 +87,9 @@ internal static class LocationSearch
             : JsonSerializer.Serialize(new { near = near.Radius == LocationPlaceNames.RadiusMeters ? near with { RadiusMeters = null } : near,
                 from, to, zone.Id });
         var protector = protection.CreateProtector(near == null ? "location-search-v1" : "location-nearby-v1", scope);
-        var position = query.Cursor == null ? null : Decode(protector, query.Cursor);
+        var position = query.Cursor == null ? null : Decode(protector, query.Cursor, value => value.StartMs >= 0 &&
+            (value.Id == null || IsVisitId(value.Id) || IsPhoneStopId(value.Id) ||
+                LocationVisitNames.IsNameId(value.Id) || ManualLocationVisits.FocusId(value.Id) != null));
         // Older Android builds only render a continuation after a nonempty page.
         var legacyRange = query.From != null && query.To != null && to.DayNumber - from.DayNumber < LegacyPhoneSearchDays;
         var (phoneRows, searchedFrom) = near != null || (query.IncludePhoneNames && (fullHistory || legacyRange))
@@ -131,7 +133,7 @@ internal static class LocationSearch
         return new(zone.Id, matches, next != null ? protector.Protect(JsonSerializer.Serialize(next)) : null);
     }
 
-    static DateOnly DayAt(long at, TimeZoneInfo zone) =>
+    internal static DateOnly DayAt(long at, TimeZoneInfo zone) =>
         DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTimeOffset.FromUnixTimeMilliseconds(at), zone).Date);
 
     static async Task<(Row[] Rows, long? SearchedFrom)> PhoneVisits(string term, LocationSearchCenter? near, long start, long end,
@@ -210,22 +212,20 @@ internal static class LocationSearch
         return (matches.Values.ToArray(), searchedFrom);
     }
 
-    static Position Decode(IDataProtector protector, string cursor)
+    internal static Position Decode(IDataProtector protector, string cursor, Func<Position, bool> valid)
     {
         if (cursor.Length is > 0 and <= 4096)
         {
             try
             {
                 var position = JsonSerializer.Deserialize<Position>(protector.Unprotect(cursor));
-                if (position != null && position.StartMs >= 0 &&
-                    (position.Id == null || IsVisitId(position.Id) || IsPhoneStopId(position.Id) ||
-                        LocationVisitNames.IsNameId(position.Id) || ManualLocationVisits.FocusId(position.Id) != null))
+                if (position != null && valid(position))
                     return position;
             }
             catch (CryptographicException) { }
             catch (JsonException) { }
         }
-        throw new ArgumentException("Invalid cursor for this place search.");
+        throw new ArgumentException("Invalid cursor for this location search.");
     }
 
     internal static bool IsVisitId(string? value) => value is { Length: 64 } && value.All(Uri.IsHexDigit);

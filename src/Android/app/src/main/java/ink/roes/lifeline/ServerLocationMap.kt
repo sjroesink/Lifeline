@@ -27,6 +27,8 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.coroutines.awaitCancellation
 
+private enum class LocationSearchType { PLACE, TRIP }
+
 @Composable
 internal fun ColumnScope.ServerLocationMap(
     day: LocalDate,
@@ -41,7 +43,8 @@ internal fun ColumnScope.ServerLocationMap(
     val context = LocalContext.current.applicationContext
     val phone = remember(context) { PhoneConnection(context) }
     var refresh by remember { mutableIntStateOf(0) }
-    var search by remember { mutableStateOf(false) }
+    var search by remember { mutableStateOf<LocationSearchType?>(null) }
+    var searchMenu by remember { mutableStateOf(false) }
     var searchPin by remember(day, refresh) { mutableStateOf<HistoryCoordinate?>(null) }
     var calendar by remember { mutableStateOf(false) }
     var addingManual by remember(day, place, refresh) { mutableStateOf<ManualLocationKind?>(null) }
@@ -63,8 +66,22 @@ internal fun ColumnScope.ServerLocationMap(
         verticalAlignment = Alignment.CenterVertically) {
         Text(current.zoneLabel(), modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
             style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (current is ServerLocationState.Data) TextButton(onClick = { search = true }) {
-            Text(stringResource(R.string.server_location_search))
+        if (current is ServerLocationState.Data) {
+            if (current.report.hasTripSearch) Box {
+                TextButton(onClick = { searchMenu = true }) { Text(stringResource(R.string.server_location_search_submit)) }
+                DropdownMenu(searchMenu, onDismissRequest = { searchMenu = false }) {
+                    DropdownMenuItem(text = { Text(stringResource(R.string.server_location_search)) }, onClick = {
+                        searchMenu = false
+                        search = LocationSearchType.PLACE
+                    })
+                    DropdownMenuItem(text = { Text(stringResource(R.string.server_trip_search)) }, onClick = {
+                        searchMenu = false
+                        search = LocationSearchType.TRIP
+                    })
+                }
+            } else TextButton(onClick = { search = LocationSearchType.PLACE }) {
+                Text(stringResource(R.string.server_location_search))
+            }
         }
         if (current is ServerLocationState.Data && current.report.hasLocationCalendar)
             IconButton(onClick = { calendar = true }) {
@@ -89,22 +106,27 @@ internal fun ColumnScope.ServerLocationMap(
                 openDay(day)
                 refresh++
             }, showCredit = showCredit)
-        if (search) {
+        fun openResult(match: PlaceSearchMatch) {
+            search = null
+            editedVisit = null
+            if (place == match) refresh++ else openPlace(match)
+        }
+        fun accessLost(denied: ServerLocationState<Nothing>) {
+            search = null
+            state = denied
+        }
+        if (search == LocationSearchType.PLACE) {
             val searchMap = remember(current.report, region, trackOnly) {
                 current.report.takeIf { it.hasNearbyVisitSearch }?.let { report ->
                     PlaceSearchMap(report.intervals + report.positions, region.file.takeIf { region.installed && !trackOnly },
                         report.hasNearbyVisitSearchRadius)
                 }
             }
-            ServerPlaceSearch(phone, day, searchPin, searchMap, onOpen = { match ->
-                search = false
-                editedVisit = null
-                if (place == match) refresh++ else openPlace(match)
-            }, onDismiss = { search = false }, onAccessLost = { denied ->
-                search = false
-                state = denied
-            })
+            ServerPlaceSearch(phone, day, searchPin, searchMap, onOpen = ::openResult,
+                onDismiss = { search = null }, onAccessLost = ::accessLost)
         }
+        if (search == LocationSearchType.TRIP) ServerTripSearch(phone, day, onOpen = ::openResult,
+            onDismiss = { search = null }, onAccessLost = ::accessLost)
         if (calendar) ServerLocationCalendar(phone, day, lifecycle, current.report.previousRecordedDay,
             current.report.nextRecordedDay, onDay = { next ->
             calendar = false
@@ -442,9 +464,9 @@ private fun ServerTravelEstimateDialog(estimate: TravelEstimateInfo, zone: ZoneI
 
 private fun HistoryItem.times(zone: ZoneId) = historyTimes(displayStart, displayEnd, zone)
 
-internal fun historyTimes(startMs: Long, endMs: Long, zone: ZoneId): String {
+internal fun historyTimes(startMs: Long, endMs: Long, zone: ZoneId, includeYear: Boolean = false): String {
     val locale = Locale.getDefault()
-    val day = DateTimeFormatter.ofPattern("d MMM", locale).withZone(zone)
+    val day = DateTimeFormatter.ofPattern(if (includeYear) "d MMM uuuu" else "d MMM", locale).withZone(zone)
     val clock = DateTimeFormatter.ofPattern("HH:mm O", locale).withZone(zone)
     val start = Instant.ofEpochMilli(startMs)
     val end = Instant.ofEpochMilli(endMs)

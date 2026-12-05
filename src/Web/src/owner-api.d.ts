@@ -4365,6 +4365,68 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/location-history/trips/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-Life-Request": "1";
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["TripSearchQuery"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["TripSearchPage"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Owner sign-in required. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Request header missing or invalid. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/location-history/visit-name": {
         parameters: {
             query?: never;
@@ -6994,6 +7056,7 @@ export interface components {
             hasLocationCalendar?: boolean;
             hasNearbyVisitSearch?: boolean;
             hasNearbyVisitSearchRadius?: boolean;
+            hasTripSearch?: boolean;
             hours?: null | components["schemas"]["LocationHourPresence"][];
             localBasemap: boolean;
             manualTrips?: null | components["schemas"]["ManualLocationTrip"][];
@@ -7659,6 +7722,35 @@ export interface components {
             /** Format: uuid */
             revision: null | string;
             tripId: string;
+        };
+        TripSearchMatch: {
+            /** Format: date */
+            day: string;
+            /** Format: int64 */
+            endMs: number | string;
+            id: string;
+            mode: string;
+            modeCorrected: boolean;
+            name: null | string;
+            source: string;
+            /** Format: int64 */
+            startMs: number | string;
+        };
+        TripSearchPage: {
+            nextCursor: null | string;
+            trips: components["schemas"]["TripSearchMatch"][];
+            truncated: boolean;
+            zone: string;
+        };
+        TripSearchQuery: {
+            cursor?: null | string;
+            /** Format: date */
+            from?: null | string;
+            mode?: null | string;
+            source?: null | string;
+            term?: null | string;
+            /** Format: date */
+            to?: null | string;
         };
         VisitName: {
             /** Format: int64 */

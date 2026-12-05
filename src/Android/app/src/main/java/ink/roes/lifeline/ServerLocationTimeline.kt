@@ -122,6 +122,7 @@ internal data class ServerLocationDay(
     val nextRecordedDay: LocalDate?,
     val hours: List<LocationHourPresence>,
     val canManageManualTrips: Boolean,
+    val hasTripSearch: Boolean,
 ) {
     fun canManage(kind: ManualLocationKind) = when (kind) {
         ManualLocationKind.VISIT -> canManageManualVisits
@@ -252,7 +253,7 @@ internal data class ServerLocationDay(
                     if (start !in -86_400_000L..253402300799999L || end <= start || end > start + 3_600_000L) null
                     else LocationHourPresence(start, end, row.optBoolean("google"), row.optBoolean("phone"),
                         row.optBoolean("erased"), row.optBoolean("manual"))
-                }.toList(), body.optBoolean("canManageManualTrips"))
+                }.toList(), body.optBoolean("canManageManualTrips"), body.optBoolean("hasTripSearch"))
         }
 
         private data class TrackSample(val kind: HistoryKind, val at: Long, val point: HistoryCoordinate, val gap: Boolean)
@@ -273,10 +274,6 @@ internal data class ServerLocationDay(
             return segments
         }
 
-        private fun JSONObject.objects(key: String): Sequence<JSONObject> = (optJSONArray(key) ?: JSONArray()).let { rows ->
-            (0 until rows.length()).asSequence().mapNotNull(rows::optJSONObject)
-        }
-        private fun JSONObject.text(key: String) = (opt(key) as? String)?.takeIf(String::isNotBlank)
         private fun JSONObject.millis(key: String) = optLong(key, -1).takeIf { it in 0..253402300799999L }
         private fun JSONObject.offsets(): SourceOffsets? {
             val first = optString("startOffsetMinutes").toIntOrNull()?.takeIf { it in -840..840 } ?: return null
@@ -290,6 +287,12 @@ internal data class ServerLocationDay(
         }
     }
 }
+
+private fun JSONObject.objects(key: String): Sequence<JSONObject> = (optJSONArray(key) ?: JSONArray()).let { rows ->
+    (0 until rows.length()).asSequence().mapNotNull(rows::optJSONObject)
+}
+
+private fun JSONObject.text(key: String) = (opt(key) as? String)?.takeIf(String::isNotBlank)
 
 internal sealed interface ServerLocationState<out T> {
     data class Data<T>(val report: T) : ServerLocationState<T>
@@ -346,6 +349,28 @@ internal suspend fun loadServerPlaceSearch(phone: PhoneConnection, term: String?
             .put("radiusMeters", radiusMeters))
         MobileApi.locationSearch(origin, token, criteria)
     }, PlaceSearchPage::read)
+
+internal data class TripSearchCriteria(val term: String?, val from: LocalDate?, val to: LocalDate?, val mode: String?, val source: String?)
+
+internal data class ServerTripMatch(val place: PlaceSearchMatch, val endMs: Long, val source: String, val mode: String, val corrected: Boolean)
+
+internal data class ServerTripSearchPage(val zone: ZoneId, val trips: List<ServerTripMatch>, val nextCursor: String?, val truncated: Boolean) {
+    companion object {
+        fun read(body: JSONObject) = ServerTripSearchPage(ZoneId.of(body.getString("zone")),
+            body.objects("trips").map { row ->
+                val match = PlaceSearchMatch(row.getString("id"), row.text("name"), LocalDate.parse(row.getString("day")), row.getLong("startMs"))
+                ServerTripMatch(match, row.getLong("endMs"), row.getString("source"), row.getString("mode"),
+                    row.optBoolean("modeCorrected"))
+            }.toList(), body.text("nextCursor"), body.optBoolean("truncated"))
+    }
+}
+
+internal suspend fun loadServerTripSearch(phone: PhoneConnection, criteria: TripSearchCriteria, cursor: String?) =
+    fetchServerLocation(phone, { origin, token ->
+        val query = JSONObject().put("term", criteria.term).put("from", criteria.from?.toString())
+            .put("to", criteria.to?.toString()).put("mode", criteria.mode).put("source", criteria.source).put("cursor", cursor)
+        MobileApi.tripSearch(origin, token, query)
+    }, ServerTripSearchPage::read)
 
 internal suspend fun saveServerVisitName(phone: PhoneConnection, day: LocalDate, id: String, name: String?, revision: String?,
     reuseName: Boolean?) =

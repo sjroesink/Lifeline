@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { ownerApi, requireData } from "./data";
 import { LocationSearch, type PlaceSearchMap } from "./LocationSearch";
+import { TripSearch } from "./TripSearch";
 import { LocationCalendar } from "./LocationCalendar";
 import { LocationCorrectionEditor } from "./LocationCorrectionEditor";
 import { LocationVisitNameEditor } from "./LocationVisitNameEditor";
@@ -60,6 +61,7 @@ export function LocationTimeline({
         open={openVisit}
         map={searchMap?.day === day ? searchMap : undefined}
       />
+      <TripSearch key={`trips-${historyRevision}`} open={openVisit} />
       <LocationDayContent
         key={day}
         day={day}
@@ -136,6 +138,8 @@ function LocationDayContent({
       (item) =>
         item.id === target.id ||
         item.visitId === target.id ||
+        item.tripId === target.id ||
+        item.tripMode?.id === target.id ||
         item.visitName?.id === target.id,
     );
   useEffect(() => {
