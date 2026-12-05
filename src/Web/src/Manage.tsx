@@ -18,6 +18,7 @@ import { BackupStatusPanel } from "./BackupStatusPanel";
 import { SourceCoverage } from "./SourceCoverage";
 import { GarminAccount } from "./GarminAccount";
 import { GarminFileImport } from "./GarminFiles";
+import { GoogleTimelineImport } from "./GoogleTimeline";
 import { MobileDevices } from "./MobileDevices";
 import { HomeFieldSelector, homeFields, mainState } from "./HomeFieldSelector";
 import { HomeEntityMapping } from "./HomeEntityMapping";
@@ -159,11 +160,13 @@ export function Manage({
   types,
   refreshTypes,
   logout,
+  openDay,
 }: {
   zone: string;
   types: EntryType[];
   refreshTypes: () => Promise<void>;
   logout: () => Promise<void>;
+  openDay: (day: string) => void;
 }) {
   const today = localDate(new Date(), zone);
   const [sources, setSources] = useState<Source[]>([]),
@@ -779,6 +782,7 @@ export function Manage({
         </details>
       </section>
       <GarminFileImport onImport={load} />
+      <GoogleTimelineImport openDay={openDay} />
       <ReportShare sources={sources} types={types} today={today} />
     </>
   );

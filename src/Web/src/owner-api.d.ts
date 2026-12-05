@@ -3347,6 +3347,110 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/location-history/google/{operation}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    /** @description Import requires the quoted digest of the previewed file. */
+                    "If-Match"?: string;
+                    "X-Life-Request": "1";
+                };
+                path: {
+                    operation: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": string;
+                    "application/octet-stream": string;
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["GoogleTimelineInventory"];
+                    };
+                };
+                /** @description Owner sign-in required. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Request header missing or invalid. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/location-history/google/day": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query: {
+                    day: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["GoogleTimelineDay"];
+                    };
+                };
+                /** @description Owner sign-in required. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/login": {
         parameters: {
             query?: never;
@@ -4903,6 +5007,73 @@ export interface components {
         };
         GarminAccountStatus: {
             configured: boolean;
+        };
+        GoogleTimelineDay: {
+            /** Format: date */
+            day: string;
+            records: components["schemas"]["GoogleTimelineRecord"][];
+            truncated: boolean;
+            zone: string;
+        };
+        GoogleTimelineInventory: {
+            /** Format: int64 */
+            conflicts: number | string;
+            digest: string;
+            /** Format: int64 */
+            duplicates: number | string;
+            /** Format: int64 */
+            excluded: number | string;
+            /** Format: date */
+            from: null | string;
+            /** Format: int64 */
+            importable: number | string;
+            /** Format: int64 */
+            pathPoints: number | string;
+            /** Format: int64 */
+            positions: number | string;
+            /** Format: int64 */
+            skipped: number | string;
+            /** Format: date */
+            to: null | string;
+            /** Format: int64 */
+            trips: number | string;
+            /** Format: int64 */
+            visits: number | string;
+        };
+        GoogleTimelineRecord: {
+            /** Format: double */
+            accuracyMeters: null | number | string;
+            /** Format: double */
+            altitudeMeters: null | number | string;
+            category: null | string;
+            /** Format: double */
+            distanceMeters: null | number | string;
+            /** Format: double */
+            endLatitude: null | number | string;
+            /** Format: double */
+            endLongitude: null | number | string;
+            /** Format: int64 */
+            endMs: number | string;
+            /** Format: int16 */
+            endOffsetMinutes: number | string;
+            gapBefore: boolean;
+            id: string;
+            kind: string;
+            /** Format: double */
+            latitude: null | number | string;
+            /** Format: double */
+            longitude: null | number | string;
+            placeId: null | string;
+            placeName: null | string;
+            /** Format: double */
+            probability: null | number | string;
+            /** Format: double */
+            speedMetersPerSecond: null | number | string;
+            /** Format: int64 */
+            startMs: number | string;
+            /** Format: int16 */
+            startOffsetMinutes: number | string;
+            trackId: null | string;
         };
         HomeEntityPeriod: {
             entity: string;

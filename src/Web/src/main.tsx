@@ -47,6 +47,7 @@ import { JournalFinder } from "./JournalFinder";
 import { RecipeServing } from "./RecipeServing";
 import { RecipeLibrary } from "./RecipeLibrary";
 import { DayActivities } from "./GarminFiles";
+import { GoogleLocationDay } from "./GoogleTimeline";
 import { NightSensorHistory, nightTime } from "./NightSensorHistory";
 import { MissingNightHrv } from "./MissingNightHrv";
 import { SleepCorrection } from "./SleepCorrection";
@@ -712,6 +713,7 @@ function App() {
         {page === "timeline" && (
           <>
             <DayActivities day={day} zone={zone} />
+            <GoogleLocationDay key={day} day={day} />
             <JournalFinder
               day={day}
               types={types}
@@ -747,6 +749,10 @@ function App() {
             types={types}
             refreshTypes={refreshTypes}
             logout={logout}
+            openDay={(selectedDay) => {
+              pickDay(selectedDay);
+              setPage("timeline");
+            }}
           />
         )}
       </main>

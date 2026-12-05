@@ -339,6 +339,12 @@ Use **Meetinstellingen** while paused to set each interval and the two battery t
 
 Build from `src/Android` with JDK 17, Android SDK Platform 35 and `./gradlew :app:assembleDebug` (Windows: `.\gradlew.bat :app:assembleDebug`). The APK is written to `app/build/outputs/apk/debug/app-debug.apk` and uses a separate debug application ID. Run `./gradlew :app:connectedDebugAndroidTest` on a disposable Android 12+ emulator to verify two independent notification actions. These tests write synthetic entries to the test device.
 
+### Import Google Maps Timeline from Android
+
+On the phone that holds the history, open Android **Instellingen → Locatie → Locatieservices → Tijdlijn** and export the Timeline data to a file. In Lifeline, open **Beheer → Google Maps-tijdlijn importeren**, select that JSON file and choose **Voorvertoning maken**. Review the date range and counts before confirming. The importer accepts the Android device format with `semanticSegments` and `rawSignals`. [Google Timeline export instructions](https://support.google.com/maps/answer/6258979?co=GENIE.Platform%3DAndroid&hl=nl)
+
+The preview identifies exact duplicates and conflicting visits or trips with the same times. Confirmation writes the eligible records to your Lifeline server in one transaction. Look for visits and trips on the selected day under **Tijdlijn → Locaties uit Google Maps-tijdlijn**. Google place and activity classifications remain source estimates. Route points and reported coordinates are stored separately from trip endpoints. Wi-Fi scan records are skipped. The portable archive includes this location data from version 9. **Beheer → Telefoonroutes → Periode wissen** also removes Google records in that period, including any visits or trips that overlap it. The exclusion applies to subsequent imports and restores.
+
 ### Signed Android releases
 
 The installable package is `ink.roes.lifeline`. Android asks you to confirm installation when opening its APK on your phone. The preview package `ink.roes.lifeline.debug` has its own journal and pairing. A production update uses the same package and signing certificate as the previous production version. [Android app signing](https://developer.android.com/studio/publish/app-signing)
