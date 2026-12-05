@@ -265,7 +265,9 @@ internal static class GoogleTimelineImport
                     route_evidence AS "routeEvidence",
                     CASE WHEN n.id IS NOT NULL THEN jsonb_build_object(
                         'id','named-'||replace(n.id::text,'-',''),'name',n.name,'revision',n.revision,
-                        'arrivalMs',n.arrival_ms,'departureMs',n.departure_ms) END AS "visitName",
+                        'arrivalMs',n.arrival_ms,'departureMs',n.departure_ms,
+                        'position',CASE WHEN n.corrected_latitude IS NOT NULL THEN
+                            jsonb_build_object('latitude',n.corrected_latitude,'longitude',n.corrected_longitude) END) END AS "visitName",
                     CASE WHEN m.id IS NOT NULL THEN jsonb_build_object(
                         'id','mode-'||replace(m.id::text,'-',''),'mode',m.mode,'revision',m.revision) END AS "tripMode"
                 FROM within_day v LEFT JOIN google_timeline_evidence ON v.id=record_id

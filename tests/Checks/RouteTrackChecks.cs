@@ -185,17 +185,26 @@ static class RouteTrackChecks
         var renamed = (await mobileEdit.Content.ReadFromJsonAsync<VisitName>())!;
         var timing = new VisitTimeEdit(new(2026, 4, 5), named.Id, At(1450), At(1460), renamed.Revision);
         const string mobileTime = "/api/mobile/v1/location-history/visit-time";
+        const string mobilePosition = "/api/mobile/v1/location-history/visit-position";
         const string mobileMode = "/api/mobile/v1/location-history/trip-mode";
         using (var blocked = await phone.PostAsJsonAsync(mobileTime, timing))
             if (blocked.StatusCode != HttpStatusCode.Forbidden)
                 throw new Exception("A phone with name write access cannot edit visit times.");
+        var pin = new VisitPositionEdit(timing.Day, named.Id, 52.003, 5.006, renamed.Revision);
+        using (var blocked = await phone.PostAsJsonAsync(mobilePosition, pin))
+            if (blocked.StatusCode != HttpStatusCode.Forbidden)
+                throw new Exception("A phone with name write access cannot edit a visit position.");
         (await owner.PutAsJsonAsync(correctionPermission, new LocationHistoryAccess(true))).EnsureSuccessStatusCode();
-        (await phone.PostAsJsonAsync(mobileTime, timing)).EnsureSuccessStatusCode();
+        using var located = await phone.PostAsJsonAsync(mobilePosition, pin);
+        located.EnsureSuccessStatusCode();
+        var marker = (await located.Content.ReadFromJsonAsync<VisitName>())!;
+        (await phone.PostAsJsonAsync(mobileTime, timing with { Revision = marker.Revision })).EnsureSuccessStatusCode();
         var old = (await owner.GetFromJsonAsync<LocationTimelineDay>(reportPath + day))!;
         var movedDay = (await owner.GetFromJsonAsync<LocationTimelineDay>(reportPath + "2026-04-06&visit=" + name.Id))!;
         var moved = (await Search(phone, "/api/mobile/v1/" + search, query)).Visits.Single();
         if (old.PhoneActivity.Any(item => item.VisitName?.Id == name.Id) ||
-            movedDay.PhoneActivity.Single().VisitName?.ArrivalMs != At(1450) ||
+            movedDay.PhoneActivity.Single().VisitName is not { Position: { Latitude: 52.003, Longitude: 5.006 } } correctedVisit ||
+            correctedVisit.ArrivalMs != At(1450) || movedDay.PhoneActivity.Single().Path.Single().Latitude == 52.003 ||
             moved.Day != new DateOnly(2026, 4, 6) || moved.StartMs != At(1450))
             throw new Exception("Correcting an arrival moves the same phone visit to the correct day and updates search.");
         var modeEdit = new TripModeEdit(new(2026, 4, 5), trip.Id, "IN_TRAIN", null);

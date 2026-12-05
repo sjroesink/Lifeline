@@ -5,14 +5,23 @@ using Npgsql;
 
 namespace Life;
 
-internal sealed record VisitName(string Id, string? Name, Guid Revision, long? ArrivalMs = null, long? DepartureMs = null);
+internal sealed record VisitName(string Id, string? Name, Guid Revision, long? ArrivalMs = null, long? DepartureMs = null,
+    ActivityCoordinate? Position = null)
+{
+    [JsonIgnore]
+    internal bool HasChanges => Name != null || ArrivalMs != null || Position != null;
+}
 internal sealed record VisitNameEdit(DateOnly Day, string VisitId, [property: JsonRequired] string? Name, Guid? Revision);
 internal sealed record VisitTimeEdit(DateOnly Day, string VisitId, [property: JsonRequired] long? ArrivalMs,
     [property: JsonRequired] long? DepartureMs, Guid? Revision);
+internal sealed record VisitPositionEdit(DateOnly Day, string VisitId, [property: JsonRequired] double? Latitude,
+    [property: JsonRequired] double? Longitude, Guid? Revision);
 internal sealed record VisitNameRow(Guid Id, Guid DeviceId, Guid PointId, long StartMs, long EndMs,
-    string? Name, Guid Revision, double Latitude, double Longitude, long? ArrivalMs, long? DepartureMs)
+    string? Name, Guid Revision, double Latitude, double Longitude, long? ArrivalMs, long? DepartureMs,
+    double? CorrectedLatitude, double? CorrectedLongitude)
 {
-    internal VisitName Value => LocationVisitNames.Display(Id, Name, Revision, ArrivalMs, DepartureMs);
+    internal VisitName Value => LocationVisitNames.Display(Id, Name, Revision, ArrivalMs, DepartureMs,
+        CorrectedLatitude, CorrectedLongitude);
 }
 
 internal static class LocationVisitNames
@@ -23,6 +32,7 @@ internal static class LocationVisitNames
     internal const string CorrectedRange = "int8range(arrival_ms,greatest(departure_ms,arrival_ms+1),'[)')";
     const string Path = "/location-history/visit-name";
     const string TimePath = "/location-history/visit-time";
+    const string PositionPath = "/location-history/visit-position";
 
     internal static void Map(RouteGroupBuilder owner)
     {
@@ -30,16 +40,21 @@ internal static class LocationVisitNames
             .Produces<VisitName>().Produces(400).Produces(404).Produces(409);
         owner.MapPost(TimePath, SaveTimeOwner).WithMetadata(new RequestSizeLimitAttribute(4096))
             .Produces<VisitName>().Produces(400).Produces(404).Produces(409);
+        owner.MapPost(PositionPath, SavePositionOwner).WithMetadata(new RequestSizeLimitAttribute(4096))
+            .Produces<VisitName>().Produces(400).Produces(404).Produces(409);
     }
 
     internal static void MapMobile(RouteGroupBuilder phone)
     {
         phone.MapPost(Path, SaveMobile).WithMetadata(new RequestSizeLimitAttribute(4096)).ExcludeFromDescription();
         phone.MapPost(TimePath, SaveTimeMobile).WithMetadata(new RequestSizeLimitAttribute(4096)).ExcludeFromDescription();
+        phone.MapPost(PositionPath, SavePositionMobile).WithMetadata(new RequestSizeLimitAttribute(4096)).ExcludeFromDescription();
     }
 
-    internal static VisitName Display(Guid id, string? name, Guid revision, long? arrival, long? departure) =>
-        new($"named-{id:N}", name, revision, arrival, departure);
+    internal static VisitName Display(Guid id, string? name, Guid revision, long? arrival, long? departure,
+        double? latitude, double? longitude) =>
+        new($"named-{id:N}", name, revision, arrival, departure,
+            latitude is { } lat && longitude is { } lon ? new(lat, lon) : null);
     internal static bool IsNameId(string? value) => NameId(value) != null;
 
     static Guid? NameId(string? value) => value is { Length: 38 } && value.StartsWith("named-", StringComparison.Ordinal)
@@ -48,7 +63,8 @@ internal static class LocationVisitNames
     internal static async Task<IReadOnlyList<VisitNameRow>> PhoneNames(long start, long end, NpgsqlConnection c,
         NpgsqlTransaction tx, CancellationToken ct) => (await c.QueryAsync<VisitNameRow>(new CommandDefinition($"""
             SELECT n.id, n.device_id AS DeviceId, n.point_id AS PointId, n.start_ms AS StartMs, n.end_ms AS EndMs,
-                n.name,n.revision,p.latitude,p.longitude,n.arrival_ms AS ArrivalMs,n.departure_ms AS DepartureMs
+                n.name,n.revision,p.latitude,p.longitude,n.arrival_ms AS ArrivalMs,n.departure_ms AS DepartureMs,
+                n.corrected_latitude AS CorrectedLatitude,n.corrected_longitude AS CorrectedLongitude
             FROM {Table} n JOIN route_points p ON p.device_id=n.device_id AND p.id=n.point_id
             WHERE {Range} && int8range(@start,@end,'[)')
                 OR (arrival_ms IS NOT NULL AND {CorrectedRange} && int8range(@start,@end,'[)'))
@@ -56,18 +72,24 @@ internal static class LocationVisitNames
             """, new { start, end }, tx, cancellationToken: ct))).AsList();
 
     static Task<IResult> SaveOwner(VisitNameEdit edit, TimeZoneInfo zone, NpgsqlDataSource db, CancellationToken ct) =>
-        Save(edit, null, null, zone, db, ct);
+        Save(edit, null, null, null, zone, db, ct);
 
     static Task<IResult> SaveMobile(VisitNameEdit edit, HttpContext context, TimeZoneInfo zone, NpgsqlDataSource db,
-        CancellationToken ct) => Save(edit, null, context, zone, db, ct);
+        CancellationToken ct) => Save(edit, null, null, context, zone, db, ct);
 
     static Task<IResult> SaveTimeOwner(VisitTimeEdit edit, TimeZoneInfo zone, NpgsqlDataSource db, CancellationToken ct) =>
-        Save(new(edit.Day, edit.VisitId, null, edit.Revision), edit, null, zone, db, ct);
+        Save(new(edit.Day, edit.VisitId, null, edit.Revision), edit, null, null, zone, db, ct);
 
     static Task<IResult> SaveTimeMobile(VisitTimeEdit edit, HttpContext context, TimeZoneInfo zone, NpgsqlDataSource db,
-        CancellationToken ct) => Save(new(edit.Day, edit.VisitId, null, edit.Revision), edit, context, zone, db, ct);
+        CancellationToken ct) => Save(new(edit.Day, edit.VisitId, null, edit.Revision), edit, null, context, zone, db, ct);
 
-    static async Task<IResult> Save(VisitNameEdit edit, VisitTimeEdit? timing, HttpContext? phone,
+    static Task<IResult> SavePositionOwner(VisitPositionEdit edit, TimeZoneInfo zone, NpgsqlDataSource db, CancellationToken ct) =>
+        Save(new(edit.Day, edit.VisitId, null, edit.Revision), null, edit, null, zone, db, ct);
+
+    static Task<IResult> SavePositionMobile(VisitPositionEdit edit, HttpContext context, TimeZoneInfo zone, NpgsqlDataSource db,
+        CancellationToken ct) => Save(new(edit.Day, edit.VisitId, null, edit.Revision), null, edit, context, zone, db, ct);
+
+    static async Task<IResult> Save(VisitNameEdit edit, VisitTimeEdit? timing, VisitPositionEdit? position, HttpContext? phone,
         TimeZoneInfo zone, NpgsqlDataSource db, CancellationToken ct)
     {
         await using var c = await db.OpenConnectionAsync(ct);
@@ -76,7 +98,7 @@ internal static class LocationVisitNames
         {
             var grant = await MobileDevices.Access(phone, c, tx);
             if (grant == null) return Results.Unauthorized();
-            if (!grant.LocationHistoryAccess || (timing == null ? !grant.LocationNameEdit : !grant.LocationCorrectionEdit))
+            if (!grant.LocationHistoryAccess || (timing == null && position == null ? !grant.LocationNameEdit : !grant.LocationCorrectionEdit))
                 return Results.StatusCode(403);
         }
         var name = edit.Name?.Trim();
@@ -86,6 +108,9 @@ internal static class LocationVisitNames
         if (timing != null && ((timing.ArrivalMs == null) != (timing.DepartureMs == null)
             || timing.ArrivalMs < 0 || timing.DepartureMs >= 253370764800000 || timing.DepartureMs < timing.ArrivalMs))
             throw new ArgumentException("Provide ordered arrival and departure times together.");
+        if (position != null && (position.Latitude != null || position.Longitude != null)
+            && !(position.Latitude is >= -90 and <= 90 && position.Longitude is >= -180 and <= 180))
+            throw new ArgumentException("Provide both coordinates within the geographic bounds.");
         await RouteTracks.Lock(c, tx);
         var focus = LocationSearch.IsVisitId(edit.VisitId) ? edit.VisitId : null;
         var report = await LocationTimeline.Read(edit.Day, focus, zone, false, false, false, c, tx, ct);
@@ -95,12 +120,15 @@ internal static class LocationVisitNames
         var known = imported?.VisitName ?? stop?.VisitName;
         if (known?.Revision != edit.Revision)
             return Results.Conflict();
-        if (timing != null) name = known?.Name;
+        if (timing != null || position != null) name = known?.Name;
         var arrival = timing == null ? known?.ArrivalMs : timing.ArrivalMs;
         var departure = timing == null ? known?.DepartureMs : timing.DepartureMs;
-        if (known != null && known.Name == name && known.ArrivalMs == arrival && known.DepartureMs == departure)
+        var latitude = position == null ? known?.Position?.Latitude : position.Latitude;
+        var longitude = position == null ? known?.Position?.Longitude : position.Longitude;
+        if (known != null && known.Name == name && known.ArrivalMs == arrival && known.DepartureMs == departure
+            && known.Position?.Latitude == latitude && known.Position?.Longitude == longitude)
             return Results.Ok(known);
-        if (known == null && name == null && arrival == null) return Results.BadRequest();
+        if (known == null && name == null && arrival == null && latitude == null) return Results.BadRequest();
         if (arrival != null && await c.ExecuteScalarAsync<bool>(new CommandDefinition("""
             SELECT EXISTS (SELECT FROM erased_route_periods
                 WHERE start_ms<greatest(@departure,@arrival+1) AND end_ms>@arrival)
@@ -117,20 +145,21 @@ internal static class LocationVisitNames
             point = Guid.ParseExact(parts[2], "N");
         }
         var revision = Guid.NewGuid();
-        var args = new { id, name, revision, google = imported?.Id, device, point, arrival, departure,
+        var args = new { id, name, revision, google = imported?.Id, device, point, arrival, departure, latitude, longitude,
             start = imported?.StartMs ?? stop!.StartMs, end = imported?.EndMs ?? stop!.EndMs };
         if (known == null)
             await c.ExecuteAsync(new CommandDefinition($"""
-                INSERT INTO {Table} ({Columns},arrival_ms,departure_ms)
-                VALUES (@id,@google,@device,@point,@start,@end,@name,@revision,@arrival,@departure)
+                INSERT INTO {Table} ({Columns},arrival_ms,departure_ms,corrected_latitude,corrected_longitude)
+                VALUES (@id,@google,@device,@point,@start,@end,@name,@revision,@arrival,@departure,@latitude,@longitude)
                 """, args, tx, cancellationToken: ct));
         else
             await c.ExecuteAsync(new CommandDefinition($"""
                 UPDATE {Table} SET name=@name,revision=@revision,start_ms=@start,end_ms=@end,
-                    arrival_ms=@arrival,departure_ms=@departure WHERE id=@id
+                    arrival_ms=@arrival,departure_ms=@departure,
+                    corrected_latitude=@latitude,corrected_longitude=@longitude WHERE id=@id
                 """,
                 args, tx, cancellationToken: ct));
         await tx.CommitAsync(ct);
-        return Results.Ok(Display(id, name, revision, arrival, departure));
+        return Results.Ok(Display(id, name, revision, arrival, departure, latitude, longitude));
     }
 }

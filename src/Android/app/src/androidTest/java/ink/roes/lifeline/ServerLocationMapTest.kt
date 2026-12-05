@@ -1,8 +1,11 @@
 package ink.roes.lifeline
 
+import android.graphics.Rect
 import android.os.Bundle
 import android.os.SystemClock
 import android.util.Base64
+import android.view.InputDevice
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
@@ -198,6 +201,27 @@ class ServerLocationMapTest {
                         waitFor(app.getString(R.string.server_location_arrival_time))
                         click(app.getString(R.string.server_location_correction_save))
                         waitFor(app.getString(R.string.server_location_corrected))
+                        click(app.getString(R.string.server_location_edit_position))
+                        waitFor(app.getString(R.string.server_location_position_guide))
+                        val bounds = Rect().also { waitFor(app.getString(R.string.server_location_map)).getBoundsInScreen(it) }
+                        assertTrue(bounds.width() > 0 && bounds.height() > 0)
+                        val down = SystemClock.uptimeMillis()
+                        fun move(action: Int, x: Float) {
+                            val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, x, bounds.exactCenterY(), 0)
+                            event.source = InputDevice.SOURCE_TOUCHSCREEN
+                            try { assertTrue(instrument.uiAutomation.injectInputEvent(event, true)) }
+                            finally { event.recycle() }
+                        }
+                        val x = bounds.exactCenterX()
+                        val step = bounds.width() / 24f
+                        move(MotionEvent.ACTION_DOWN, x)
+                        for (i in 1..6) {
+                            SystemClock.sleep(24)
+                            move(MotionEvent.ACTION_MOVE, x - step * i)
+                        }
+                        move(MotionEvent.ACTION_UP, x - step * 6)
+                        click(app.getString(R.string.server_location_save_position))
+                        waitFor(app.getString(R.string.server_location_original_position, 43.74, 7.43))
                         click(app.getString(R.string.server_location_bus))
                         waitFor(app.getString(R.string.server_location_bus) + " ·")
                         click(app.getString(R.string.server_location_edit_mode))

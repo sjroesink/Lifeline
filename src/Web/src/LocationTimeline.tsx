@@ -7,6 +7,7 @@ import { locationItems, type LocationDay } from "./locationHistory";
 import labels from "./locales/nl.json";
 
 const LocationMap = lazy(() => import("./LocationMap"));
+const LocationPositionEditor = lazy(() => import("./LocationPositionEditor"));
 type VisitTarget = { id: string; day: string };
 
 export function LocationTimeline({
@@ -52,6 +53,7 @@ function LocationDayContent({
   const [selected, setSelected] = useState<string | null>(null);
   const [focus, setFocus] = useState<{ id: string } | null>(null);
   const [refresh, setRefresh] = useState(0);
+  const [editingPosition, setEditingPosition] = useState<string | null>(null);
   const markerSelection = useRef<HTMLDivElement>(null);
   const visit = target?.id;
   useEffect(() => {
@@ -123,6 +125,10 @@ function LocationDayContent({
     chosen?.shapes.length === 1 && chosen.shapes[0].length === 1
       ? chosen.shapes[0][0]
       : null;
+  const picking =
+    !!chosen?.visitId &&
+    report.canEditVisitPosition &&
+    editingPosition === chosen.id;
   function displayTime(start: number, end: number) {
     const first = date.format(start),
       last = date.format(end);
@@ -140,8 +146,23 @@ function LocationDayContent({
       {target && !requested && (
         <p role="status">{labels.locationSearchMissing}</p>
       )}
-      {markers.length > 0 && (
-        <>
+      {picking ? (
+        <Suspense fallback={<p role="status">{labels.locationMapLoading}</p>}>
+          <LocationPositionEditor
+            key={chosen.id}
+            day={day}
+            item={chosen}
+            items={markers}
+            localBasemap={!!report.localBasemap}
+            close={() => {
+              setEditingPosition(null);
+              setFocus({ id: chosen.id });
+            }}
+            refresh={() => setRefresh((value) => value + 1)}
+          />
+        </Suspense>
+      ) : (
+        markers.length > 0 && (
           <Suspense fallback={<p role="status">{labels.locationMapLoading}</p>}>
             <LocationMap
               items={markers}
@@ -151,7 +172,7 @@ function LocationDayContent({
               select={setSelected}
             />
           </Suspense>
-        </>
+        )
       )}
       <div className="location-selection" aria-live="polite">
         {chosen && (
@@ -167,7 +188,7 @@ function LocationDayContent({
           </p>
         )}
       </div>
-      {report.canEditVisitNames && chosen?.visitId && (
+      {!picking && report.canEditVisitNames && chosen?.visitId && (
         <LocationVisitNameEditor
           key={`name-${chosen.id}`}
           day={day}
@@ -175,7 +196,8 @@ function LocationDayContent({
           onSaved={() => setRefresh((value) => value + 1)}
         />
       )}
-      {report.canEditLocationCorrections &&
+      {!picking &&
+        report.canEditLocationCorrections &&
         chosen &&
         (chosen.visitId || chosen.tripId) && (
           <LocationCorrectionEditor
@@ -189,6 +211,11 @@ function LocationDayContent({
             }}
           />
         )}
+      {!picking && report.canEditVisitPosition && chosen?.visitId && (
+        <button type="button" onClick={() => setEditingPosition(chosen.id)}>
+          {labels.locationEditPosition}
+        </button>
+      )}
       {fixes.length > 0 && (
         <p className="location-fixes">
           {labels.locationFixCount.replace("{count}", String(fixes.length))}
@@ -206,8 +233,16 @@ function LocationDayContent({
                 </span>
                 <span>{displayTime(item.start, item.end)}</span>
                 {(item.visitName?.arrivalMs != null ||
+                  item.visitName?.position ||
                   item.tripMode?.mode != null) && (
                   <small>{labels.locationCorrected}</small>
+                )}
+                {item.visitName?.position && item.sourcePosition && (
+                  <small>
+                    {labels.locationOriginalPosition} ·{" "}
+                    {item.sourcePosition[1].toFixed(5)},{" "}
+                    {item.sourcePosition[0].toFixed(5)}
+                  </small>
                 )}
                 {item.visitName?.arrivalMs != null &&
                   item.sourceStart != null &&
@@ -269,6 +304,7 @@ function LocationDayContent({
                     className="location-item-body"
                     aria-pressed={selected === item.id}
                     onClick={() => {
+                      setEditingPosition(null);
                       setSelected(item.id);
                       if (item.shapes.length) setFocus({ id: item.id });
                     }}

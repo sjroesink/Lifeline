@@ -82,10 +82,16 @@ static class PortableArchive
         .. VersionTen,
         (LocationVisitNames.Table, LocationVisitNames.Columns),
     ];
-    static readonly (string Name, string Columns)[] Tables =
+    static readonly (string Name, string Columns)[] VersionTwelve =
     [
         .. VersionTen,
         (LocationVisitNames.Table, LocationVisitNames.Columns + ",arrival_ms,departure_ms"),
+        (LocationTripModes.Table, LocationTripModes.Columns),
+    ];
+    static readonly (string Name, string Columns)[] Tables =
+    [
+        .. VersionTen,
+        (LocationVisitNames.Table, LocationVisitNames.Columns + ",arrival_ms,departure_ms,corrected_latitude,corrected_longitude"),
         (LocationTripModes.Table, LocationTripModes.Columns),
     ];
     const long ArchiveLimit = 32L * 1024 * 1024 * 1024;
@@ -125,7 +131,7 @@ static class PortableArchive
                         stream,
                         new
                         {
-                            format = "lifeline-csv-12",
+                            format = "lifeline-csv-13",
                             photos,
                             zone = zone.Id,
                             createdAt = DateTime.UtcNow,
@@ -237,7 +243,7 @@ static class PortableArchive
                 else if (format == "lifeline-csv-2")
                     tables = VersionTwo;
                 else if (
-                    format is "lifeline-csv-3" or "lifeline-csv-4" or "lifeline-csv-5" or "lifeline-csv-6" or "lifeline-csv-7" or "lifeline-csv-8" or "lifeline-csv-9" or "lifeline-csv-10" or "lifeline-csv-11" or "lifeline-csv-12"
+                    format is "lifeline-csv-3" or "lifeline-csv-4" or "lifeline-csv-5" or "lifeline-csv-6" or "lifeline-csv-7" or "lifeline-csv-8" or "lifeline-csv-9" or "lifeline-csv-10" or "lifeline-csv-11" or "lifeline-csv-12" or "lifeline-csv-13"
                     && doc.RootElement.TryGetProperty("photos", out var list)
                 )
                 {
@@ -250,6 +256,7 @@ static class PortableArchive
                     if (format == "lifeline-csv-9") tables = VersionNine;
                     if (format == "lifeline-csv-10") tables = VersionTen;
                     if (format == "lifeline-csv-11") tables = VersionEleven;
+                    if (format == "lifeline-csv-12") tables = VersionTwelve;
                     photos = list.Deserialize<MealPhotos.Attachment[]>(Database.Json)
                         ?? throw new InvalidDataException("Missing photo manifest.");
                 }

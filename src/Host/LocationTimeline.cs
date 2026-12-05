@@ -9,7 +9,10 @@ internal sealed record PhoneLocationPoint(Guid Id, Guid DeviceId, Guid SessionId
 
 internal sealed record LocationTimelineDay(DateOnly Day, string Zone, bool LocalBasemap,
     IReadOnlyList<GoogleTimelineRecord> Google, IReadOnlyList<PhoneLocationPoint> Phone,
-    IReadOnlyList<LocationActivityInterval> PhoneActivity, bool Truncated, bool CanEditVisitNames, bool CanEditLocationCorrections);
+    IReadOnlyList<LocationActivityInterval> PhoneActivity, bool Truncated, bool CanEditVisitNames, bool CanEditLocationCorrections)
+{
+    public bool CanEditVisitPosition => CanEditLocationCorrections;
+}
 
 internal static class LocationTimeline
 {

@@ -43,9 +43,10 @@ internal static class LocationActivity
         var applied = result.Where(item => item.VisitName != null).Select(item => item.VisitName!.Id).ToHashSet();
         foreach (var name in names)
         {
-            if ((name.Name != null || name.ArrivalMs != null) &&
-                Overlaps(name.ArrivalMs ?? name.StartMs, name.DepartureMs ?? name.EndMs, start, end) && !applied.Contains(name.Value.Id))
-                result.Add(new(name.Value.Id, "stop", name.StartMs, name.EndMs, [new(name.Latitude, name.Longitude)], VisitName: name.Value));
+            var value = name.Value;
+            if (value.HasChanges && !applied.Contains(value.Id) &&
+                Overlaps(name.ArrivalMs ?? name.StartMs, name.DepartureMs ?? name.EndMs, start, end))
+                result.Add(new(value.Id, "stop", name.StartMs, name.EndMs, [new(name.Latitude, name.Longitude)], VisitName: value));
         }
         var appliedModes = result.Where(item => item.TripMode != null).Select(item => item.TripMode!.Id).ToHashSet();
         foreach (var mode in modes)
@@ -84,7 +85,7 @@ internal static class LocationActivity
                 {
                     if (points[i].AccuracyMeters < best.AccuracyMeters)
                         best = points[i];
-                    if (label?.Name == null && label?.ArrivalMs == null &&
+                    if (label?.HasChanges != true &&
                         names.TryGetValue((points[i].DeviceId, points[i].Id), out var candidate))
                         label = candidate;
                 }

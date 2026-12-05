@@ -25,6 +25,19 @@
   outline: 3px solid #c17b38;
   outline-offset: 3px;
 }
+.location-map-picker { position: relative; }
+.location-map-picker::after {
+  content: "+";
+  position: absolute;
+  z-index: 1;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  color: #141d1b;
+  text-shadow: 0 0 2px #fff, 0 0 4px #fff;
+  font: bold 28px/1 monospace;
+  pointer-events: none;
+}
 .location-map-caption {
   min-height: 2.45rem;
   display: flex;

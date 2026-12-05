@@ -33,6 +33,7 @@ export type LocationItem = {
   sourceMode?: string | null;
   sourceStart?: number;
   sourceEnd?: number;
+  sourcePosition?: Coordinate;
 };
 
 const modes = new Map(Object.entries(labels.googleTravelModes));
@@ -132,8 +133,12 @@ export function locationItems(report: LocationDay) {
         (point) => !!point.gapBefore,
       );
       const destination = coordinate(row.endLatitude, row.endLongitude);
+      const corrected = coordinate(
+        row.visitName?.position?.latitude,
+        row.visitName?.position?.longitude,
+      );
       // Trip endpoints mark places. Only a source path or ordered route geometry can draw a line.
-      const endpoints = [position, destination].flatMap((point) =>
+      const endpoints = [corrected ?? position, destination].flatMap((point) =>
         point ? [[point]] : [],
       );
       items.push({
@@ -159,6 +164,7 @@ export function locationItems(report: LocationDay) {
         sourceMode: row.category,
         sourceStart: at,
         sourceEnd: Number(row.endMs),
+        sourcePosition: visit ? position : undefined,
       });
     }
   }
@@ -193,6 +199,10 @@ export function locationItems(report: LocationDay) {
     } as const;
     const kind = activity.kind;
     if (kind !== "stop" && kind !== "trip" && kind !== "gap") continue;
+    const corrected = coordinate(
+      activity.visitName?.position?.latitude,
+      activity.visitName?.position?.longitude,
+    );
     items.push({
       ...display[kind],
       title:
@@ -211,7 +221,8 @@ export function locationItems(report: LocationDay) {
       tripMode: activity.tripMode,
       sourceStart: Number(activity.startMs),
       sourceEnd: Number(activity.endMs),
-      shapes: path.length ? [path] : [],
+      shapes: corrected ? [[corrected]] : path.length ? [path] : [],
+      sourcePosition: kind === "stop" ? path[0] : undefined,
       arrivalAfter:
         activity.arrivalAfterMs == null || activity.visitName?.arrivalMs != null
           ? undefined

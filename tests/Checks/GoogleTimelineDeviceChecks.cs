@@ -188,6 +188,24 @@ static class GoogleTimelineDeviceChecks
         var laterArrival = lower.AddDays(2).AddHours(1).ToUnixTimeMilliseconds();
         (await api.PostAsJsonAsync("location-history/visit-time", new VisitTimeEdit(retained.Day,
             named.Id, laterArrival, laterArrival + 60_000, named.VisitName!.Revision))).EnsureSuccessStatusCode();
+        var movedDay = await Day(api, "2002-01-12");
+        var movedVisit = movedDay.Records.Single();
+        var pin = new VisitPositionEdit(movedDay.Day, movedVisit.Id, 51.9, 5.2, movedVisit.VisitName!.Revision);
+        using (var partial = await api.PostAsJsonAsync("location-history/visit-position", pin with { Longitude = null }))
+            if (partial.StatusCode != HttpStatusCode.BadRequest)
+                throw new Exception("A visit correction requires both coordinates.");
+        using (var invalid = await api.PostAsJsonAsync("location-history/visit-position", pin with { Latitude = 91 }))
+            if (invalid.StatusCode != HttpStatusCode.BadRequest)
+                throw new Exception("A corrected visit position must be within geographic bounds.");
+        using (var saved = await api.PostAsJsonAsync("location-history/visit-position", pin))
+            saved.EnsureSuccessStatusCode();
+        using (var stale = await api.PostAsJsonAsync("location-history/visit-position", pin with { Latitude = 52.3 }))
+            if (stale.StatusCode != HttpStatusCode.Conflict)
+                throw new Exception("A position edit cannot overwrite a newer revision.");
+        var corrected = (await Day(api, "2002-01-12")).Records.Single();
+        if (corrected.Latitude != movedVisit.Latitude || corrected.Longitude != movedVisit.Longitude
+            || corrected.VisitName is not { Position: { Latitude: 51.9, Longitude: 5.2 }, ArrivalMs: not null })
+            throw new Exception("The corrected pin must coexist with its original position and corrected time.");
         var movedMatch = (await Search(new("Fixture retained alias"))).Visits.Single();
         if ((await Day(api, "2002-01-11")).Records.Count != 0 ||
             (await Day(api, "2002-01-12")).Records.Single().StartMs != named.StartMs ||
@@ -272,17 +290,24 @@ static class GoogleTimelineDeviceChecks
         if (restoredMode.TripMode?.Mode != "IN_TRAIN" || restoredMode.Category != "IN_BUS")
             throw new Exception("Portable restore retains a manually corrected mode beside its source classification.");
         var restoredNames = await Day(api, "2002-01-12");
-        if (restoredNames.Records.Single().VisitName is not { Name: "Fixture retained alias", ArrivalMs: not null } alias)
-            throw new Exception("Portable restore must retain both the visit's own name and corrected times.");
+        if (restoredNames.Records.Single().VisitName is not
+            { Name: "Fixture retained alias", ArrivalMs: not null, Position: { Latitude: 51.9, Longitude: 5.2 } } alias)
+            throw new Exception("Portable restore must retain the visit's own name, position and corrected times.");
         var restoredVisitId = restoredNames.Records.Single().Id;
         using var resetTime = await api.PostAsJsonAsync("location-history/visit-time", new VisitTimeEdit(restoredNames.Day,
             restoredVisitId, null, null, alias.Revision));
         resetTime.EnsureSuccessStatusCode();
         var reset = (await resetTime.Content.ReadFromJsonAsync<VisitName>())!;
-        if (reset.Name != alias.Name || (await Day(api, "2002-01-12")).Records.Count != 0)
-            throw new Exception("Resetting corrected times moves the visit back without discarding its custom name.");
+        if (reset.Name != alias.Name || reset.Position != alias.Position || (await Day(api, "2002-01-12")).Records.Count != 0)
+            throw new Exception("Resetting corrected times moves the visit back while retaining its custom name and position.");
+        using var resetPosition = await api.PostAsJsonAsync("location-history/visit-position",
+            new VisitPositionEdit(new(2002, 1, 11), restoredVisitId, null, null, reset.Revision));
+        resetPosition.EnsureSuccessStatusCode();
+        var originalPosition = (await resetPosition.Content.ReadFromJsonAsync<VisitName>())!;
+        if (originalPosition.Position != null || originalPosition.Name != alias.Name)
+            throw new Exception("Restoring a visit's position preserves its name.");
         (await api.PostAsJsonAsync("location-history/visit-name", new VisitNameEdit(new(2002, 1, 11),
-            restoredVisitId, null, reset.Revision))).EnsureSuccessStatusCode();
+            restoredVisitId, null, originalPosition.Revision))).EnsureSuccessStatusCode();
         if ((await Day(api, "2002-01-11")).Records.Single().PlaceName != "Fixture %_ Court next day")
             throw new Exception("Resetting a name must recover the imported source name without modifying it.");
         using var search = await api.PostAsJsonAsync("location-history/search", new LocationSearchQuery("Fixture private erased visit"));

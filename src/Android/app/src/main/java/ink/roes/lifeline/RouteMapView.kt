@@ -121,7 +121,7 @@ internal class RouteMapView(context: Context, region: File?) : MapView(context) 
             for (item in order) {
                 val highlighted = item.id == selected
                 val paints = historyPaints.getOrPut(item.kind to highlighted) { paints(item.kind, highlighted) }
-                for (path in item.paths) {
+                for (path in item.displayPaths) {
                     val points = path.map(::latLong)
                     var head = 0
                     for (index in 1 until points.size) {
@@ -140,7 +140,7 @@ internal class RouteMapView(context: Context, region: File?) : MapView(context) 
         if (changed || fitRequest != request) {
             fitRequest = request
             val visible = if (focus == null) items else items.filter { it.id == focus }
-            fitBounds(visible.flatMap { it.paths.flatten() }.map(::latLong))
+            fitBounds(visible.flatMap { it.displayPaths.flatten() }.map(::latLong))
         }
     }
 

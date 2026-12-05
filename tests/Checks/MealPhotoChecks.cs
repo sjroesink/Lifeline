@@ -141,9 +141,10 @@ sealed class MealPhotoChecks
         NpgsqlConnection sql
     )
     {
-        foreach (var format in new[] { "lifeline-csv-10", "lifeline-csv-9", "lifeline-csv-8", "lifeline-csv-7", "lifeline-csv-6", "lifeline-csv-5", "lifeline-csv-4", "lifeline-csv-3", "lifeline-csv-2", "daglicht-csv-1" })
+        for (var version = 12; version >= 1; version--)
         {
-            var supportsPhotos = format is not ("daglicht-csv-1" or "lifeline-csv-2");
+            var format = version == 1 ? "daglicht-csv-1" : $"lifeline-csv-{version}";
+            var supportsPhotos = version >= 3;
             using var file = new MemoryStream();
             file.Write(archive);
             file.Position = 0;
@@ -155,17 +156,19 @@ sealed class MealPhotoChecks
                 manifestData["format"] = format;
                 foreach (var e in zip.Entries.ToArray())
                     if (
-                        e.FullName is "manifest.json" or "location_visit_names.csv" or "location_trip_modes.csv"
-                        || (format != "lifeline-csv-10" && e.FullName == "google_timeline_evidence.csv")
-                        || (format is not ("lifeline-csv-9" or "lifeline-csv-10") && e.FullName == "google_timeline_records.csv")
-                        || (format is not ("lifeline-csv-8" or "lifeline-csv-9" or "lifeline-csv-10") && e.FullName == "night_corrections.csv")
-                        || (format is not ("lifeline-csv-7" or "lifeline-csv-8" or "lifeline-csv-9" or "lifeline-csv-10") && e.FullName == "home_entity_periods.csv")
-                        || (format is not ("lifeline-csv-6" or "lifeline-csv-7" or "lifeline-csv-8" or "lifeline-csv-9" or "lifeline-csv-10") && e.FullName == "home_attributes.csv")
-                        || (format is not ("lifeline-csv-5" or "lifeline-csv-6" or "lifeline-csv-7" or "lifeline-csv-8" or "lifeline-csv-9" or "lifeline-csv-10") && e.FullName is ("erased_screen_periods.csv" or "screen_intervals.csv"))
-                        || (format is "lifeline-csv-3" or "lifeline-csv-2" or "daglicht-csv-1" && e.FullName is ("erased_route_periods.csv" or "route_points.csv"))
+                        e.FullName == "manifest.json"
+                        || (version < 12 && e.FullName == "location_trip_modes.csv")
+                        || (version < 11 && e.FullName == "location_visit_names.csv")
+                        || (version < 10 && e.FullName == "google_timeline_evidence.csv")
+                        || (version < 9 && e.FullName == "google_timeline_records.csv")
+                        || (version < 8 && e.FullName == "night_corrections.csv")
+                        || (version < 7 && e.FullName == "home_entity_periods.csv")
+                        || (version < 6 && e.FullName == "home_attributes.csv")
+                        || (version < 5 && e.FullName is ("erased_screen_periods.csv" or "screen_intervals.csv"))
+                        || (version < 4 && e.FullName is ("erased_route_periods.csv" or "route_points.csv"))
                         || (!supportsPhotos && (e.FullName.StartsWith("photos/", StringComparison.Ordinal) || e.FullName == "erased_photos.csv"))
                         || (
-                            format == "daglicht-csv-1"
+                            version == 1
                             && e.FullName
                                 is (
                                     "experiment_protocols.csv"
@@ -175,6 +178,24 @@ sealed class MealPhotoChecks
                         )
                     )
                         e.Delete();
+                if (version >= 11)
+                {
+                    // This fixture appends only nullable numeric columns. Visit names cannot contain line breaks.
+                    const string visits = "location_visit_names.csv";
+                    var positions = zip.GetEntry(visits)!;
+                    string[] lines;
+                    using (var reader = new StreamReader(positions.Open()))
+                        lines = (await reader.ReadToEndAsync()).Split('\n', StringSplitOptions.RemoveEmptyEntries);
+                    positions.Delete();
+                    await using var writer = new StreamWriter(zip.CreateEntry(visits).Open());
+                    foreach (var source in lines)
+                    {
+                        var line = source.TrimEnd('\r');
+                        for (var removed = 0; removed < (version == 12 ? 2 : 4); removed++)
+                            line = line[..line.LastIndexOf(',')];
+                        await writer.WriteLineAsync(line);
+                    }
+                }
                 await using var manifest = zip.CreateEntry("manifest.json").Open();
                 await JsonSerializer.SerializeAsync(manifest, manifestData);
             }
@@ -188,6 +209,11 @@ sealed class MealPhotoChecks
                 throw new Exception(
                     "Earlier archive formats must restore entries and their supported attachments."
                 );
+            if (version >= 11 && !await sql.ExecuteScalarAsync<bool>("""
+                SELECT EXISTS(SELECT FROM location_visit_names WHERE name='Fixture retained alias'
+                    AND (arrival_ms IS NOT NULL)=@hasTimes AND corrected_latitude IS NULL)
+                """, new { hasTimes = version >= 12 }))
+                throw new Exception("Archive versions 11 and 12 must restore their supported visit changes.");
             await sql.ExecuteAsync(
                 "TRUNCATE garmin_account,sources,entries,analysis_experiments,route_points,screen_intervals,google_timeline_records CASCADE"
             );

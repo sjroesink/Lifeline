@@ -145,6 +145,50 @@ test("the day map makes two unnamed stops, their trip and a measurement gap sele
   const moved = report.locator("button.location-item-body[aria-pressed=true]");
   await expect(moved).toContainText(/02:20.*02:45/);
   await expect(moved).toContainText(/Oorspronkelijke tijden.*10:40/);
+  await report
+    .getByRole("button", { name: labels.locationEditPosition })
+    .click();
+  const editor = report.getByRole("region", {
+    name: labels.locationEditPosition,
+  });
+  const picker = editor.getByRole("region", { name: labels.locationMap });
+  await expect(picker.locator("canvas").first()).toBeVisible();
+  await picker.scrollIntoViewIfNeeded();
+  const mapBox = (await picker.boundingBox())!;
+  await page.mouse.move(
+    mapBox.x + mapBox.width / 2,
+    mapBox.y + mapBox.height / 2,
+  );
+  await page.mouse.down();
+  await page.mouse.move(
+    mapBox.x + mapBox.width / 2 - 60,
+    mapBox.y + mapBox.height / 2 + 35,
+    { steps: 6 },
+  );
+  await page.mouse.up();
+  const pinSaved = page.waitForResponse(
+    (response) =>
+      response.url().endsWith("/location-history/visit-position") &&
+      response.ok(),
+  );
+  await editor
+    .getByRole("button", { name: labels.locationSaveMapCenter })
+    .click();
+  const pin = (await (await pinSaved).json()).position;
+  expect(pin.longitude).toBeGreaterThan(5);
+  await expect(moved).toContainText(
+    `${labels.locationOriginalPosition} · 52.00900, 5.00000`,
+  );
+  await expect(report.locator(".location-selection")).toContainText(
+    `${pin.latitude.toFixed(5)}, ${pin.longitude.toFixed(5)}`,
+  );
+  await report
+    .getByRole("button", { name: labels.locationEditPosition })
+    .click();
+  await editor
+    .getByRole("button", { name: labels.locationRestorePosition })
+    .click();
+  await expect(moved).not.toContainText(labels.locationOriginalPosition);
   await report.getByRole("button", { name: labels.locationEditTimes }).click();
   await report
     .getByRole("button", { name: labels.locationCorrectionReset })

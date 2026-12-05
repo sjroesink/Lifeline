@@ -8,7 +8,7 @@ import VectorLayer from "ol/layer/Vector.js";
 import VectorTileLayer from "ol/layer/VectorTile.js";
 import Point from "ol/geom/Point.js";
 import LineString from "ol/geom/LineString.js";
-import { fromLonLat } from "ol/proj.js";
+import { fromLonLat, toLonLat } from "ol/proj.js";
 import { createEmpty, extend, isEmpty } from "ol/extent.js";
 import { defaults as interactions } from "ol/interaction/defaults.js";
 import { Attribution, ScaleLine, Zoom } from "ol/control.js";
@@ -154,6 +154,7 @@ type Props = {
   selected: string | null;
   focus: { id: string } | null;
   select: (id: string) => void;
+  picker?: { save: (coordinate: Coordinate) => void; busy: boolean };
 };
 
 export default function LocationMap({
@@ -162,6 +163,7 @@ export default function LocationMap({
   selected,
   focus,
   select,
+  picker,
 }: Props) {
   const target = useRef<HTMLDivElement>(null);
   const selectRef = useRef(select);
@@ -175,13 +177,15 @@ export default function LocationMap({
     | undefined
   >(undefined);
   const selectedRef = useRef(selected);
+  const picking = picker != null;
   const [detail, setDetail] = useState<
     "loading" | "ready" | "overview" | "error"
   >(localBasemap ? "loading" : "overview");
 
   useEffect(() => {
-    const anchor = items.find((item) => item.shapes.length)?.shapes[0][0][0];
-    if (!target.current || anchor == null) return;
+    const anchor =
+      items.find((item) => item.shapes.length)?.shapes[0][0][0] ?? 0;
+    if (!target.current) return;
     let active = true;
     const features = items.flatMap((item) =>
       item.shapes.map((shape) => {
@@ -249,8 +253,10 @@ export default function LocationMap({
       ],
     });
     runtime.current = { map, overlay, extent };
-    view.fit(extent, { padding: [40, 35, 40, 35], maxZoom: 16 });
+    if (!isEmpty(extent))
+      view.fit(extent, { padding: [40, 35, 40, 35], maxZoom: 16 });
     map.on("singleclick", (event) => {
+      if (picking) return;
       const id = map.forEachFeatureAtPixel(
         event.pixel,
         (feature) => feature.get("location"),
@@ -303,7 +309,7 @@ export default function LocationMap({
       runtime.current = undefined;
       map.dispose();
     };
-  }, [items, localBasemap]);
+  }, [items, localBasemap, picking]);
 
   useEffect(() => {
     selectedRef.current = selected;
@@ -319,12 +325,16 @@ export default function LocationMap({
         extend(extent, feature.getGeometry()!.getExtent());
     if (!isEmpty(extent))
       map.getView().fit(extent, { padding: [48, 40, 48, 40], maxZoom: 16 });
-  }, [focus]);
+  }, [focus, items]);
 
   return (
     <figure className="location-map">
       <div
-        className="location-map-canvas"
+        className={
+          picking
+            ? "location-map-canvas location-map-picker"
+            : "location-map-canvas"
+        }
         ref={target}
         tabIndex={0}
         role="region"
@@ -338,19 +348,34 @@ export default function LocationMap({
               ? labels.locationLocalBasemap
               : labels.locationOverview}
         </span>
-        <button
-          type="button"
-          className="subtle"
-          onClick={() => {
-            if (runtime.current)
-              runtime.current.map.getView().fit(runtime.current.extent, {
-                padding: [40, 35, 40, 35],
-                maxZoom: 16,
-              });
-          }}
-        >
-          {labels.locationFit}
-        </button>
+        {picker ? (
+          <button
+            type="button"
+            disabled={picker.busy}
+            onClick={() => {
+              const center = runtime.current?.map.getView().getCenter();
+              if (!center) return;
+              const [longitude, latitude] = toLonLat(center);
+              picker.save([longitude, latitude]);
+            }}
+          >
+            {labels.locationSaveMapCenter}
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="subtle"
+            onClick={() => {
+              if (runtime.current)
+                runtime.current.map.getView().fit(runtime.current.extent, {
+                  padding: [40, 35, 40, 35],
+                  maxZoom: 16,
+                });
+            }}
+          >
+            {labels.locationFit}
+          </button>
+        )}
       </figcaption>
     </figure>
   );

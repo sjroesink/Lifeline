@@ -169,6 +169,11 @@
     <string name="server_location_name_forbidden">Dit toestel mag plaatsnamen niet wijzigen.</string>
     <string name="server_location_name_failed">De plaatsnaam kon niet worden opgeslagen.</string>
     <string name="server_location_edit_times">Tijden aanpassen</string>
+    <string name="server_location_edit_position">Plek aanpassen</string>
+    <string name="server_location_position_guide">Schuif de kaart tot het kruisje op de juiste plek staat.</string>
+    <string name="server_location_save_position">Plek opslaan</string>
+    <string name="server_location_restore_position">Oorspronkelijke plek herstellen</string>
+    <string name="server_location_original_position">Oorspronkelijke plek · %1$.5f, %2$.5f</string>
     <string name="server_location_arrival_time">Aankomsttijd</string>
     <string name="server_location_departure_time">Vertrektijd</string>
     <string name="server_location_edit_mode">Vervoerswijze aanpassen</string>
