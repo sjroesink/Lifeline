@@ -239,6 +239,7 @@ static class GoogleTimelineDeviceChecks
 
         await SeedTakeout(api);
         await CheckPlaceSearch(api);
+        await CheckNearbyVisits(api);
         await CheckCoverage(api);
         await CheckConflicts(api);
         await NameVisit(api, await Day(api, ErasedDay), "Fixture private erased visit");
@@ -337,6 +338,47 @@ static class GoogleTimelineDeviceChecks
             (await Upload(api, "import?conflicts=keep", incoming, preview.Digest)).Importable != 0)
             throw new Exception("Opting in must retain both source variants and stay idempotent on replay.");
         Console.WriteLine("OK Google conflict comparison, same-file variants, selected import policy and replay");
+    }
+
+    static async Task CheckNearbyVisits(HttpClient api)
+    {
+        const string search = "location-history/search";
+        var date = new DateOnly(2005, 6, 18);
+        object Visit(string? name, string pin, int minute) => new
+        {
+            startTime = $"{date:yyyy-MM-dd}T10:{minute:00}:00Z", endTime = $"{date:yyyy-MM-dd}T11:{minute:00}:00Z",
+            visit = new { topCandidate = new { name, placeLocation = new { latLng = pin } } },
+        };
+        var file = JsonSerializer.SerializeToUtf8Bytes(new { semanticSegments = new[]
+        {
+            Visit(null, "0°, -179.99985°", 0), Visit("Fixture outside circle", "0.0007°, 179.9992°", 1),
+            Visit("Fixture moved inside", "0°, 179°", 2), Visit("Fixture moved outside", "0°, 179.9999°", 3),
+        } });
+        await Upload(api, "import", file, (await Upload(api, "preview", file)).Digest);
+        var rows = (await Day(api, "2005-06-18")).Records;
+        foreach (var (name, longitude) in new[] { ("Fixture moved inside", 179.9998), ("Fixture moved outside", 179d) })
+            (await api.PostAsJsonAsync("location-history/visit-position", new VisitPositionEdit(date,
+                rows.Single(row => row.PlaceName == name).Id, 0, longitude, null))).EnsureSuccessStatusCode();
+        var start = DateTimeOffset.Parse("2005-06-18T08:30:00Z").ToUnixTimeMilliseconds();
+        var visit = new ManualVisitEdit(Guid.NewGuid(), "Fixture manually recorded nearby", start, start, 0, 179.99985);
+        (await api.PostAsJsonAsync("location-history/manual-visits", visit)).EnsureSuccessStatusCode();
+        var nearby = new LocationSearchQuery(From: date, To: date, Near: new(0, 179.9999));
+        async Task<LocationSearchPage> Search()
+        {
+            using var response = await api.PostAsJsonAsync(search, nearby);
+            return (await response.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<LocationSearchPage>())!;
+        }
+        var found = (await Search()).Visits;
+        if (found.Count != 3 || found[0].Name != "Fixture moved inside" || found[1].Name != null ||
+            found[1].Id != rows.Single(row => row.PlaceName == null).Id || found[2].Id != $"manual-{visit.Id:N}")
+            throw new Exception("A map search must use exact distance across the date line, include unnamed and manual visits, and use corrected positions.");
+        using (var invalid = await api.PostAsJsonAsync(search, nearby with { Near = new(91, 0) }))
+            if (invalid.StatusCode != HttpStatusCode.BadRequest)
+                throw new Exception("Map search rejects invalid coordinates.");
+        (await api.PostAsJsonAsync("routes/erase", new RoutePeriod(date, date))).EnsureSuccessStatusCode();
+        if ((await Search()).Visits.Count != 0)
+            throw new Exception("A map search must not rediscover erased visits.");
+        Console.WriteLine("OK map search finds unnamed and manual visits, respects position corrections and erasure, and handles the date line");
     }
 
     static async Task CheckPlaceSearch(HttpClient api)

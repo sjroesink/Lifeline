@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ownerApi, requireData, writeHeaders } from "./data";
 import type { components } from "./owner-api";
+import type { Coordinate } from "./locationHistory";
 import labels from "./locales/nl.json";
 
 type SearchQuery = components["schemas"]["LocationSearchQuery"];
@@ -9,10 +10,14 @@ type SearchPage = components["schemas"]["LocationSearchPage"];
 
 export function LocationSearch({
   open,
+  pin,
 }: {
   open: (match: PlaceMatch) => void;
+  pin?: Coordinate;
 }) {
   const [term, setTerm] = useState("");
+  const [usePin, setUsePin] = useState(false);
+  const near = usePin ? pin : undefined;
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [query, setQuery] = useState<SearchQuery>();
@@ -57,12 +62,17 @@ export function LocationSearch({
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (!term.trim()) return;
+    if (!near && !term.trim()) return;
     if (from && to && from > to) {
       setError(labels.locationSearchDatesInvalid);
       return;
     }
-    void search({ term: term.trim(), from: from || null, to: to || null });
+    void search({
+      term: near ? null : term.trim(),
+      near: near ? { latitude: near[1], longitude: near[0] } : null,
+      from: from || null,
+      to: to || null,
+    });
   }
 
   const clock =
@@ -76,17 +86,29 @@ export function LocationSearch({
     <details className="location-search">
       <summary>{labels.locationSearch}</summary>
       <form className="location-search-fields" onSubmit={submit}>
-        <label>
-          {labels.locationSearchName}
-          <input
-            type="search"
-            autoComplete="off"
-            required
-            maxLength={160}
-            value={term}
-            onChange={(event) => setTerm(event.target.value)}
-          />
-        </label>
+        {pin && (
+          <label className="check location-reuse-option">
+            <input
+              type="checkbox"
+              checked={!!near}
+              onChange={(event) => setUsePin(event.target.checked)}
+            />
+            {labels.locationSearchNearPin}
+          </label>
+        )}
+        {!near && (
+          <label>
+            {labels.locationSearchName}
+            <input
+              type="search"
+              autoComplete="off"
+              required
+              maxLength={160}
+              value={term}
+              onChange={(event) => setTerm(event.target.value)}
+            />
+          </label>
+        )}
         <label>
           {labels.locationSearchFrom}
           <input
@@ -107,11 +129,15 @@ export function LocationSearch({
             onChange={(event) => setTo(event.target.value)}
           />
         </label>
-        <button type="submit" disabled={!term.trim() || busy}>
+        <button type="submit" disabled={(!near && !term.trim()) || busy}>
           {labels.locationSearchSubmit}
         </button>
       </form>
-      <p>{labels.locationRecognizedVisitSearchHint}</p>
+      <p>
+        {near
+          ? labels.locationSearchNearPinHint
+          : labels.locationRecognizedVisitSearchHint}
+      </p>
       {error && <p role="status">{error}</p>}
       {busy && <p role="status">{labels.locationSearchLoading}</p>}
       {report && !report.visits.length && (
@@ -128,7 +154,7 @@ export function LocationSearch({
                 type="button"
                 onClick={() => open(visit)}
               >
-                <strong>{visit.name}</strong>
+                <strong>{visit.name ?? labels.googleUnknownPlace}</strong>
                 <small>{clock?.format(Number(visit.startMs))}</small>
               </button>
             </li>

@@ -17,6 +17,7 @@ internal sealed record LocationTimelineDay(DateOnly Day, string Zone, bool Local
     public bool CanEditVisitPosition => CanEditLocationCorrections;
     public bool CanReuseVisitNames => CanEditVisitNames;
     public bool HasLocationCalendar => true;
+    public bool HasNearbyVisitSearch => true;
 }
 
 internal static class LocationTimeline

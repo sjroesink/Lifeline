@@ -42,6 +42,7 @@ internal fun ColumnScope.ServerLocationMap(
     val phone = remember(context) { PhoneConnection(context) }
     var refresh by remember { mutableIntStateOf(0) }
     var search by remember { mutableStateOf(false) }
+    var searchPin by remember(day, refresh) { mutableStateOf<HistoryCoordinate?>(null) }
     var calendar by remember { mutableStateOf(false) }
     var addingVisit by remember(day, place, refresh) { mutableStateOf(false) }
     var editedVisit by remember(place) { mutableStateOf<String?>(null) }
@@ -80,6 +81,7 @@ internal fun ColumnScope.ServerLocationMap(
     if (current is ServerLocationState.Data) {
         ServerLocationContent(current.report, region, trackOnly, editedVisit ?: place?.id, phone, day,
             addingVisit, onCloseAdd = { addingVisit = false },
+            onSelectPin = { searchPin = it },
             onSaved = { editedVisit = it; refresh++ },
             onCorrection = { id, nextDay ->
                 if (nextDay == day) { editedVisit = id; refresh++ }
@@ -88,8 +90,8 @@ internal fun ColumnScope.ServerLocationMap(
                 editedVisit = null
                 openDay(day)
                 refresh++
-            }, showCredit)
-        if (search) ServerPlaceSearch(phone, day, onOpen = { match ->
+            }, showCredit = showCredit)
+        if (search) ServerPlaceSearch(phone, day, searchPin, onOpen = { match ->
             search = false
             editedVisit = null
             if (place == match) refresh++ else openPlace(match)
@@ -132,6 +134,7 @@ private fun ServerLocationState<ServerLocationDay>.zoneLabel(): String =
 @OptIn(ExperimentalLayoutApi::class)
 private fun ColumnScope.ServerLocationContent(report: ServerLocationDay, region: OfflineRegion, trackOnly: Boolean,
     visit: String?, phone: PhoneConnection, day: LocalDate, addingVisit: Boolean, onCloseAdd: () -> Unit, onSaved: (String) -> Unit,
+    onSelectPin: (HistoryCoordinate?) -> Unit,
     onCorrection: (String, LocalDate) -> Unit, onErased: () -> Unit, showCredit: () -> Unit) {
     val initial = visit?.let { id -> report.intervals.firstOrNull {
         it.id == id || it.visitId == id || it.visitName?.id == id || it.tripId == id || it.tripMode?.id == id
@@ -143,6 +146,8 @@ private fun ColumnScope.ServerLocationContent(report: ServerLocationDay, region:
     val list = rememberLazyListState()
     var listFocusRequest by remember(report) { mutableIntStateOf(0) }
     val selectedItem = (report.intervals + report.positions).firstOrNull { it.id == selected }
+    val pin = selectedItem?.displayPaths?.singleOrNull()?.singleOrNull().takeIf { report.hasNearbyVisitSearch }
+    LaunchedEffect(pin) { onSelectPin(pin) }
     var editing by remember(report, selected) { mutableStateOf(false) }
     var correcting by remember(report, selected) { mutableStateOf(false) }
     var positioning by remember(report, selected) { mutableStateOf(false) }

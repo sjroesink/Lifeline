@@ -1112,6 +1112,8 @@
   "locationDayEmpty": "Geen locatiegegevens op deze dag.",
   "locationSearch": "Plek zoeken",
   "locationSearchName": "Plaatsnaam",
+  "locationSearchNearPin": "Rond geselecteerde kaartpin",
+  "locationSearchNearPinHint": "Vind bezoeken binnen 100 meter, ook zonder plaatsnaam.",
   "locationSearchFrom": "Vanaf datum",
   "locationSearchTo": "Tot en met datum",
   "locationSearchSubmit": "Zoeken",

@@ -98,6 +98,7 @@ internal data class ServerLocationDay(
     val canReuseVisitNames: Boolean,
     val hasLocationCalendar: Boolean,
     val canManageManualVisits: Boolean,
+    val hasNearbyVisitSearch: Boolean,
     val previousRecordedDay: LocalDate?,
     val nextRecordedDay: LocalDate?,
 ) {
@@ -201,7 +202,7 @@ internal data class ServerLocationDay(
                 positions, body.optBoolean("truncated"), body.optBoolean("canEditVisitNames"),
                 body.optBoolean("canEditLocationCorrections"), body.optBoolean("canEditVisitPosition"),
                 body.optBoolean("canReuseVisitNames"), body.optBoolean("hasLocationCalendar"),
-                body.optBoolean("canManageManualVisits"),
+                body.optBoolean("canManageManualVisits"), body.optBoolean("hasNearbyVisitSearch"),
                 navigation?.text("previous")?.let(LocalDate::parse)?.takeIf { it < day },
                 navigation?.text("next")?.let(LocalDate::parse)?.takeIf { it > day })
         }
@@ -274,24 +275,26 @@ internal suspend fun loadServerLocationMonth(phone: PhoneConnection, month: Loca
         }
     }
 
-internal data class PlaceSearchMatch(val id: String, val name: String, val day: LocalDate, val startMs: Long)
+internal data class PlaceSearchMatch(val id: String, val name: String?, val day: LocalDate, val startMs: Long)
 internal data class PlaceSearchPage(val zone: ZoneId, val visits: List<PlaceSearchMatch>, val nextCursor: String?) {
     companion object {
         fun read(body: JSONObject): PlaceSearchPage {
             val visits = body.getJSONArray("visits")
             return PlaceSearchPage(ZoneId.of(body.getString("zone")), List(visits.length()) { index ->
                 val match = visits.getJSONObject(index)
-                PlaceSearchMatch(match.getString("id"), match.getString("name"), LocalDate.parse(match.getString("day")),
+                PlaceSearchMatch(match.getString("id"), match.opt("name") as? String, LocalDate.parse(match.getString("day")),
                     match.getLong("startMs"))
             }, if (body.isNull("nextCursor")) null else body.getString("nextCursor"))
         }
     }
 }
 
-internal suspend fun loadServerPlaceSearch(phone: PhoneConnection, term: String, from: LocalDate?, to: LocalDate?, cursor: String?) =
+internal suspend fun loadServerPlaceSearch(phone: PhoneConnection, term: String?, from: LocalDate?, to: LocalDate?, cursor: String?,
+    near: HistoryCoordinate? = null) =
     fetchServerLocation(phone, { origin, token ->
         val criteria = JSONObject().put("term", term).put("from", from?.toString()).put("to", to?.toString())
             .put("cursor", cursor).put("includePhoneNames", true)
+        if (near != null) criteria.put("near", JSONObject().put("latitude", near.latitude).put("longitude", near.longitude))
         MobileApi.locationSearch(origin, token, criteria)
     }, PlaceSearchPage::read)
 

@@ -288,6 +288,13 @@ static class RouteTrackChecks
         if (match.Id != recognized.PhoneActivity[0].Id ||
             !(await owner.GetAsync(reportPath + recurring + "&visit=" + match.Id)).IsSuccessStatusCode)
             throw new Exception("Recognized phone visits must be searchable and openable in the shared timeline.");
+        var recognizedPosition = recognized.PhoneActivity[0].Path.Single();
+        var areaQuery = new LocationSearchQuery(From: recurringDay, To: recurringDay,
+            Near: new(recognizedPosition.Latitude, recognizedPosition.Longitude));
+        var vicinity = (await Search(phone, "/api/mobile/v1/" + search, areaQuery)).Visits;
+        if (vicinity.Count != 2 || vicinity[0].Id != recognized.PhoneActivity[1].Id || vicinity[0].Name != null ||
+            vicinity[1].Id != match.Id || vicinity[1].Name != knownPlace)
+            throw new Exception("Map search finds unnamed phone stops within the circle and preserves available visit names.");
 
         await RecordStay(2 * 1440 + 600, 52.0005);
         var competingDay = new DateOnly(2026, 4, 7);
@@ -316,6 +323,16 @@ static class RouteTrackChecks
         var candidateFixes = Enumerable.Range(40, 26).Select(offset =>
             Point(offset * 1440 + 600, 52.0001) with { SessionId = Guid.NewGuid() }).ToArray();
         await send(batch with { RequestId = Guid.NewGuid(), Points = candidateFixes });
+        var allNear = areaQuery with { From = null, To = null };
+        var nearPage = await Search(owner, search, allNear);
+        if (nearPage.Visits.Count != 0 || nearPage.NextCursor == null)
+            throw new Exception("Single nearby fixes are not visits and an incomplete search must offer a continuation.");
+        using (var mismatch = await owner.PostAsJsonAsync(search, allNear with
+            { Near = new(recognizedPosition.Latitude + 0.0001, recognizedPosition.Longitude), Cursor = nearPage.NextCursor }))
+            if (mismatch.StatusCode != HttpStatusCode.BadRequest)
+                throw new Exception("A map cursor is bound to the selected coordinates.");
+        if ((await Search(phone, "/api/mobile/v1/" + search, allNear with { Cursor = nearPage.NextCursor })).Visits.Count < 2)
+            throw new Exception("Continuing a map search must include older phone stops.");
         var scan = await Search(owner, search, unfiltered);
         if (scan.Visits.Count != 0 || scan.NextCursor == null)
             throw new Exception("An empty page of nearby single fixes allows continuing to older visits without dates.");

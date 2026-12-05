@@ -454,6 +454,14 @@ class ServerLocationMapTest {
                         waitFor(importedDay.format(format))
                         waitFor(name)
                     }
+                    if (args.getString("expectNearbySearch") == "true") {
+                        click(name)
+                        click(app.getString(R.string.server_location_search))
+                        click(app.getString(R.string.server_location_search_near_pin))
+                        click(app.getString(R.string.server_location_search_submit))
+                        click("Fixture recorded Android stop")
+                        waitFor("Fixture recorded Android stop ·")
+                    }
                 }
                 signal("visible")
                 runBlocking {

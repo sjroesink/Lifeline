@@ -8,8 +8,8 @@ internal readonly record struct PlaceSearchArea(double West, double South, doubl
 
 internal static class LocationPlaceNames
 {
-    const double RadiusMeters = 100;
-    const double EarthRadiusMeters = 6_371_000;
+    internal const double RadiusMeters = 100;
+    internal const double EarthRadiusMeters = 6_371_000;
     internal const int MaximumPlaces = 1000;
 
     internal static async Task<IReadOnlyList<ReusablePlaceName>> Read(long end,

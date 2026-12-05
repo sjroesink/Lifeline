@@ -98,6 +98,15 @@ test("the Google preview shows gaps and opens the first day with new records", a
   await expect(page.getByRole("button", { name: /Fixture earlier visit/ })).toBeVisible();
   await navigation.getByRole("button", { name: /Volgende met gegevens/ }).click();
   await expect(page.getByLabel(labels.timelineDate)).toHaveValue(fresh);
+  const mapVisit = page.getByRole("button", { name: /Fixture newly added place/ });
+  await mapVisit.click();
+  const search = page.locator(".location-search").filter({ has: page.getByText(labels.locationSearch, { exact: true }) });
+  await search.getByText(labels.locationSearch, { exact: true }).click();
+  await search.getByRole("checkbox", { name: labels.locationSearchNearPin }).check();
+  await search.getByRole("button", { name: labels.locationSearchSubmit }).click();
+  await search.getByRole("button", { name: /Fixture earlier visit/ }).click();
+  await expect(page.getByLabel(labels.timelineDate)).toHaveValue(first);
+  await expect(page.locator(".location-selection")).toContainText("Fixture earlier visit");
 });
 
 test("the owner adds, finds, edits and erases a missed visit on the map", async ({

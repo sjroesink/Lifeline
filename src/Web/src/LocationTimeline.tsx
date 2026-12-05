@@ -9,6 +9,7 @@ import {
   locationItemDetails,
   locationItems,
   manualVisitKey,
+  type Coordinate,
   type LocationDay,
   type ManualVisit,
 } from "./locationHistory";
@@ -22,6 +23,7 @@ const navigationDate = new Intl.DateTimeFormat("nl-NL", {
   timeZone: "UTC",
 });
 type VisitTarget = { id: string; day: string };
+type SearchPin = { day: string; point: Coordinate };
 
 export function LocationTimeline({
   day,
@@ -31,6 +33,7 @@ export function LocationTimeline({
   chooseDay: (day: string) => void;
 }) {
   const [target, setTarget] = useState<VisitTarget>();
+  const [searchPin, setSearchPin] = useState<SearchPin>();
   const [manualRevision, setManualRevision] = useState(0);
   function openVisit(match: VisitTarget) {
     setTarget({ ...match });
@@ -47,13 +50,18 @@ export function LocationTimeline({
     >
       <h2>{labels.locationTimeline}</h2>
       <LocationCalendar day={day} revision={manualRevision} chooseDay={openDay} />
-      <LocationSearch key={manualRevision} open={openVisit} />
+      <LocationSearch
+        key={manualRevision}
+        open={openVisit}
+        pin={searchPin?.day === day ? searchPin.point : undefined}
+      />
       <LocationDayContent
         key={day}
         day={day}
         target={target?.day === day ? target : undefined}
         openVisit={openVisit}
         chooseDay={openDay}
+        setSearchPin={setSearchPin}
         manualChanged={(next) => {
           if (next) openVisit(next);
           else setTarget(undefined);
@@ -69,12 +77,14 @@ function LocationDayContent({
   target,
   openVisit,
   chooseDay,
+  setSearchPin,
   manualChanged,
 }: {
   day: string;
   target?: VisitTarget;
   openVisit: (target: VisitTarget) => void;
   chooseDay: (day: string) => void;
+  setSearchPin: (pin?: SearchPin) => void;
   manualChanged: (target?: VisitTarget) => void;
 }) {
   const [report, setReport] = useState<LocationDay>();
@@ -128,6 +138,20 @@ function LocationDayContent({
       markerSelection.current?.scrollIntoView({ block: "nearest" });
     }
   }, [target, requested]);
+  const chosen =
+    items.find((item) => item.id === selected) ??
+    fixes.find((item) => item.id === selected);
+  const pin =
+    chosen?.shapes.length === 1 && chosen.shapes[0].length === 1
+      ? chosen.shapes[0][0]
+      : undefined;
+  const searchPoint =
+    !error && !manualEditor && !editingPosition && report?.hasNearbyVisitSearch
+      ? pin
+      : undefined;
+  useEffect(() => {
+    setSearchPin(searchPoint ? { day, point: searchPoint } : undefined);
+  }, [day, searchPoint, setSearchPin]);
   if (error) return <p role="status">{labels.locationDayFailed}</p>;
   if (report?.day !== day) return null;
   if (manualEditor)
@@ -177,11 +201,6 @@ function LocationDayContent({
     timeZoneName: "longOffset",
     hour: "numeric",
   });
-  const chosen = [...items, ...fixes].find((item) => item.id === selected);
-  const pin =
-    chosen?.shapes.length === 1 && chosen.shapes[0].length === 1
-      ? chosen.shapes[0][0]
-      : null;
   const picking =
     !!chosen?.visitId &&
     report.canEditVisitPosition &&

@@ -6,12 +6,15 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import java.time.Instant
@@ -21,15 +24,17 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import kotlinx.coroutines.launch
 
-private data class PlaceCriteria(val term: String, val from: LocalDate?, val to: LocalDate?)
+private data class PlaceCriteria(val term: String?, val from: LocalDate?, val to: LocalDate?, val near: HistoryCoordinate?)
 
 @Composable
-internal fun ServerPlaceSearch(phone: PhoneConnection, day: LocalDate, onOpen: (PlaceSearchMatch) -> Unit,
+internal fun ServerPlaceSearch(phone: PhoneConnection, day: LocalDate, pin: HistoryCoordinate?, onOpen: (PlaceSearchMatch) -> Unit,
     onDismiss: () -> Unit, onAccessLost: (ServerLocationState<Nothing>) -> Unit) {
     val context = LocalContext.current
     val focus = LocalFocusManager.current
     val scope = rememberCoroutineScope()
     var term by remember { mutableStateOf("") }
+    var usePin by remember { mutableStateOf(false) }
+    val near = pin.takeIf { usePin }
     var from by remember { mutableStateOf<LocalDate?>(null) }
     var to by remember { mutableStateOf<LocalDate?>(null) }
     var submitted by remember { mutableStateOf<PlaceCriteria?>(null) }
@@ -55,7 +60,7 @@ internal fun ServerPlaceSearch(phone: PhoneConnection, day: LocalDate, onOpen: (
             result = null
         }
         scope.launch {
-            when (val page = loadServerPlaceSearch(phone, criteria.term, criteria.from, criteria.to, cursor)) {
+            when (val page = loadServerPlaceSearch(phone, criteria.term, criteria.from, criteria.to, cursor, criteria.near)) {
                 is ServerLocationState.Data -> result = page.report.copy(
                     visits = result?.visits.orEmpty() + page.report.visits,
                 )
@@ -69,7 +74,7 @@ internal fun ServerPlaceSearch(phone: PhoneConnection, day: LocalDate, onOpen: (
     }
 
     fun submit() {
-        if (term.isNotBlank()) search(PlaceCriteria(term.trim(), from, to))
+        if (near != null || term.isNotBlank()) search(PlaceCriteria(term.trim().takeIf { near == null }, from, to, near))
     }
 
     fun selectDate(current: LocalDate?, update: (LocalDate) -> Unit) {
@@ -83,7 +88,13 @@ internal fun ServerPlaceSearch(phone: PhoneConnection, day: LocalDate, onOpen: (
         title = { Text(stringResource(R.string.server_location_search)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                OutlinedTextField(
+                if (pin != null) Row(Modifier.fillMaxWidth().toggleable(usePin, enabled = !busy, role = Role.Checkbox,
+                    onValueChange = { usePin = it }).padding(vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(usePin, onCheckedChange = null, enabled = !busy)
+                    Text(stringResource(R.string.server_location_search_near_pin))
+                }
+                if (near == null) OutlinedTextField(
                     value = term, onValueChange = { term = it.take(160) }, modifier = Modifier.fillMaxWidth(),
                     label = { Text(stringResource(R.string.server_location_search_name)) },
                     singleLine = true,
@@ -103,7 +114,8 @@ internal fun ServerPlaceSearch(phone: PhoneConnection, day: LocalDate, onOpen: (
                         Text(stringResource(R.string.server_location_search_dates_clear))
                     }
                 }
-                Text(stringResource(R.string.server_location_recognized_search_hint), style = MaterialTheme.typography.bodySmall)
+                Text(stringResource(if (near == null) R.string.server_location_recognized_search_hint
+                    else R.string.server_location_search_near_pin_hint), style = MaterialTheme.typography.bodySmall)
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 if (error != 0) Text(stringResource(error), color = MaterialTheme.colorScheme.error)
                 result?.let { matches ->
@@ -114,7 +126,8 @@ internal fun ServerPlaceSearch(phone: PhoneConnection, day: LocalDate, onOpen: (
                         items(matches.visits, key = { it.id }) { match ->
                             OutlinedCard(onClick = { onOpen(match) }, modifier = Modifier.fillMaxWidth()) {
                                 Column(Modifier.padding(10.dp)) {
-                                    Text(match.name, style = MaterialTheme.typography.titleSmall)
+                                    Text(match.name ?: stringResource(R.string.server_location_search_unnamed),
+                                        style = MaterialTheme.typography.titleSmall)
                                     Text(clock.format(Instant.ofEpochMilli(match.startMs)),
                                         style = MaterialTheme.typography.bodySmall)
                                 }
@@ -133,7 +146,7 @@ internal fun ServerPlaceSearch(phone: PhoneConnection, day: LocalDate, onOpen: (
             }
         },
         confirmButton = {
-            Button(onClick = ::submit, enabled = term.isNotBlank() && !busy) {
+            Button(onClick = ::submit, enabled = (near != null || term.isNotBlank()) && !busy) {
                 Text(stringResource(R.string.server_location_search_submit))
             }
         },

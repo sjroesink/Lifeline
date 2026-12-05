@@ -6255,13 +6255,19 @@ export interface components {
         LocationHistoryAccess: {
             enabled: boolean;
         };
+        LocationSearchCenter: {
+            /** Format: double */
+            latitude: number | string;
+            /** Format: double */
+            longitude: number | string;
+        };
         LocationSearchMatch: {
             /** Format: date */
             day: string;
             /** Format: int64 */
             endMs: number | string;
             id: string;
-            name: string;
+            name: null | string;
             /** Format: int64 */
             startMs: number | string;
         };
@@ -6276,7 +6282,8 @@ export interface components {
             from?: null | string;
             /** @default false */
             includePhoneNames?: boolean;
-            term: string;
+            near?: null | components["schemas"]["LocationSearchCenter"];
+            term?: null | string;
             /** Format: date */
             to?: null | string;
         };
@@ -6291,6 +6298,7 @@ export interface components {
             day: string;
             google: components["schemas"]["GoogleTimelineRecord"][];
             hasLocationCalendar?: boolean;
+            hasNearbyVisitSearch?: boolean;
             localBasemap: boolean;
             manualVisits: components["schemas"]["ManualLocationVisit"][];
             navigation?: null | components["schemas"]["LocationDayNavigation"];
