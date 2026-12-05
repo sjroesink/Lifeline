@@ -3,6 +3,7 @@ import { api, dayShift, ownerApi, requireData, seriesKey, seriesLabel, type Entr
 import labels from "./locales/nl.json";
 import { measurementSearchTerms, rankQuestionChoices } from "./questionChoices";
 import type { components } from "./owner-api";
+import { ShareReport } from "./ReportApproval";
 
 const names = {
   sleep: labels.sleepDuration,
@@ -23,10 +24,15 @@ type Matrix = components["schemas"]["SeriesMatrixReport"];
 type Point = { xDay: string; yDay: string; x: number; y: number };
 type Detail = {
   summary: {
+    from: string;
+    end: string;
+    lag: number;
+    zone: string;
+    method: string;
     n: number;
     missing: number;
     rho: number | null;
-    interval: { lower: number; upper: number } | null;
+    interval: { lower: number; upper: number; blockDays: number; replicates: number } | null;
   };
   points: Point[];
 };
@@ -145,6 +151,7 @@ export function CorrelationExplorer({
     }),
   );
   const report = detail?.value;
+  const summary = report?.summary;
   return (
     <section>
       <h3>{labels.correlationMatrix}</h3>
@@ -276,6 +283,20 @@ export function CorrelationExplorer({
             <Scatter points={report.points} x={first.axis} y={second.axis} />
           )}
           <p>{labels.correlationCaution}</p>
+          {summary && <ShareReport title={labels.shareCorrelationPair} preview={{
+            tool: "compute_correlation",
+            selection: "series-correlation",
+            result: {
+              x: (first.request.recovery ? first.axis : first.label).slice(0, 500),
+              y: (second.request.recovery ? second.axis : second.label).slice(0, 500),
+              from: summary.from, end: summary.end, lag: summary.lag, zone: summary.zone,
+              method: summary.method, n: summary.n, missing: summary.missing, rho: summary.rho,
+              interval: summary.interval ? {
+                lower: summary.interval.lower, upper: summary.interval.upper,
+                blockDays: summary.interval.blockDays, replicates: summary.interval.replicates,
+              } : null,
+            },
+          }} />}
         </div>
       )}
     </section>

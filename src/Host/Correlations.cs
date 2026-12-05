@@ -8,9 +8,14 @@ namespace Life;
 static class Correlations
 {
     internal const int MaximumLag = 7;
-    const string Method = "spearman-calendar-v2";
-    const string SeriesMethod = "spearman-series-day-median-v1";
-    const string JournalMethod = "spearman-series-journal-calendar-v1";
+    internal const int MinimumPairs = 5;
+    internal const int BlockDays = 7;
+    internal const int BlockMinimumPairs = 4 * BlockDays;
+    internal const int BootstrapRepeats = 1000;
+    internal const int BootstrapMinimumRepeats = 950;
+    internal const string Method = "spearman-calendar-v2";
+    internal const string SeriesMethod = "spearman-series-day-median-v1";
+    internal const string JournalMethod = "spearman-series-journal-calendar-v1";
     const int MaximumAxes = 6;
 
     record Pair(DateOnly XDay, DateOnly YDay, double X, double Y);
@@ -193,7 +198,7 @@ static class Correlations
         return values;
     }
 
-    static void ValidateRange(int days, int lag)
+    internal static void ValidateRange(int days, int lag)
     {
         if (days is < 7 or > 366 || lag is < 0 or > MaximumLag)
             throw new ArgumentException("Select 7 to 366 days and a lag between 0 and 7 days.");
@@ -223,23 +228,21 @@ static class Correlations
         );
 
     static double? Coefficient(Pair[] pairs) =>
-        pairs.Length >= 5 ? Statistics.Spearman(pairs.Select(p => (p.X, p.Y)).ToArray()) : null;
+        pairs.Length >= MinimumPairs ? Statistics.Spearman(pairs.Select(p => (p.X, p.Y)).ToArray()) : null;
 
     static Interval? Bootstrap(Pair[] pairs)
     {
-        const int block = 7,
-            repeats = 1000;
-        if (pairs.Length < 4 * block)
+        if (pairs.Length < BlockMinimumPairs)
             return null;
         var random = new Random(137);
         var sample = new (double X, double Y)[pairs.Length];
-        var estimates = new List<double>(repeats);
-        for (var i = 0; i < repeats; i++)
+        var estimates = new List<double>(BootstrapRepeats);
+        for (var i = 0; i < BootstrapRepeats; i++)
         {
-            for (var offset = 0; offset < sample.Length; offset += block)
+            for (var offset = 0; offset < sample.Length; offset += BlockDays)
             {
-                var start = random.Next(pairs.Length - block + 1);
-                for (var j = 0; j < Math.Min(block, sample.Length - offset); j++)
+                var start = random.Next(pairs.Length - BlockDays + 1);
+                for (var j = 0; j < Math.Min(BlockDays, sample.Length - offset); j++)
                 {
                     var pair = pairs[start + j];
                     sample[offset + j] = (pair.X, pair.Y);
@@ -248,13 +251,13 @@ static class Correlations
             if (Statistics.Spearman(sample) is double rho)
                 estimates.Add(rho);
         }
-        if (estimates.Count < 950)
+        if (estimates.Count < BootstrapMinimumRepeats)
             return null;
         estimates.Sort();
         return new Interval(
             estimates[(int)Math.Ceiling(estimates.Count * .025) - 1],
             estimates[(int)Math.Ceiling(estimates.Count * .975) - 1],
-            block,
+            BlockDays,
             estimates.Count
         );
     }

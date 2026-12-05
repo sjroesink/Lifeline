@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Dapper;
 using Life;
 using Npgsql;
@@ -31,6 +32,12 @@ static class CorrelationChecks
             throw new Exception(
                 "Aggregate reports must pair by calendar day and preserve dependence in the block interval."
             );
+        await CheckExactRelease(api, new
+        {
+            tool = "compute_correlation",
+            selection = "/" + pair,
+            result = summary,
+        });
         var matrix = await api.GetFromJsonAsync<JsonElement>(
             "analyses/correlation-matrix?" + range
         );
@@ -127,6 +134,43 @@ static class CorrelationChecks
             || points[4].String("xDay") != "2014-10-26" || points[4].String("yDay") != "2014-10-27"
             || summary.Child("interval").ValueKind != JsonValueKind.Null)
             throw new Exception("Cross-source correlations must isolate units and datasets, preserve zeros and shift by calendar days across DST.");
+
+        var preview = new
+        {
+            tool = "compute_correlation", selection = "series-correlation",
+            result = new
+            {
+                x = "Fixture bedroom temperature", y = "Fixture recovery series",
+                from = summary.String("from"), end = summary.String("end"), lag = summary.Child("lag"),
+                zone = summary.String("zone"), method = summary.String("method"),
+                n = summary.Child("n"), missing = summary.Child("missing"), rho = summary.Child("rho"),
+                interval = summary.Child("interval"),
+            },
+        };
+        await CheckExactRelease(api, preview);
+        foreach (Action<JsonObject> change in new Action<JsonObject>[]
+        {
+            report => report["points"] = JsonNode.Parse(points.GetRawText()),
+            report => report["result"]!["points"] = JsonNode.Parse(points.GetRawText()),
+            report => report["result"]!["sourceId"] = ha.ToString(),
+            report => report["result"]!["X"] = "Unreviewed title",
+            report => { report["result"]!["n"] = 4; report["result"]!["missing"] = 4; },
+            report => report["result"]!["rho"] = -2,
+            report => report["result"]!["method"] = "unknown",
+            report => report["result"]!["interval"] = new JsonObject
+            {
+                ["lower"] = -1, ["upper"] = -0.75, ["blockDays"] = 7, ["replicates"] = 1000,
+            },
+            report => report["selection"] = "/analyses/correlation?detail=true",
+        })
+        {
+            var invalidPreview = JsonSerializer.SerializeToNode(preview)!.AsObject();
+            change(invalidPreview);
+            using var invalidRelease = await api.PostAsJsonAsync("shares", new { tool = preview.tool, result = invalidPreview });
+            if (invalidRelease.StatusCode != HttpStatusCode.BadRequest)
+                throw new Exception("An aggregate correlation release must reject extra fields and invalid summaries.");
+        }
+
         var recovery = await Report(new { recovery = "sleep" });
         if (recovery.Child("summary").Number("rho") != 1 || recovery.Child("points")[0].Number("y") != 351)
             throw new Exception("Recovery outcomes must pair with selected source medians in display units.");
@@ -178,5 +222,21 @@ static class CorrelationChecks
         using var denied = await guest.PostAsJsonAsync(matrixPath, new { axes, end = "2014-10-29", days = 9, lag = 0 });
         if (denied.StatusCode != HttpStatusCode.Unauthorized)
             throw new Exception("The correlation matrix must require an owner session.");
+    }
+
+    static async Task CheckExactRelease(HttpClient api, object preview)
+    {
+        const string tool = "compute_correlation";
+        using var approval = await api.PostAsJsonAsync("shares", new { tool, result = preview });
+        approval.EnsureSuccessStatusCode();
+        var grant = (await approval.Content.ReadFromJsonAsync<JsonElement>()).String("grant");
+        using var payload = await api.PostAsJsonAsync("shares/redeem", new { tool, grant });
+        payload.EnsureSuccessStatusCode();
+        if (!JsonElement.DeepEquals(await payload.Content.ReadFromJsonAsync<JsonElement>(),
+            JsonSerializer.SerializeToElement(preview, Database.Json)))
+            throw new Exception("The correlation release must match the reviewed summary exactly.");
+        using var used = await api.PostAsJsonAsync("shares/redeem", new { tool, grant });
+        if (used.StatusCode != HttpStatusCode.NotFound)
+            throw new Exception("A correlation release may be used only once.");
     }
 }

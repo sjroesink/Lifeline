@@ -268,6 +268,25 @@ static class McpHttpChecks
                 JsonSerializer.SerializeToElement(pattern, Database.Json))
             || (await aggregated.CallToolAsync(patternTool, args)).IsError != true)
             throw new Exception("The weekday pattern must match the one-time reviewed aggregate release.");
+        const string correlationTool = "compute_correlation";
+        if (tools.Single(t => t.Name == correlationTool).ProtocolTool.Annotations?.ReadOnlyHint != true)
+            throw new Exception("Correlation reports must be discoverable with the read-only aggregate scope.");
+        var correlation = new { tool = correlationTool, selection = "series-correlation", result = new
+        {
+            x = "Fixture journal amount", y = "Fixture sleep", from = "2024-01-01", end = "2024-01-07",
+            lag = 1, zone = "Europe/Amsterdam", method = Correlations.JournalMethod, n = 5, missing = 1,
+            rho = -0.8, interval = (object?)null,
+        } };
+        args["grant"] = await Grant(correlationTool, "first", correlation);
+        if ((await detailed.CallToolAsync(correlationTool, args)).IsError != true
+            || (await aggregated.CallToolAsync("get_coverage", args)).IsError != true)
+            throw new Exception("A correlation release must remain bound to its tool and recipient.");
+        var releasedCorrelation = await aggregated.CallToolAsync(correlationTool, args);
+        if (releasedCorrelation.IsError == true
+            || !JsonElement.DeepEquals(JsonSerializer.Deserialize<JsonElement>(((TextContentBlock)releasedCorrelation.Content.Single()).Text),
+                JsonSerializer.SerializeToElement(correlation, Database.Json))
+            || (await aggregated.CallToolAsync(correlationTool, args)).IsError != true)
+            throw new Exception("The approved correlation summary must be delivered once, without an added payload.");
         args["grant"] = await Grant("get_series", "first");
         if ((await aggregated.CallToolAsync("get_series", args)).IsError != true)
             throw new Exception("A grant cannot widen the client's token scopes.");

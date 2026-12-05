@@ -139,6 +139,31 @@ try {
   const matchingPattern = await client.callTool({ name: pattern.tool, arguments: patternArgs });
   assert.deepEqual(JSON.parse(matchingPattern.content[0].text), pattern);
   assert.equal((await client.callTool({ name: pattern.tool, arguments: patternArgs })).isError, true);
+  const pairResponse = await fetch(new URL("/api/v1/analyses/series-correlation", url), {
+    method: "POST",
+    headers: { ...headers, cookie },
+    body: JSON.stringify({
+      x: { journal: { type: "water", version: 1, field: "ml", operation: "confirmed-sum" } },
+      y: { recovery: "hrv" }, end: "2018-01-31", days: 30, lag: 1,
+    }),
+  });
+  assert.equal(pairResponse.status, 200);
+  const { summary: { x, y, ...statistics } } = await pairResponse.json();
+  const pair = {
+    tool: "compute_correlation", selection: "series-correlation",
+    result: { x: "Fixture water (ml)", y: "Fixture HRV (ms)", ...statistics },
+  };
+  const pairApproval = await fetch(new URL("/api/v1/shares", url), {
+    method: "POST",
+    headers: { ...headers, cookie },
+    body: JSON.stringify({ tool: pair.tool, result: pair }),
+  });
+  assert.equal(pairApproval.status, 200);
+  const pairArgs = { grant: (await pairApproval.json()).grant };
+  assert.equal((await client.callTool({ name: "get_series", arguments: pairArgs })).isError, true);
+  const matchingPair = await client.callTool({ name: pair.tool, arguments: pairArgs });
+  assert.deepEqual(JSON.parse(matchingPair.content[0].text), pair);
+  assert.equal((await client.callTool({ name: pair.tool, arguments: pairArgs })).isError, true);
   assert.equal(
     (await client.callTool({ name: "list_metrics", arguments: { grant } }))
       .isError,

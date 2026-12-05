@@ -53,6 +53,21 @@ test("custom journal values and explicitly confirmed beverage zeros can be compa
     points: [{ xDay: "2016-10-28", x: 0, y: 0 }, { xDay: "2016-10-30", x: 20, y: 375 }],
   });
   await expect(page.getByText(labels.correlationJournalMethod, { exact: true })).toBeVisible();
+  await page.getByText(labels.shareCorrelationPair, { exact: true }).click();
+  const reviewed = JSON.parse((await page.getByLabel(labels.reportPreview).textContent())!);
+  expect(reviewed).toEqual({ tool: "compute_correlation", selection: "series-correlation", result: {
+    x: journalLabel, y: beverageLabel, from: "2016-10-01", end: "2016-10-31", lag: 0,
+    zone: "Europe/Amsterdam", method: "spearman-series-journal-calendar-v1", n: 2, missing: 29, rho: null, interval: null,
+  } });
+  expect(JSON.stringify(reviewed)).not.toContain(type);
+  await page.getByRole("button", { name: labels.grantOnce, exact: true }).click();
+  const code = page.getByLabel(labels.mcpCode, { exact: true });
+  await expect(code).toHaveValue(/^[A-F0-9]{64}$/);
+  const read = { headers, data: { tool: reviewed.tool, grant: await code.inputValue() } };
+  const released = await page.request.post("/api/v1/shares/redeem", read);
+  expect(released.ok()).toBe(true);
+  expect(await released.json()).toEqual(reviewed);
+  expect((await page.request.post("/api/v1/shares/redeem", read)).status()).toBe(404);
 });
 
 test("the configurable matrix loads summaries together and opens the chosen ordered pair", async ({ page }) => {

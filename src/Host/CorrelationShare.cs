@@ -1,0 +1,67 @@
+using System.Globalization;
+using System.Text.Json;
+using Microsoft.AspNetCore.WebUtilities;
+
+namespace Life;
+
+static class CorrelationShare
+{
+    internal const string ToolName = "compute_correlation";
+    private const string PairSelection = "series-correlation";
+    private const string RecoveryRoute = "/analyses/correlation?";
+
+    private sealed record Preview(string Tool, string Selection, Summary Result);
+    private sealed record Summary(string X, string Y, DateOnly From, DateOnly End, int Lag, string Zone, string Method,
+        int N, int Missing, double? Rho, Interval? Interval);
+    private sealed record Interval(double Lower, double Upper, int BlockDays, int Replicates);
+
+    internal static void Validate(JsonElement input)
+    {
+        Preview? preview;
+        try { preview = input.Deserialize<Preview>(ReportShares.StrictPreviewJson); }
+        catch (JsonException) { throw InvalidReport(); }
+        if (preview is not { Tool: ToolName, Selection: { } selection, Result: { } report }
+            || !HasLabel(report.X, 500) || !HasLabel(report.Y, 500) || !HasLabel(report.Zone, 100))
+            throw InvalidReport();
+
+        var days = report.End.DayNumber - report.From.DayNumber + 1;
+        Correlations.ValidateRange(days, report.Lag);
+        var possible = days - report.Lag;
+        if (report.N < 0 || report.N > possible || report.Missing != possible - report.N
+            || (report.Rho is double rho && (report.N < Correlations.MinimumPairs || !ValidRho(rho)))
+            || (report.Interval is { } interval && !ValidInterval(report, interval)))
+            throw InvalidReport();
+
+        if (selection == PairSelection && report.Method is Correlations.SeriesMethod or Correlations.JournalMethod)
+            return;
+        if (report.Method != Correlations.Method || !ValidRecoverySelection(selection, report, days))
+            throw InvalidReport();
+    }
+
+    private static bool ValidInterval(Summary report, Interval interval) =>
+        report.Rho != null && report.Missing == 0 && report.N >= Correlations.BlockMinimumPairs
+        && interval.BlockDays == Correlations.BlockDays
+        && interval.Replicates is >= Correlations.BootstrapMinimumRepeats and <= Correlations.BootstrapRepeats
+        && ValidRho(interval.Lower) && ValidRho(interval.Upper) && interval.Lower <= interval.Upper;
+
+    private static bool ValidRecoverySelection(string selection, Summary report, int days)
+    {
+        if (!selection.StartsWith(RecoveryRoute, StringComparison.Ordinal)
+            || !RecoveryDay.Units.ContainsKey(report.X) || !RecoveryDay.Units.ContainsKey(report.Y))
+            return false;
+        var query = QueryHelpers.ParseQuery(selection[(RecoveryRoute.Length - 1)..]);
+        return query.Count == 5 && query.All(item => item.Value.Count == 1)
+            && query.TryGetValue("x", out var x) && x[0] == report.X
+            && query.TryGetValue("y", out var y) && y[0] == report.Y
+            && query.TryGetValue("end", out var end) && end[0] == report.End.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
+            && query.TryGetValue("days", out var range) && range[0] == days.ToString(CultureInfo.InvariantCulture)
+            && query.TryGetValue("lag", out var lag) && lag[0] == report.Lag.ToString(CultureInfo.InvariantCulture);
+    }
+
+    private static bool HasLabel(string? label, int maximum) =>
+        !string.IsNullOrWhiteSpace(label) && label.Length <= maximum;
+
+    private static bool ValidRho(double value) => value is >= -1 and <= 1;
+
+    private static ArgumentException InvalidReport() => new("Share exactly one aggregate correlation result.");
+}

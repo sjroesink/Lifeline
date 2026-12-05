@@ -939,6 +939,7 @@
   "blockInterval": "Geschat 95%-interval",
   "noBlockInterval": "Vereist minstens 28 opeenvolgende volledige dagparen en voldoende variatie.",
   "scatterPlot": "Spreiding van de gekoppelde metingen",
+  "shareCorrelationPair": "Deze correlatiesamenvatting delen met een agent",
   "pairedReadings": "Bekijk de meetwaarden per dagpaar",
   "correlationCaution": "Een positieve ρ betekent dat hogere waarden vaak samengaan, een negatieve ρ dat hogere waarden bij de ene meting samengaan met lagere bij de andere. Bij minder dan vijf paren of een constante reeks ontbreekt ρ. Het interval gebruikt blokken van zeven dagen. Seizoen, ziekte en training kunnen beide reeksen beïnvloeden. Veel combinaties bekijken vergroot de kans op toevallige patronen.",
   "heartQuestion": "Hoe verhoudt mijn rusthartslag, HRV, slaapduur of slaapscore zich tot de voorgaande vier weken?",

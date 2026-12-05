@@ -1,5 +1,4 @@
 using System.Text.Json;
-using System.Text.Json.Serialization;
 
 namespace Life;
 
@@ -7,14 +6,6 @@ static class PatternShare
 {
     internal const string ToolName = "summarize_patterns";
     private const string SelectionName = "series-pattern";
-    private static readonly JsonSerializerOptions StrictJson = new(Database.Json)
-    {
-        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
-        AllowDuplicateProperties = false,
-        RespectRequiredConstructorParameters = true,
-        NumberHandling = JsonNumberHandling.Strict,
-    };
-
     private sealed record Preview(string Tool, string Selection, PatternResult Result);
     private sealed record PatternResult(string Method, string Source, string Dataset, string Metric, string Unit,
         DateOnly From, DateOnly To, string Zone, int MinimumDays, int Band, SeriesPatternCell[] Cells);
@@ -22,7 +13,7 @@ static class PatternShare
     internal static void Validate(JsonElement input)
     {
         Preview? preview;
-        try { preview = input.Deserialize<Preview>(StrictJson); }
+        try { preview = input.Deserialize<Preview>(ReportShares.StrictPreviewJson); }
         catch (JsonException) { throw InvalidReport(); }
         if (preview is not { Tool: ToolName, Selection: SelectionName, Result: { } report }
             || report.Method != SeriesPatterns.Method || report.MinimumDays != SeriesPatterns.MinimumDays

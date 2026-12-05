@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Life;
 
@@ -7,6 +8,14 @@ namespace Life;
 sealed class ReportShares
 {
     internal static readonly IReadOnlyDictionary<string, string> Tools = LoadTools();
+    internal static readonly JsonSerializerOptions StrictPreviewJson = new(Database.Json)
+    {
+        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+        AllowDuplicateProperties = false,
+        PropertyNameCaseInsensitive = false,
+        RespectRequiredConstructorParameters = true,
+        NumberHandling = JsonNumberHandling.Strict,
+    };
 
     static Dictionary<string, string> LoadTools()
     {
@@ -37,6 +46,8 @@ sealed class ReportShares
                 throw new ArgumentException("Select a smaller range or fewer records.");
             if (input.Tool == PatternShare.ToolName)
                 PatternShare.Validate(input.Result);
+            if (input.Tool == CorrelationShare.ToolName)
+                CorrelationShare.Validate(input.Result);
             var key = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
             var expires = DateTimeOffset.UtcNow.AddMinutes(10);
             lock (store.gate)

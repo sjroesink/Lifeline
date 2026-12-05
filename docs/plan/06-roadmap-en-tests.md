@@ -69,6 +69,8 @@
 
 **T12 · Weekpatroon delen.** De eigenaar kan het getoonde dagdeel met zeven weekdagaggregaten eenmalig delen via `summarize_patterns`. De tests controleren de exacte payload, weigering van extra meetvelden en bescherming tegen hergebruik of gebruik door een andere ontvanger op stdio en private MCP.
 
+**T12 · Correlatie delen.** Vanuit een gekozen matrixcel kan de eigenaar de samenvatting voor één paar delen via `compute_correlation`. De tests controleren de exacte voorvertoning, het weigeren van extra velden en dagparen, en eenmalige vrijgave voor de juiste ontvanger en tool via stdio en private MCP.
+
 ## Native Android voor de eigenaar
 
 De projectgoal omvat de bestaande platformroadmap, A1–A5 hieronder en de [locatietijdlijn ter vervanging van Google Maps-tijdlijn](#locatietijdlijn-ter-vervanging-van-google-maps-tijdlijn). Bouw eerst een bruikbare registratieketen en push geverifieerde mijlpalen naar de Lifeline-repository. De doeltelefoon is de Pixel 9 Pro. Persoonlijke praktijkresultaten en exacte locaties blijven buiten Git.
