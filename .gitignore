@@ -7,6 +7,7 @@ src/Host/wwwroot/
 !.env.example
 .secrets/
 .local/
+/maps/
 *.log
 *.dump
 **/keys/

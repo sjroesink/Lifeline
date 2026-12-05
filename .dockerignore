@@ -5,6 +5,7 @@ src/Host/wwwroot
 .env
 .secrets
 .local
+/maps
 .git
 docs
 tests

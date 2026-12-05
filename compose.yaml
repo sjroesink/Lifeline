@@ -41,6 +41,7 @@ services:
       MCP_CLIENT_IDS: ${MCP_CLIENT_IDS:-}
     volumes:
       - keys:/state/keys
+      - ${LIFE_BASEMAP_DIR:-./maps}:/maps:ro
     ports:
       - "127.0.0.1:${LIFE_PORT:-5080}:8080"
 volumes:
