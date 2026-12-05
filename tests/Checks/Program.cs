@@ -823,6 +823,7 @@ try
         await CorrelationChecks.Run(http, sql, garmin, ha);
         await DailyRecoveryChecks.Run(http, sql, db, garmin, ha);
         await PeriodReportChecks.Run(http, sql, garmin, ha);
+        await SeriesPatternChecks.Run(http, sql, garmin, ha);
         await RecoveryCalendarChecks.Run(http, sql, garmin, ha);
         await MealNutritionChecks.Run(http);
         await AnomalyChecks.Run(http, sql, garmin, ha);

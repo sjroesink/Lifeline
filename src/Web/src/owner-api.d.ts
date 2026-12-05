@@ -5531,6 +5531,72 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/series/{source}/patterns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Aggregates finite observations to one median per source day and, when supported, per six-hour local-time band. Band -1 represents a full day. Weekdays use ISO numbering. */
+        get: {
+            parameters: {
+                query: {
+                    dataset: string;
+                    from: string;
+                    metric: string;
+                    to: string;
+                    /** @description An empty string selects readings recorded without a unit. */
+                    unit: string;
+                };
+                header?: never;
+                path: {
+                    source: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SeriesPatternReport"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Owner sign-in required. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/series/{source}/points": {
         parameters: {
             query?: never;
@@ -6921,6 +6987,31 @@ export interface components {
             /** Format: uuid */
             source: string;
             unit: string;
+        };
+        SeriesPatternCell: {
+            /** Format: int32 */
+            band: number;
+            /** Format: int64 */
+            excluded: number;
+            /** Format: double */
+            lower: null | number;
+            /** Format: double */
+            median: null | number;
+            /** Format: int64 */
+            possible: number;
+            /** Format: int64 */
+            reported: number;
+            /** Format: double */
+            upper: null | number;
+            /** Format: int32 */
+            weekday: number;
+        };
+        SeriesPatternReport: {
+            cells: components["schemas"]["SeriesPatternCell"][];
+            method: string;
+            /** Format: int32 */
+            minimumDays: number | string;
+            zone: string;
         };
         SeriesPeriodSummary: {
             /** Format: int64 */

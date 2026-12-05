@@ -168,6 +168,14 @@ static class Analysis
         }
         api.MapGet("/metrics", (bool? byDataset, NpgsqlDataSource db) => Catalog(db, byDataset == true));
         api.MapGet("/series", (bool? numericOnly, NpgsqlDataSource db) => Catalog(db, true, numericOnly == true)).Produces<SeriesDescriptor[]>();
+        api.MapGet("/series/{source:guid}/patterns", SeriesPatterns.Read)
+            .Produces<SeriesPatternReport>().Produces(400).Produces(404)
+            .WithDescription("Aggregates finite observations to one median per source day and, when supported, per six-hour local-time band. Band -1 represents a full day. Weekdays use ISO numbering.")
+            .AddOpenApiOperationTransformer((operation, _, _) =>
+            {
+                operation.Parameters!.Add(ApiContract.Unit(true));
+                return Task.CompletedTask;
+            });
         api.MapGet("/series/{source:guid}/summary", SeriesSummary.Read)
             .Produces<SeriesPeriodSummary>().Produces(400)
             .AddOpenApiOperationTransformer((operation, _, _) =>

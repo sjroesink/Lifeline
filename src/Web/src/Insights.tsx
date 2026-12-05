@@ -5,6 +5,7 @@ import { PeriodComparison } from "./PeriodComparison";
 import { RecoveryYearPanel } from "./RecoveryYearPanel";
 import { JournalQuestions } from "./JournalQuestions";
 import { ScreenSleep } from "./ScreenTime";
+import { SeriesPatterns } from "./SeriesPatterns";
 import { useEffect, useState } from "react";
 import { Night, api, duration, type EntryType } from "./data";
 type Comparison = {
@@ -139,6 +140,7 @@ export function Insights({
         {comparison && <CaffeineNights key={day + days} end={day} days={days} cutoff="14:00" outcome="duration" onDay={onDay} />}
       </section>
       <PeriodComparison key={day} day={day} />
+      <SeriesPatterns key={"patterns-" + day} day={day} />
       <RecoveryYearPanel key={"calendar-" + day} day={day} zone={zone} />
       <ScreenSleep key={"screen-" + day + "-" + days} day={day} days={days} zone={zone} />
       <ExperimentPanel />

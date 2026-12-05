@@ -29,6 +29,9 @@ sealed record SeriesPeriodSummary(long Records, long Numeric, long DaysWithRecor
     double? Minimum, double? Maximum, double? Mean, double? Median, DateTime? MinimumAt, DateTime? MaximumAt,
     DateTime? LatestAt, double? LatestValue, string? LatestState);
 [JsonNumberHandling(JsonNumberHandling.Strict)]
+sealed record SeriesPatternCell(int Weekday, int Band, long Possible, long Reported, long Excluded, double? Lower, double? Median, double? Upper);
+sealed record SeriesPatternReport(string Method, string Zone, int MinimumDays, SeriesPatternCell[] Cells);
+[JsonNumberHandling(JsonNumberHandling.Strict)]
 sealed record LegacyReading(DateTime At, double? Value, string? State, string Unit);
 [JsonNumberHandling(JsonNumberHandling.Strict)]
 sealed record SeriesReading(DateTime At, string Dataset, double? Value, string? State, string Unit);
@@ -44,7 +47,8 @@ static class ApiContract
         {
             // These response-only records serialize numeric readings as JSON numbers, including nullable columns.
             if (context.JsonTypeInfo.Type == typeof(SeriesDaySummary) || context.JsonTypeInfo.Type == typeof(SeriesTimeBin) || context.JsonTypeInfo.Type == typeof(SeriesPeriodSummary) || context.JsonTypeInfo.Type == typeof(SeriesReading)
-                || context.JsonTypeInfo.Type == typeof(LegacyReading) || context.JsonTypeInfo.Type == typeof(NightSensorHistory.NightSensorInterval))
+                || context.JsonTypeInfo.Type == typeof(LegacyReading) || context.JsonTypeInfo.Type == typeof(NightSensorHistory.NightSensorInterval)
+                || context.JsonTypeInfo.Type == typeof(SeriesPatternCell))
                 foreach (var property in schema.Properties!.Values.OfType<OpenApiSchema>().Where(p => p.Format == "double"))
                 {
                     property.Type &= ~JsonSchemaType.String;
