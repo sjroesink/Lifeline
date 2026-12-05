@@ -133,6 +133,19 @@ export function MobileDevices() {
             });
           }} />{labels.phoneLocationCorrectionEdit}
       </label>}
+      {device.locationHistoryAccess && <label className="check">
+        <input type="checkbox" checked={!!device.locationManualEdit} disabled={busy}
+          onChange={event => {
+            const enabled = event.target.checked;
+            void act(async () => {
+              const result = await ownerApi.PUT("/api/v1/mobile-devices/{id}/location-manual-edit", {
+                params: { path: { id: device.id }, header: writeHeaders }, body: { enabled },
+              });
+              if (!result.response.ok) throw new Error("Device manual visit permission update failed.");
+              await load();
+            });
+          }} />{labels.phoneLocationManualEdit}
+      </label>}
     </p>)}
     {failed && <p role="alert">{labels.phoneManagementFailed}</p>}
   </section>;

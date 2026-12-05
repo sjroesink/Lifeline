@@ -100,6 +100,8 @@ internal object MobileApi {
         request(origin, "location-history/month?month=$month", null, token, 8192)
     fun locationSearch(origin: String, token: String, criteria: JSONObject) =
         request(origin, "location-history/search?fullHistory=true&includeManual=true", criteria, token, 512 * 1024)
+    fun eraseManualVisit(origin: String, token: String, id: java.util.UUID, revision: java.util.UUID) =
+        request(origin, "location-history/manual-visits/$id", null, token, 2048, revision.toString())
     fun mapOffer(origin: String, token: String) = request(origin, "offline-map", null, token, 4096)
     fun exclusions(origin: String, token: String, after: java.util.UUID?) =
         request(origin, "routes/exclusions" + (after?.let { "?after=$it" } ?: ""), null, token, 32768)
@@ -129,10 +131,15 @@ internal object MobileApi {
             if (token != null) setRequestProperty("Authorization", "Bearer $token")
         }
 
-    private fun request(origin: String, path: String, data: JSONObject?, token: String?, limit: Int): Reply {
+    private fun request(origin: String, path: String, data: JSONObject?, token: String?, limit: Int,
+        deleteRevision: String? = null): Reply {
         val connection = connect(origin, path, token)
         try {
-            if (data != null) {
+            if (deleteRevision != null) {
+                connection.requestMethod = "DELETE"
+                connection.setRequestProperty("If-Match", "\"$deleteRevision\"")
+                connection.setRequestProperty("X-Life-Request", "1")
+            } else if (data != null) {
                 connection.requestMethod = "POST"
                 connection.doOutput = true
                 connection.setRequestProperty("Content-Type", "application/json")

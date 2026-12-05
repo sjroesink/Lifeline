@@ -234,6 +234,37 @@ class ServerLocationMapTest {
                     if (args.getString("expectActivities") == "true")
                         assertTrue(shapes.count { it is FixedPixelCircle } >= 3)
                 }
+                if (args.getString("expectManualEdit") == "true") {
+                    fun placeName(value: String) {
+                        val field = requireNotNull(findNode { it.className == "android.widget.EditText" })
+                        assertTrue(field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply {
+                            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value)
+                        }))
+                    }
+                    val title = "Fixture Android manual stop"
+                    click(app.getString(R.string.server_location_manual_add))
+                    waitFor(app.getString(R.string.server_location_search_name))
+                    placeName(title)
+                    click(app.getString(R.string.server_location_manual_pick_pin))
+                    waitFor(app.getString(R.string.server_location_map))
+                    click(app.getString(R.string.server_location_save_position))
+                    click(app.getString(R.string.server_location_manual_save))
+                    waitFor("$title ·")
+                    click(app.getString(R.string.server_location_manual_edit))
+                    waitFor(app.getString(R.string.server_location_search_name))
+                    placeName("$title revised")
+                    click(app.getString(R.string.server_location_manual_save))
+                    waitFor("$title revised ·")
+                    click(app.getString(R.string.server_location_manual_edit))
+                    click(app.getString(R.string.server_location_manual_erase))
+                    waitFor(app.getString(R.string.server_location_manual_erase_confirm))
+                    click(app.getString(R.string.server_location_manual_erase_now))
+                    waitFor("Fixture meeting point")
+                    runBlocking {
+                        val reloaded = loadServerLocationDay(phone, day) as ServerLocationState.Data
+                        assertTrue(reloaded.report.intervals.none { it.name?.startsWith(title) == true })
+                    }
+                }
                 click("Fixture meeting point")
                 if (args.getString("expectActivities") == "true") {
                     val cycle = app.getString(R.string.travel_cycle)

@@ -12,7 +12,7 @@ internal sealed record PhoneLocationPoint(Guid Id, Guid DeviceId, Guid SessionId
 internal sealed record LocationTimelineDay(DateOnly Day, string Zone, bool LocalBasemap,
     IReadOnlyList<GoogleTimelineRecord> Google, IReadOnlyList<PhoneLocationPoint> Phone,
     IReadOnlyList<LocationActivityInterval> PhoneActivity, bool Truncated, bool CanEditVisitNames, bool CanEditLocationCorrections,
-    IReadOnlyList<ManualLocationVisit> ManualVisits)
+    IReadOnlyList<ManualLocationVisit> ManualVisits, bool CanManageManualVisits = false)
 {
     public bool CanEditVisitPosition => CanEditLocationCorrections;
     public bool CanReuseVisitNames => CanEditVisitNames;
@@ -43,6 +43,7 @@ internal static class LocationTimeline
         LocationSearch.MapMobile(mobile);
         LocationVisitNames.MapMobile(mobile);
         LocationTripModes.MapMobile(mobile);
+        ManualLocationVisits.MapMobile(mobile);
     }
 
     static async Task<LocationTimelineDay> Day(DateOnly day, string? visit, TimeZoneInfo zone, IConfiguration cfg,
@@ -52,7 +53,7 @@ internal static class LocationTimeline
         await using var tx = await c.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
         var report = await Read(day, visit, zone, BasemapFile(cfg).Exists, true, true, c, tx, ct);
         await tx.CommitAsync(ct);
-        return report;
+        return report with { CanManageManualVisits = true };
     }
 
     static async Task<IResult> MobileDay(DateOnly day, string? visit, HttpContext context, TimeZoneInfo zone,
@@ -65,7 +66,7 @@ internal static class LocationTimeline
         if (!grant.LocationHistoryAccess) return Results.StatusCode(403);
         var report = await Read(day, visit, zone, false, grant.LocationNameEdit, grant.LocationCorrectionEdit, c, tx, ct);
         await tx.CommitAsync(ct);
-        return Results.Ok(report);
+        return Results.Ok(report with { CanManageManualVisits = grant.LocationManualEdit });
     }
 
     internal static async Task<LocationTimelineDay> Read(DateOnly day, string? visit, TimeZoneInfo zone,

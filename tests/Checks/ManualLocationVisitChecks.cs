@@ -79,4 +79,50 @@ internal sealed class ManualLocationVisitChecks
             throw new Exception("An earlier archive restores retained visits and honors both kinds of newer erasure.");
         Console.WriteLine("OK manual visits across midnight, search, revisions and deletion after portable restore");
     }
+
+    internal static async Task CheckPhone(HttpClient owner, HttpClient phone, Guid deviceId)
+    {
+        const string mobilePath = "/api/mobile/v1/" + Path;
+        const string mobileDay = "/api/mobile/v1/location-history/day?day=2019-10-26";
+        var management = $"mobile-devices/{deviceId}/";
+        var visit = new ManualVisitEdit(Guid.NewGuid(), "Fixture phone manual visit", Start, End, 52.1, 5.2);
+        async Task<HttpStatusCode> Permission(string setting, bool enabled) =>
+            (await owner.PutAsJsonAsync(management + setting, new LocationHistoryAccess(enabled))).StatusCode;
+
+        if (await Permission("location-manual-edit", true) != HttpStatusCode.Conflict ||
+            (await phone.PostAsJsonAsync(mobilePath, visit)).StatusCode != HttpStatusCode.Forbidden ||
+            await Permission("location-history", true) != HttpStatusCode.NoContent ||
+            await Permission("location-correction-edit", true) != HttpStatusCode.NoContent ||
+            (await phone.PostAsJsonAsync(mobilePath, visit)).StatusCode != HttpStatusCode.Forbidden ||
+            (await phone.GetFromJsonAsync<LocationTimelineDay>(mobileDay))!.CanManageManualVisits ||
+            await Permission("location-manual-edit", true) != HttpStatusCode.NoContent)
+            throw new Exception("Only an explicit manual visit grant allows a paired device to write.");
+
+        var created = (await (await phone.PostAsJsonAsync(mobilePath, visit))
+            .EnsureSuccessStatusCode().Content.ReadFromJsonAsync<ManualLocationVisit>())!;
+        var edited = (await (await phone.PostAsJsonAsync(mobilePath, visit with
+            { Name = "Fixture revised phone visit", Revision = created.Revision }))
+            .EnsureSuccessStatusCode().Content.ReadFromJsonAsync<ManualLocationVisit>())!;
+        async Task<HttpStatusCode> Erase(Guid revision)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Delete, mobilePath + "/" + visit.Id);
+            request.Headers.IfMatch.ParseAdd($"\"{revision}\"");
+            return (await phone.SendAsync(request)).StatusCode;
+        }
+
+        if (!(await phone.GetFromJsonAsync<LocationTimelineDay>(mobileDay))!.CanManageManualVisits ||
+            !(await Day(owner, "2019-10-26", visit.Id)).Contains(edited) ||
+            await Erase(created.Revision) != HttpStatusCode.PreconditionFailed ||
+            await Permission("location-history", false) != HttpStatusCode.NoContent ||
+            await Erase(edited.Revision) != HttpStatusCode.Forbidden ||
+            await Permission("location-history", true) != HttpStatusCode.NoContent ||
+            (await phone.GetFromJsonAsync<LocationTimelineDay>(mobileDay))!.CanManageManualVisits ||
+            await Erase(edited.Revision) != HttpStatusCode.Forbidden ||
+            await Permission("location-manual-edit", true) != HttpStatusCode.NoContent ||
+            await Erase(edited.Revision) != HttpStatusCode.NoContent ||
+            (await Day(owner, "2019-10-26")).Any(row => row.Id == visit.Id) ||
+            await Permission("location-history", false) != HttpStatusCode.NoContent)
+            throw new Exception("Phone changes share revisions and erasures with the owner, and read revocation clears the write grant.");
+        Console.WriteLine("OK phone manual visit permission, shared edits, stale erasure and revocation");
+    }
 }

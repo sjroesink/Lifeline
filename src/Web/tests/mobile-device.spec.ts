@@ -29,18 +29,30 @@ test("the owner pairs and revokes a phone from settings", async ({ page, request
   const locationAccess = section.locator("p").filter({ hasText: "Test Android" })
     .getByRole("checkbox", { name: labels.phoneLocationAccess });
   const nameAccess = section.getByRole("checkbox", { name: labels.phoneLocationNameEdit });
+  const manualAccess = section.getByRole("checkbox", { name: labels.phoneLocationManualEdit });
   await expect(locationAccess).not.toBeChecked();
   await expect(nameAccess).toHaveCount(0);
+  await expect(manualAccess).toHaveCount(0);
   await locationAccess.click();
   await expect(locationAccess).toBeChecked();
   await expect(nameAccess).not.toBeChecked();
   await nameAccess.click();
   await expect(nameAccess).toBeChecked();
-  expect((await (await history()).json()).phone).toHaveLength(1);
+  await expect(manualAccess).not.toBeChecked();
+  await manualAccess.click();
+  await expect(manualAccess).toBeChecked();
+  const report = await (await history()).json();
+  expect(report.phone).toHaveLength(1);
+  expect(report.canManageManualVisits).toBe(true);
   await locationAccess.click();
   await expect(locationAccess).not.toBeChecked();
   await expect(nameAccess).toHaveCount(0);
   expect((await history()).status()).toBe(403);
+  await locationAccess.click();
+  await expect(manualAccess).not.toBeChecked();
+  expect((await (await history()).json()).canManageManualVisits).toBe(false);
+  await locationAccess.click();
+  await expect(locationAccess).not.toBeChecked();
   const screenBatch = { requestId: crypto.randomUUID(), installationKey: crypto.randomUUID().replaceAll("-", "").repeat(2),
     intervals: [{ id: crypto.randomUUID(), startMs: sampleTime, endMs: sampleTime + 60000, interactive: true }] };
   const screenUpload = () => request.post("/api/mobile/v1/screen/batch", {

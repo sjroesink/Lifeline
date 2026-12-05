@@ -123,6 +123,8 @@ De overstapproef is geslaagd als de eigenaar op beide clients een bekend oud bez
 
 **Handmatig aanvullen.** Voeg voor een gemiste stop via **Bezoek toevoegen** in de webtijdlijn een naam, aankomst, optionele vertrektijd en kaartpin toe. De eigenaar kan het bezoek daar bewerken of wissen. Beide clients tonen **Handmatig bezoek** op de kaart, in de chronologische lijst, in de kalender en in de zoekresultaten. Archiefversie 15 bewaart het oorspronkelijke registratiemoment en respecteert individuele en periodegewijze verwijdering bij herstel van een ouder archief.
 
+Via **Beheer → Gekoppelde telefoons** kan de eigenaar een telefoon afzonderlijk toestemming geven om handmatige bezoeken toe te voegen, te bewerken en te wissen. Dit kan op de native kaart onder **Lifeline-server**, via het LAN of Tailscale. Bewerken behoudt het oorspronkelijke registratiemoment. Gelijktijdige wijzigingen vereisen de actuele revisie. Bij het intrekken van leestoegang vervalt de beheertoestemming.
+
 ### Google-gegevens exporteren en importeren
 
 **Geverifieerde Google-stappen voor Android, 5 december 2026.** Open op de telefoon met de geschiedenis **Instellingen → Locatie → Locatieservices → Tijdlijn**. Kies de exportoptie voor tijdlijngegevens, ga verder en sla het bestand op. De geschiedenis kan per telefoon verschillen. Als de geschiedenis alleen in een Google-back-up staat, beschrijft Google hoe je die eerst in Maps op een Android-toestel terugzet. [Google Maps Help](https://support.google.com/maps/answer/6258979?co=GENIE.Platform%3DAndroid&hl=nl)

@@ -20,7 +20,6 @@ import org.mapsforge.core.model.LatLong
 internal fun ServerVisitPositionEditor(phone: PhoneConnection, day: LocalDate, item: HistoryItem, items: List<HistoryItem>, region: File?,
     onDismiss: () -> Unit, onSaved: (String) -> Unit) {
     val scope = rememberCoroutineScope()
-    val mapDescription = stringResource(R.string.server_location_map)
     var map by remember { mutableStateOf<RouteMapView?>(null) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableIntStateOf(0) }
@@ -51,28 +50,7 @@ internal fun ServerVisitPositionEditor(phone: PhoneConnection, day: LocalDate, i
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(stringResource(R.string.server_location_position_guide))
-                Box(Modifier.fillMaxWidth().height(220.dp), contentAlignment = Alignment.Center) {
-                    AndroidView(
-                        factory = { context -> RouteMapView(context, region).also {
-                            it.setCenter(LatLong(0.0, 0.0))
-                            it.contentDescription = mapDescription
-                            map = it
-                        } },
-                        modifier = Modifier.fillMaxSize(),
-                        onRelease = { it.destroyAll() },
-                        update = {
-                            it.displayHistory(items, item.id, item.id.takeIf { item.displayPaths.isNotEmpty() }, 0) {}
-                        },
-                    )
-                    Canvas(Modifier.size(24.dp)) {
-                        val horizontal = Offset(size.width / 2, 0f)
-                        val vertical = Offset(0f, size.height / 2)
-                        drawLine(Color.White, center - horizontal, center + horizontal, 4.dp.toPx())
-                        drawLine(Color.White, center - vertical, center + vertical, 4.dp.toPx())
-                        drawLine(Color.Black, center - horizontal, center + horizontal, 2.dp.toPx())
-                        drawLine(Color.Black, center - vertical, center + vertical, 2.dp.toPx())
-                    }
-                }
+                VisitPinMap(items, item.id.takeIf { item.displayPaths.isNotEmpty() }, region) { map = it }
                 if (item.visitName?.position != null)
                     TextButton(onClick = { save(null) }, enabled = !busy) {
                         Text(stringResource(R.string.server_location_restore_position))
@@ -89,4 +67,29 @@ internal fun ServerVisitPositionEditor(phone: PhoneConnection, day: LocalDate, i
         },
         dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text(stringResource(R.string.cancel)) } },
     )
+}
+
+@Composable
+internal fun VisitPinMap(items: List<HistoryItem>, focus: String?, region: File?, onReady: (RouteMapView) -> Unit) {
+    val mapDescription = stringResource(R.string.server_location_map)
+    Box(Modifier.fillMaxWidth().height(220.dp), contentAlignment = Alignment.Center) {
+        AndroidView(
+            factory = { context -> RouteMapView(context, region).also {
+                it.setCenter(LatLong(0.0, 0.0))
+                it.contentDescription = mapDescription
+                onReady(it)
+            } },
+            modifier = Modifier.fillMaxSize(),
+            onRelease = { it.destroyAll() },
+            update = { it.displayHistory(items, focus, focus, 0) {} },
+        )
+        Canvas(Modifier.size(24.dp)) {
+            val horizontal = Offset(size.width / 2, 0f)
+            val vertical = Offset(0f, size.height / 2)
+            drawLine(Color.White, center - horizontal, center + horizontal, 4.dp.toPx())
+            drawLine(Color.White, center - vertical, center + vertical, 4.dp.toPx())
+            drawLine(Color.Black, center - horizontal, center + horizontal, 2.dp.toPx())
+            drawLine(Color.Black, center - vertical, center + vertical, 2.dp.toPx())
+        }
+    }
 }

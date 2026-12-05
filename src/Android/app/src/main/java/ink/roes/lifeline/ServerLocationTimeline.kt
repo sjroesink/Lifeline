@@ -2,6 +2,7 @@ package ink.roes.lifeline
 
 import java.time.LocalDate
 import java.time.ZoneId
+import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -47,6 +48,16 @@ internal enum class HistoryKind {
     val isVisit get() = this == VISIT || this == PHONE_STOP || this == MANUAL_VISIT
 }
 
+internal data class ManualVisitVersion(val id: UUID, val revision: UUID) {
+    val focus get() = "manual-" + id.toString().replace("-", "")
+
+    companion object {
+        fun read(row: JSONObject) = ManualVisitVersion(
+            UUID.fromString(row.getString("id")), UUID.fromString(row.getString("revision")),
+        )
+    }
+}
+
 internal data class HistoryItem(
     val id: String,
     val kind: HistoryKind,
@@ -66,6 +77,7 @@ internal data class HistoryItem(
     val reusedName: String? = null,
     val hasKnownPlaceId: Boolean = false,
     val travelEstimate: TravelEstimateInfo? = null,
+    val manualVersion: ManualVisitVersion? = null,
 ) {
     val displayStart get() = visitName?.arrivalMs ?: startMs
     val displayEnd get() = visitName?.departureMs ?: endMs
@@ -82,6 +94,7 @@ internal data class ServerLocationDay(
     val canEditVisitPosition: Boolean,
     val canReuseVisitNames: Boolean,
     val hasLocationCalendar: Boolean,
+    val canManageManualVisits: Boolean,
 ) {
     companion object {
         fun read(day: LocalDate, body: JSONObject): ServerLocationDay {
@@ -106,8 +119,9 @@ internal data class ServerLocationDay(
                 val end = row.millis("endMs")?.takeIf { it >= start } ?: return@forEach
                 val point = row.coordinate() ?: return@forEach
                 val name = row.text("name") ?: return@forEach
+                val version = runCatching { ManualVisitVersion.read(row) }.getOrNull()
                 intervals += HistoryItem("manual-${id.replace("-", "")}", HistoryKind.MANUAL_VISIT,
-                    start, end, listOf(listOf(point)), name = name)
+                    start, end, listOf(listOf(point)), name = name, manualVersion = version)
             }
 
             body.objects("google").forEach { row ->
@@ -178,7 +192,8 @@ internal data class ServerLocationDay(
             return ServerLocationDay(zone, intervals.sortedWith(compareBy(HistoryItem::displayStart, HistoryItem::id)),
                 positions, body.optBoolean("truncated"), body.optBoolean("canEditVisitNames"),
                 body.optBoolean("canEditLocationCorrections"), body.optBoolean("canEditVisitPosition"),
-                body.optBoolean("canReuseVisitNames"), body.optBoolean("hasLocationCalendar"))
+                body.optBoolean("canReuseVisitNames"), body.optBoolean("hasLocationCalendar"),
+                body.optBoolean("canManageManualVisits"))
         }
 
         private data class TrackSample(val kind: HistoryKind, val at: Long, val point: HistoryCoordinate, val gap: Boolean)
@@ -298,6 +313,20 @@ internal suspend fun saveServerVisitPosition(phone: PhoneConnection, day: LocalD
         MobileApi.post(origin, "location-history/visit-position", edit, token)
     }, VisitNameInfo::read)
 
+internal suspend fun saveServerManualVisit(phone: PhoneConnection, id: UUID, revision: UUID?, name: String,
+    start: Long, end: Long, pin: HistoryCoordinate) =
+    fetchServerLocation(phone, { origin, token ->
+        val body = JSONObject().put("id", id.toString()).put("revision", revision?.toString())
+            .put("name", name).put("startMs", start).put("endMs", end)
+            .put("latitude", pin.latitude).put("longitude", pin.longitude)
+        MobileApi.post(origin, "location-history/manual-visits", body, token)
+    }, ManualVisitVersion::read)
+
+internal suspend fun eraseServerManualVisit(phone: PhoneConnection, version: ManualVisitVersion) =
+    fetchServerLocation(phone, { origin, token ->
+        MobileApi.eraseManualVisit(origin, token, version.id, version.revision)
+    }) { Unit }
+
 internal suspend fun <T> fetchServerLocation(phone: PhoneConnection, request: (String, String) -> MobileApi.Reply,
     parse: (JSONObject) -> T): ServerLocationState<T> = withContext(Dispatchers.IO) {
     val origin = phone.origin ?: return@withContext ServerLocationState.Unpaired
@@ -306,11 +335,11 @@ internal suspend fun <T> fetchServerLocation(phone: PhoneConnection, request: (S
         val result = request(origin, phone.readToken(credential))
         if (phone.preferences.getString("credential", null) != credential) return@withContext ServerLocationState.Unpaired
         when (result.status) {
-            200 -> ServerLocationState.Data(parse(result.body))
+            200, 204 -> ServerLocationState.Data(parse(result.body))
             401 -> { phone.forgetIfCurrent(credential); ServerLocationState.Unpaired }
             403 -> ServerLocationState.Forbidden
             404 -> ServerLocationState.Unsupported
-            409 -> ServerLocationState.Conflict
+            409, 410, 412 -> ServerLocationState.Conflict
             else -> ServerLocationState.Unavailable
         }
     } catch (cancelled: CancellationException) {

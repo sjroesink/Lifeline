@@ -78,6 +78,7 @@ static class MobileDeviceChecks
                 response.Headers.CacheControl?.NoStore == true && (await response.Content.ReadAsByteArrayAsync()).SequenceEqual(archive),
                 "The paired phone receives the original size-bound map bytes over its private connection.");
         }
+        await ManualLocationVisitChecks.CheckPhone(owner, phone, device.Id);
         await RouteTrackChecks.Run(owner, phone, device.Id);
         await ScreenTimeChecks.Run(owner, phone, sql);
         const string customKey = "mobile_test_rating";
