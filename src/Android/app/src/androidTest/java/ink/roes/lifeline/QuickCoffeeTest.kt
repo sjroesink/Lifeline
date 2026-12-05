@@ -54,10 +54,13 @@ class QuickCoffeeTest {
             try {
                 assertTrue(store.enable())
                 val manager = app.getSystemService(NotificationManager::class.java)
+                val channel = requireNotNull(manager.getNotificationChannel(QuickActions.channel))
+                assertEquals(NotificationManager.IMPORTANCE_DEFAULT, channel.importance)
+                assertNull(channel.sound)
                 val action = withTimeout(5000) {
                     while (true) {
                         val found = manager.activeNotifications
-                            .firstOrNull { it.notification.channelId == "quick_capture" }
+                            .firstOrNull { it.notification.channelId == QuickActions.channel }
                             ?.notification?.actions?.singleOrNull()
                         if (found != null) return@withTimeout found
                         delay(50)
@@ -84,7 +87,7 @@ class QuickCoffeeTest {
                 store.replace(null, "Bottle", water, mapOf("ml" to "500"), true)
                 assertTrue(runCatching { store.replace(null, "Fourth", water, mapOf("ml" to "300"), true) }.isFailure)
                 val buttons = withTimeout(5000) {
-                    fun actions() = manager.activeNotifications.firstOrNull { it.notification.channelId == "quick_capture" }?.notification?.actions
+                    fun actions() = manager.activeNotifications.firstOrNull { it.notification.channelId == QuickActions.channel }?.notification?.actions
                     while (actions()?.size != 3) delay(50)
                     requireNotNull(actions())
                 }
@@ -98,7 +101,7 @@ class QuickCoffeeTest {
                 assertEquals(2, Favorites(app).list().count { it.pinned })
                 store.disable()
                 assertFalse(Favorites(app).enabled)
-                withTimeout(5000) { while (manager.activeNotifications.any { it.notification.channelId == "quick_capture" }) delay(50) }
+                withTimeout(5000) { while (manager.activeNotifications.any { it.notification.channelId == QuickActions.channel }) delay(50) }
             } finally {
                 store.disable()
                 store.preferences.edit().clear().commit()

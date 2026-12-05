@@ -22,21 +22,36 @@ internal data class QuickActionDiagnostics(
 internal object QuickActions {
     const val action = "ink.roes.lifeline.RECORD_FAVORITE"
     const val legacyAction = "ink.roes.lifeline.RECORD_COFFEE"
-    const val channel = "quick_capture"
+    const val channel = "quick_capture_lockscreen"
+    private const val legacyChannel = "quick_capture"
     private const val notificationId = 1
 
     private fun ensureChannel(context: Context): NotificationManager {
         val manager = context.getSystemService(NotificationManager::class.java)
-        manager.createNotificationChannel(
-            NotificationChannel(channel, context.getString(R.string.quick_channel), NotificationManager.IMPORTANCE_LOW)
-        )
+        manager.deleteNotificationChannel(legacyChannel)
+        // Use IMPORTANCE_DEFAULT without sound/vibration so Pixel does not hide it as a silent lock-screen notification.
+        val quickChannel = NotificationChannel(
+            channel,
+            context.getString(R.string.quick_channel),
+            NotificationManager.IMPORTANCE_DEFAULT,
+        ).apply {
+            setSound(null, null)
+            enableVibration(false)
+            enableLights(false)
+            setShowBadge(false)
+            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+        }
+        manager.createNotificationChannel(quickChannel)
         return manager
     }
 
     fun diagnostics(context: Context): QuickActionDiagnostics {
         val manager = ensureChannel(context)
         val enabled = manager.areNotificationsEnabled()
-        val channelOk = manager.getNotificationChannel(channel)?.importance != NotificationManager.IMPORTANCE_NONE
+        val info = manager.getNotificationChannel(channel)
+        val channelOk = info != null &&
+            info.importance != NotificationManager.IMPORTANCE_NONE &&
+            info.lockscreenVisibility != Notification.VISIBILITY_SECRET
         return QuickActionDiagnostics(enabled, channelOk)
     }
 
@@ -54,6 +69,7 @@ internal object QuickActions {
             .setContentTitle(context.getString(R.string.quick_channel))
             .setContentText(summary)
             .setContentIntent(open)
+            .setCategory(Notification.CATEGORY_STATUS)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setOngoing(true)
             .setOnlyAlertOnce(true)

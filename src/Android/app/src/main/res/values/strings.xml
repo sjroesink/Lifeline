@@ -25,7 +25,7 @@
     <string name="manage_favorites">Favorieten instellen</string>
     <string name="close_favorites">Instellingen sluiten</string>
     <string name="lock_hint">Kies maximaal drie favorieten voor je vergrendelscherm. Iedereen met je telefoon kan deze namen zien en erop tikken.</string>
-    <string name="lock_instructions">Klap de melding Snel vastleggen uit om de knoppen te zien. Ontbreekt de melding? Zet op je Pixel bij de vergrendelscherminstellingen ook stille meldingen aan.</string>
+    <string name="lock_instructions">Staan meldingen op je Pixel in Compacte weergave (alleen kleine icoontjes)? Tik op de icoonbalk of kies in Android bij Instellingen → Meldingen → Meldingen op vergrendelscherm voor ‘Volledige lijst’. Tip op Android 16: voeg via Scherm → Vergrendelscherm → Widgets ook de Lifeline-widget toe voor altijd-zichtbare knoppen.</string>
     <string name="android_notification_settings">Meldingsinstellingen van Android</string>
     <string name="edit_pinned">%1$s bewerken · op vergrendelscherm</string>
     <string name="edit_favorite">%1$s bewerken</string>

@@ -18,14 +18,14 @@
             android:layout_height="18dp"
             android:contentDescription="@string/app_name"
             android:src="@drawable/ic_lifeline_mark"
-            android:tint="#19392F" />
+            android:tint="@color/widget_text_primary" />
 
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="8dp"
             android:text="@string/quick_channel"
-            android:textColor="#19392F"
+            android:textColor="@color/widget_text_primary"
             android:textSize="13sp"
             android:textStyle="bold" />
     </LinearLayout>
@@ -38,7 +38,7 @@
         android:gravity="center"
         android:padding="12dp"
         android:text="@string/lockscreen_widget_empty"
-        android:textColor="#19392F"
+        android:textColor="@color/widget_button_text"
         android:textSize="13sp"
         android:visibility="gone" />
 
@@ -58,7 +58,8 @@
             android:gravity="center"
             android:maxLines="1"
             android:paddingHorizontal="10dp"
-            android:textColor="#173527"
+            android:text="@string/coffee"
+            android:textColor="@color/widget_button_text"
             android:textSize="13sp"
             android:textStyle="bold" />
 
@@ -73,7 +74,8 @@
             android:gravity="center"
             android:maxLines="1"
             android:paddingHorizontal="10dp"
-            android:textColor="#173527"
+            android:text="@string/water"
+            android:textColor="@color/widget_button_text"
             android:textSize="13sp"
             android:textStyle="bold" />
 
@@ -88,7 +90,8 @@
             android:gravity="center"
             android:maxLines="1"
             android:paddingHorizontal="10dp"
-            android:textColor="#173527"
+            android:text="@string/checkin_energy"
+            android:textColor="@color/widget_button_text"
             android:textSize="13sp"
             android:textStyle="bold" />
     </LinearLayout>
