@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { listSeries, ownerApi, requireData, seriesKey, seriesLabel, type SeriesDescriptor } from "./data";
 import type { components } from "./owner-api";
 import labels from "./locales/nl.json";
@@ -28,9 +28,12 @@ function rankedSeries(series: SeriesDescriptor[], query: string) {
 }
 
 type Period = { from: string; to: string; days: number; zone: string; clock: ClockWindow; caption: string };
-export function SeriesQuestion({ query, inferred, ...period }: Period & { query: string; inferred: Operation[] }) {
+export function SeriesQuestion({ query, modelQuestion, inferred, ...period }: Period & {
+  query: string; modelQuestion: string; inferred: Operation[];
+}) {
   const [expanded, setExpanded] = useState(false);
   const [series, setSeries] = useState<SeriesDescriptor[]>();
+  const [plannerAvailable, setPlannerAvailable] = useState(false);
   const [error, setError] = useState("");
   const open = expanded || inferred.length > 0;
   useEffect(() => {
@@ -39,6 +42,9 @@ export function SeriesQuestion({ query, inferred, ...period }: Period & { query:
     setError("");
     listSeries().then(rows => { if (active) setSeries(rows); })
       .catch((e: Error) => { if (active) setError(e.message); });
+    ownerApi.GET("/api/v1/ai/question-plan").then(({ data }) => {
+      if (active) setPlannerAvailable(data?.available === true);
+    }).catch(() => { if (active) setPlannerAvailable(false); });
     return () => { active = false; };
   }, [open]);
   if (!open) return <button type="button" onClick={() => setExpanded(true)}>{labels.askSeries}</button>;
@@ -46,13 +52,13 @@ export function SeriesQuestion({ query, inferred, ...period }: Period & { query:
     <h3>{labels.askSeries}</h3>
     {error ? <p role="alert">{error}</p> : !series ? <p role="status">{labels.calculating}</p> :
       !series.length ? <p>{labels.noQuestionSeries}</p> :
-      <QuestionForm key={JSON.stringify([query, period.from, period.to, period.clock])} {...period}
-        series={series} query={query} inferred={inferred} />}
+      <QuestionForm key={JSON.stringify([modelQuestion, period.from, period.to, period.clock])} {...period}
+        series={series} query={query} modelQuestion={modelQuestion} inferred={inferred} plannerAvailable={plannerAvailable} />}
   </section>;
 }
 
-function QuestionForm({ series, query, inferred, from, to, days, zone, clock, caption }: Period & {
-  series: SeriesDescriptor[]; query: string; inferred: Operation[];
+function QuestionForm({ series, query, modelQuestion, inferred, plannerAvailable, from, to, days, zone, clock, caption }: Period & {
+  series: SeriesDescriptor[]; query: string; modelQuestion: string; inferred: Operation[]; plannerAvailable: boolean;
 }) {
   const choices = rankedSeries(series, query);
   const top = choices[0];
@@ -61,12 +67,39 @@ function QuestionForm({ series, query, inferred, from, to, days, zone, clock, ca
   const [result, setResult] = useState<Summary>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [planning, setPlanning] = useState(false);
+  const [planMessage, setPlanMessage] = useState("");
+  const planRequest = useRef<AbortController | null>(null);
+  useEffect(() => () => planRequest.current?.abort(), []);
   const current = choices.find(c => c.key === selected)?.s;
   const duplicates = new Set<string>();
   const seen = new Set<string>();
   for (const { label } of choices) {
     if (seen.has(label)) duplicates.add(label);
     seen.add(label);
+  }
+  async function propose() {
+    const candidates = choices.slice(0, 24);
+    const controller = new AbortController();
+    planRequest.current = controller;
+    setPlanning(true); setPlanMessage(""); setResult(undefined); setError("");
+    try {
+      const { choice, operation } = requireData(await ownerApi.POST("/api/v1/ai/question-plan", {
+        params: { header: { "X-Life-Request": "1" } },
+        body: { question: modelQuestion.trim(), candidates: candidates.map(c => c.label.slice(0, 140)) },
+        signal: controller.signal,
+      }));
+      if (controller.signal.aborted) return;
+      if (typeof choice === "number" && candidates[choice] && operations.includes(operation as Operation)) {
+        setSelected(candidates[choice].key); setOp(operation as Operation); setPlanMessage(labels.seriesPlannerReview);
+      } else {
+        setPlanMessage(labels.seriesPlannerUnclear);
+      }
+    } catch {
+      if (!controller.signal.aborted) setPlanMessage(labels.seriesPlannerError);
+    } finally {
+      if (!controller.signal.aborted) setPlanning(false);
+    }
   }
   async function calculate() {
     if (!current || !op) return;
@@ -80,21 +113,28 @@ function QuestionForm({ series, query, inferred, from, to, days, zone, clock, ca
     finally { setBusy(false); }
   }
   return <>
+    {plannerAvailable && <>
+      <p>{labels.seriesPlannerPrivacy}</p>
+      <button type="button" disabled={planning || busy || modelQuestion.trim().length > 800}
+        onClick={propose}>{labels.seriesPlannerAction}</button>
+      {planning && <p role="status">{labels.seriesPlannerWorking}</p>}
+      {planMessage && <p role="status">{planMessage}</p>}
+    </>}
     <label>{labels.seriesOperation}
-      <select value={op} disabled={busy} onChange={e => { setOp(e.target.value as Operation | ""); setResult(undefined); setError(""); }}>
+      <select value={op} disabled={busy || planning} onChange={e => { setOp(e.target.value as Operation | ""); setResult(undefined); setError(""); setPlanMessage(""); }}>
         <option value="">{labels.selectSeriesOperation}</option>
         {operations.map(k => <option key={k} value={k}>{labels.seriesOperations[k]}</option>)}
       </select>
     </label>
     <label>{labels.selectQuestionSeries}
-      <select value={selected} disabled={busy} onChange={e => { setSelected(e.target.value); setResult(undefined); setError(""); }}>
+      <select value={selected} disabled={busy || planning} onChange={e => { setSelected(e.target.value); setResult(undefined); setError(""); setPlanMessage(""); }}>
         <option value="">{labels.selectQuestionSeries}</option>
         {choices.map(c => <option key={c.key} value={c.key}>{c.label}{duplicates.has(c.label) ? " · " + c.s.source : ""}</option>)}
       </select>
     </label>
     <small>{labels.seriesSummaryScope}</small>
     {caption && <p>{labels.seriesClockLimit} · {caption} · {zone}</p>}
-    <button type="button" disabled={!current || !op || busy} onClick={calculate}>{labels.computeSeriesAnswer}</button>
+    <button type="button" disabled={!current || !op || busy || planning} onClick={calculate}>{labels.computeSeriesAnswer}</button>
     {error && <p role="alert">{error}</p>}
     {busy && <p role="status">{labels.calculating}</p>}
     {result && op && current && <Answer report={result} op={op} unit={current.unit} days={days} zone={zone} />}

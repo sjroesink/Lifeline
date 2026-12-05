@@ -62,3 +62,42 @@ test("the owner resolves a free-form measurement question and sends only bounded
   await expect(calculate).toBeDisabled();
   expect(calls).toHaveLength(2);
 });
+
+test("an Ollama proposal stays editable and does not run the measurement query until confirmed", async ({ page }) => {
+  const source = "00000000-0000-4000-8000-000000000057";
+  await page.route("**/api/v1/series", route => route.fulfill({ json: [{
+    source, dataset: "history", label: "CO₂ slaapkamer", metric: "environment", unit: "ppm", first: "2024-01-01", last: "2024-12-31",
+  }] }));
+  const prompts: unknown[] = [];
+  await page.route("**/api/v1/ai/question-plan", route => {
+    if (route.request().method() === "GET") return route.fulfill({ json: { available: true } });
+    prompts.push(route.request().postDataJSON());
+    return route.fulfill({ json: { choice: 0, operation: "mean" } });
+  });
+  const calculations: URL[] = [];
+  await page.route("**/api/v1/series/*/summary?**", route => {
+    calculations.push(new URL(route.request().url()));
+    return route.fulfill({ json: { records: 5, numeric: 5, daysWithRecords: 3, daysWithNumbers: 3, mean: 417, median: 405 } });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: labels.insights, exact: true }).click();
+  const question = "Wat was een typische CO₂-waarde in de slaapkamer in oktober 2024?";
+  await page.getByRole("searchbox", { name: labels.findQuestion }).fill(question);
+  await page.getByRole("button", { name: labels.askSeries, exact: true }).click();
+  const propose = page.getByRole("button", { name: labels.seriesPlannerAction });
+  await expect(propose).toBeEnabled();
+  expect(prompts).toEqual([]);
+  expect(calculations).toEqual([]);
+  await propose.click();
+  await expect(page.getByText(labels.seriesPlannerReview)).toBeVisible();
+  const operation = page.getByLabel(labels.seriesOperation);
+  await expect(operation).toHaveValue("mean");
+  expect(prompts).toEqual([{ question, candidates: ["CO₂ slaapkamer · environment · ppm · history"] }]);
+  expect(calculations).toEqual([]);
+  await operation.selectOption("median");
+  await page.getByRole("button", { name: labels.computeSeriesAnswer }).click();
+  await expect(page.getByText("405 ppm", { exact: true })).toBeVisible();
+  expect(calculations).toHaveLength(1);
+  expect(Object.fromEntries(calculations[0].searchParams)).toEqual({ dataset: "history", metric: "environment", unit: "ppm",
+    from: "2024-10-01", to: "2024-10-31" });
+});

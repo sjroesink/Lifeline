@@ -189,6 +189,7 @@ Statistics.Map(api);
 JournalAnalyses.Map(api);
 Privacy.Map(api);
 DraftAssistant.Map(api);
+QuestionPlanner.Map(api);
 Dictation.Map(api);
 ReportShares.Map(api);
 PortableArchive.Map(api);

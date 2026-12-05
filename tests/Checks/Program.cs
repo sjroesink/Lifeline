@@ -363,6 +363,8 @@ try
             "CSRF protection"
         );
         http.DefaultRequestHeaders.Add("X-Life-Request", "1");
+        using (var anonymousPlan = await http.PostAsJsonAsync("ai/question-plan", new QuestionPlanRequest("fixture", ["sensor"])))
+            Check(anonymousPlan.StatusCode == HttpStatusCode.Unauthorized, "question planning requires the owner session");
         Check((await http.GetAsync("openapi/v1.json")).StatusCode == HttpStatusCode.Unauthorized,
             "owner API contract requires a signed-in session");
         (await http.PostAsJsonAsync("login", new { password })).EnsureSuccessStatusCode();
@@ -838,6 +840,7 @@ try
             throw new Exception("HTTP MCP must be off by default.");
         await McpHttpChecks.Run();
         await PhotoDraftChecks.Run();
+        await QuestionPlannerChecks.Run();
         if (Environment.GetEnvironmentVariable("LIFE_BENCHMARK") == "1")
             await Benchmark.Run(sql, http, garmin, secret, today);
         await GarminAccountChecks.Run(http, sql, keys, today);

@@ -54,7 +54,7 @@ export function JournalQuestions({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
-  // Free text stays on the device. Only the selected, parameterized report goes to the server.
+  // The rule-based finder parses questions in the browser.
   const clock = questionClock(query);
   const occurrence = occurrenceIntent(query);
   const mentionsCaffeine = new RegExp(labels.caffeineIntentPattern, "iu").test(query);
@@ -248,7 +248,7 @@ export function JournalQuestions({
         ))}
       </div>
       {period.valid && query.trim() && (clock.valid
-        ? <SeriesQuestion query={period.search} inferred={inferred} clock={clock.clock} caption={clock.caption}
+        ? <SeriesQuestion query={period.search} modelQuestion={query} inferred={inferred} clock={clock.clock} caption={clock.caption}
             from={period.from} to={period.to} days={days} zone={zone} />
         : <p role="status">{labels.seriesClockHelp}</p>)}
       {period.valid && clock.valid && (
