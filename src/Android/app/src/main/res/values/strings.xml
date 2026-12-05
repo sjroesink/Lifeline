@@ -507,6 +507,16 @@
     <string name="activity_subtitle">Lokale opnamen blijven op je toestel tot je synchronisatie aanzet</string>
     <string name="route_status_idle">Niet actief</string>
     <string name="route_sessions_title">Recente opnamen</string>
+    <string name="route_week_title">Opnamecontrole</string>
+    <string name="route_week_description">De laatste zeven dagen op dit toestel, inclusief vandaag. Opnametijd telt ook mee wanneer Lifeline op een locatiesignaal wacht. Meetgaten tellen mee zodra er weer een meting is. De accu toont de stand bij het openen of vernieuwen.</string>
+    <string name="route_week_battery">Accu nu · %1$d%%</string>
+    <string name="route_week_battery_charging">Accu nu · %1$d%%, aan het opladen</string>
+    <string name="route_week_failed">De opnamecontrole kon niet worden geladen.</string>
+    <string name="route_week_recording">Opnametijd · %1$s</string>
+    <string name="route_week_points">Bewaarde metingen · %1$d, waarvan %2$d met een gemelde nauwkeurigheid tot en met 50 m</string>
+    <string name="route_week_no_points">Geen bewaarde metingen</string>
+    <string name="route_week_gaps">Hervat na een meetgat · %1$d keer</string>
+    <string name="route_week_open_day">Bekijk dag op de routekaart</string>
     <string name="route_sessions_empty">Nog geen routeopnamen op dit toestel.</string>
     <string name="route_sync_title">Routesynchronisatie</string>
     <string name="screen_status_idle">Gepauzeerd</string>

@@ -2,6 +2,7 @@ package ink.roes.lifeline
 
 import android.app.DatePickerDialog
 import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -36,7 +37,13 @@ import java.util.UUID
 import org.mapsforge.map.android.graphics.AndroidGraphicFactory
 
 class RouteMapActivity : ComponentActivity() {
-    private companion object { var graphicsInitialized = false }
+    companion object {
+        private const val EXTRA_DAY = "ink.roes.lifeline.extra.ROUTE_DAY"
+        private var graphicsInitialized = false
+
+        internal fun forDay(context: Context, day: LocalDate): Intent =
+            Intent(context, RouteMapActivity::class.java).putExtra(EXTRA_DAY, day.toEpochDay())
+    }
     private val region by viewModels<OfflineRegion>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -60,7 +67,9 @@ class RouteMapActivity : ComponentActivity() {
     @Composable
     private fun MapScreen(history: RouteHistory) {
         val zone = ZoneId.systemDefault()
-        var epochDay by rememberSaveable { mutableLongStateOf(LocalDate.now(zone).toEpochDay()) }
+        var epochDay by rememberSaveable {
+            mutableLongStateOf(intent.getLongExtra(EXTRA_DAY, LocalDate.now(zone).toEpochDay()))
+        }
         val day = LocalDate.ofEpochDay(epochDay)
         var settings by rememberSaveable { mutableStateOf(false) }
         var server by rememberSaveable { mutableStateOf(false) }

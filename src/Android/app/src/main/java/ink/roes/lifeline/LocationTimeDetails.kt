@@ -40,7 +40,7 @@ internal fun locationDurationText(item: HistoryItem): String? {
 }
 
 @Composable
-private fun locationElapsed(ms: Long): String {
+internal fun locationElapsed(ms: Long): String {
     val seconds = ms / 1_000
     if (ms > 0 && seconds == 0L) return stringResource(R.string.server_location_subsecond)
     if (seconds < 60) return stringResource(R.string.duration_seconds, seconds)

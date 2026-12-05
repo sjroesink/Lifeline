@@ -48,6 +48,9 @@ data class RouteExclusion(@PrimaryKey val id: String, val startMs: Long, val end
 
 data class RecordedRouteBoundaries(val previous: Long?, val next: Long?)
 data class LocalRouteCalendarDay(val day: Int, val phone: Boolean, val erased: Boolean)
+data class RouteTimeWindow(val startMs: Long, val endMs: Long)
+data class RouteDayPoints(val points: Int, val precise: Int, val resumed: Int)
+data class RouteWeekSnapshot(val sessions: List<RouteTimeWindow>, val exclusions: List<RouteTimeWindow>, val days: List<RouteDayPoints>)
 
 data class MapFix(val latitude: Double, val longitude: Double, val startsSegment: Boolean,
     val observedAt: Long, val elapsedNanos: Long, val accuracyMeters: Float?, val intervalSeconds: Int,
@@ -124,6 +127,25 @@ interface RouteHistory {
 
     @RawQuery(observedEntities = [RoutePoint::class, RouteExclusion::class])
     fun calendarDays(query: SupportSQLiteQuery): Flow<List<LocalRouteCalendarDay>>
+
+    @Query("""SELECT startedAt AS startMs, min(coalesce(endedAt,:until),:until) AS endMs FROM route_sessions
+        WHERE startedAt < :until AND coalesce(endedAt,:until) > :from""")
+    suspend fun recordingWindows(from: Long, until: Long): List<RouteTimeWindow>
+
+    @Query("SELECT startMs, endMs FROM route_exclusions WHERE startMs < :until AND endMs > :from")
+    suspend fun exclusionWindows(from: Long, until: Long): List<RouteTimeWindow>
+
+    @Query("""SELECT count(*) AS points, count(CASE WHEN accuracyMeters BETWEEN 0 AND 50 THEN 1 END) AS precise,
+        count(CASE WHEN gapBefore THEN 1 END) AS resumed
+        FROM route_points WHERE observedAt >= :from AND observedAt < :until AND mock = 0""")
+    suspend fun recordedDayPoints(from: Long, until: Long): RouteDayPoints
+
+    @Transaction suspend fun weekSnapshot(days: List<RouteTimeWindow>): RouteWeekSnapshot {
+        val from = days.first().startMs
+        val until = days.last().endMs
+        return RouteWeekSnapshot(recordingWindows(from, until), exclusionWindows(from, until),
+            days.map { recordedDayPoints(it.startMs, it.endMs) })
+    }
 
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun saveTravelCorrections(items: List<TravelCorrection>)
     @Query("DELETE FROM travel_corrections WHERE fromId=:from AND toId=:to")

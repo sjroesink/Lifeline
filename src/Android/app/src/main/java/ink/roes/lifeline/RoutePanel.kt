@@ -54,6 +54,7 @@ internal fun RoutePanel() {
     val scope = rememberCoroutineScope()
     var configure by rememberSaveable { mutableStateOf(false) }
     var confirmErase by rememberSaveable { mutableStateOf(false) }
+    var reviewWeek by rememberSaveable { mutableStateOf(false) }
     var notice by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(Unit) {
@@ -232,6 +233,10 @@ internal fun RoutePanel() {
             setEnabled = RouteUpload::setEnabled,
         )
 
+        OutlinedButton(onClick = { reviewWeek = true }, modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.route_week_title))
+        }
+
         // Recent sessions list
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             SectionHeader(
@@ -262,6 +267,11 @@ internal fun RoutePanel() {
     if (configure) {
         RouteSettingsDialog(onDismiss = { configure = false })
     }
+
+    if (reviewWeek) RouteWeekDialog(history, dismiss = { reviewWeek = false }, openDay = { day ->
+        reviewWeek = false
+        context.startActivity(RouteMapActivity.forDay(context, day))
+    })
 
     if (confirmErase) {
         AlertDialog(

@@ -123,11 +123,7 @@ class RouteService : Service(), LocationListener {
     private val refresh = Runnable { guarded { configure() } }
 
     private fun powerProfile(): RouteProfile {
-        val battery = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-        val level = battery?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
-        val scale = battery?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
-        val percent = if (level >= 0 && scale > 0) level * 100 / scale else null
-        val charging = getSystemService(BatteryManager::class.java).isCharging
+        val (percent, charging) = routeBattery()
         return settings.profile(percent, charging, getSystemService(PowerManager::class.java).isPowerSaveMode, motion.still)
     }
 

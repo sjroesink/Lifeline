@@ -17,6 +17,43 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class RouteHistoryTest {
     @Test
+    fun routeWeekClipsLocalDaysAndErasedTimeWithoutDoubleCountingSessions() = runBlocking {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext
+        val db = Room.inMemoryDatabaseBuilder(app, JournalDatabase::class.java).build()
+        try {
+            val routes = db.routes()
+            val zone = ZoneId.of("Europe/Amsterdam")
+            fun at(stamp: String) = Instant.parse(stamp).toEpochMilli()
+            fun start(id: String, time: String) = routes.begin(RouteSession(id, 1, at(time), zone.id,
+                profile = "MOVING", intervalSeconds = 30))
+            fun insert(id: Int, session: String, time: String, accuracy: Float?, gap: Boolean = false, mock: Boolean = false) {
+                routes.record(RoutePoint("week-$id", session, at(time), at(time), id.toLong(), 52.0, 5.0, accuracy,
+                    "test", true, "MOVING", 30, gap, zone.id, mock))
+            }
+            start("overnight", "2024-10-26T21:00:00Z")
+            insert(1, "overnight", "2024-10-27T00:15:00Z", 40f)
+            insert(2, "overnight", "2024-10-27T01:15:00Z", 125f, gap = true)
+            insert(3, "overnight", "2024-10-27T02:15:00Z", 5f, mock = true)
+            insert(4, "overnight", "2024-10-27T04:15:00Z", 10f)
+            routes.end("overnight", at("2024-10-27T23:00:00Z"), "paused")
+            start("overlap", "2024-10-27T04:00:00Z")
+            routes.end("overlap", at("2024-10-27T08:00:00Z"), "paused")
+            routes.exclude(RouteExclusion("first", at("2024-10-27T03:00:00Z"), at("2024-10-27T05:00:00Z")))
+            routes.exclude(RouteExclusion("second", at("2024-10-27T04:00:00Z"), at("2024-10-27T06:00:00Z")))
+            start("current", "2024-10-28T08:00:00Z")
+            insert(5, "current", "2024-10-28T09:00:00Z", null)
+            insert(6, "current", "2024-10-28T11:00:00Z", 25f)
+
+            val week = routes.routeWeek(Instant.parse("2024-10-28T10:00:00Z"), zone)
+            assertEquals(7, week.size)
+            assertEquals(RouteWeekDay(LocalDate.of(2024, 10, 28), 2 * 3_600_000L, RouteDayPoints(1, 0, 0), false), week[0])
+            assertEquals(RouteWeekDay(LocalDate.of(2024, 10, 27), 22 * 3_600_000L, RouteDayPoints(2, 1, 1), true), week[1])
+            assertEquals(RouteWeekDay(LocalDate.of(2024, 10, 26), 3_600_000L, RouteDayPoints(0, 0, 0), false), week[2])
+            assertEquals(RouteWeekDay(LocalDate.of(2024, 10, 22), 0, RouteDayPoints(0, 0, 0), false), week[6])
+        } finally { db.close() }
+    }
+
+    @Test
     fun localCalendarUsesRetainedRealFixesAndLocalClockBoundaries() = runBlocking {
         val app = InstrumentationRegistry.getInstrumentation().targetContext
         val db = Room.inMemoryDatabaseBuilder(app, JournalDatabase::class.java).build()

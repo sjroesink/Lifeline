@@ -15,12 +15,12 @@ import java.time.ZoneId
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 
-private fun LocalDate.midnight(zone: ZoneId): Long = atStartOfDay(zone).toInstant().toEpochMilli()
+internal fun LocalDate.routeMidnight(zone: ZoneId): Long = atStartOfDay(zone).toInstant().toEpochMilli()
 
 internal fun RouteHistory.localCalendarMonth(month: LocalDate, zone: ZoneId): Flow<List<LocalRouteCalendarDay>> {
     val ranges = (1..month.lengthOfMonth()).map { day ->
         val date = month.withDayOfMonth(day)
-        listOf(day.toLong(), date.midnight(zone), date.plusDays(1).midnight(zone))
+        listOf(day.toLong(), date.routeMidnight(zone), date.plusDays(1).routeMidnight(zone))
     }
     val bindings = ranges.joinToString(",") { "(?,?,?)" }
     // Test each local-day window in SQLite rather than loading its location records into the calendar.
@@ -47,7 +47,7 @@ internal fun LocalRouteCalendar(history: RouteHistory, day: LocalDate, zone: Zon
         }.collect { rows -> report = rows.map { LocationCalendarDay(it.day, false, it.phone, it.erased, false) } }
     }
     LaunchedEffect(history, day, zone, reload) {
-        history.recordedBoundaries(day.midnight(zone), day.plusDays(1).midnight(zone)).catch {
+        history.recordedBoundaries(day.routeMidnight(zone), day.plusDays(1).routeMidnight(zone)).catch {
             if (it is SQLException) boundariesFailed = true else throw it
         }.collect { boundaries = it }
     }

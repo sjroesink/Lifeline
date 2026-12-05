@@ -1,12 +1,25 @@
 package ink.roes.lifeline
 
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.location.Location
+import android.os.BatteryManager
 import kotlin.math.max
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
 internal enum class RouteProfile { MOVING, BALANCED, STATIONARY, SAVER }
+
+internal data class RouteBattery(val percent: Int?, val charging: Boolean)
+
+internal fun Context.routeBattery(): RouteBattery {
+    val battery = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+    val level = battery?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+    val scale = battery?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
+    val percent = if (scale > 0 && level in 0..scale) (level * 100L / scale).toInt() else null
+    return RouteBattery(percent, getSystemService(BatteryManager::class.java).isCharging)
+}
 
 @Serializable
 internal data class RouteSettings(

@@ -352,6 +352,8 @@ Use **Meetinstellingen** while paused to set each interval and the two battery t
 
 On the **Dit toestel** map, tap **Locatiekalender op dit toestel** to see days with retained location fixes in the phone's current time zone. **Vorige met gegevens** and **Volgende met gegevens** jump over days without retained fixes. Simulated fixes are omitted from this calendar. The calendar and map work in airplane mode, even before pairing.
 
+Open **Activiteit → Routes → Opnamecontrole** to review the last seven local days on the phone. The report shows elapsed recording time, retained measurements, the number with reported horizontal accuracy up to 50 metres, and resumptions after a recorded gap. Recording time includes waiting for a fix. Erased periods are removed from the totals, and simulated fixes are excluded. Tap a populated day to open the route map. The current battery reading refreshes with the report. The report runs on the phone without a connection.
+
 ### Record the location timeline automatically
 
 Open **Activiteit → Routes → Automatische opname instellen**. Grant location access, open Android's app settings to allow Lifeline to use location all the time, and allow its recording notifications. Return to Lifeline and choose **Automatische opname aanzetten**. Lifeline records with the screen off and requests a new recording session after the first unlock following reboot. **Opname pauzeren** in the app or notification stops the recording and disables automatic restart. You can turn it back on from the same screen. Route synchronization has its own opt-in. [Android background location](https://developer.android.com/develop/sensors-and-location/location/permissions/background)
