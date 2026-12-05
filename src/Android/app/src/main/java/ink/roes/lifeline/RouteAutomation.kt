@@ -2,6 +2,7 @@ package ink.roes.lifeline
 
 import android.Manifest
 import android.app.ActivityManager
+import android.app.ApplicationStartInfo
 import android.app.NotificationManager
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -9,7 +10,6 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.location.LocationManager
 import android.os.Build
-import android.os.Process
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
@@ -70,11 +70,14 @@ internal object RouteAutomation {
         if (!enabled(context)) return
         val boot = RouteService.bootCount(context)
         if (boot < 0 || boot == preferences(context).getInt("last_start_boot", -1)) return
-        // Android can replay BOOT_COMPLETED when the owner opens a force-stopped app.
-        if (Build.VERSION.SDK_INT >= 35 &&
-            context.getSystemService(ActivityManager::class.java).getHistoricalProcessStartReasons(1)
-                .firstOrNull()?.let { it.pid == Process.myPid() && it.wasForceStopped() } == true
-        ) return
+        // Android can replay this broadcast after opening a force-stopped app, including after a later reboot.
+        if (Build.VERSION.SDK_INT >= 35) {
+            val startup = context.getSystemService(ActivityManager::class.java)
+                .getHistoricalProcessStartReasons(1).firstOrNull() ?: return
+            val launchedByBoot = startup.reason == ApplicationStartInfo.START_REASON_BOOT_COMPLETE ||
+                startup.intent?.action == Intent.ACTION_BOOT_COMPLETED
+            if (!launchedByBoot || startup.wasForceStopped()) return
+        }
         start(context)
     }
 }
