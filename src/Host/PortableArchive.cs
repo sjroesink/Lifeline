@@ -100,11 +100,16 @@ static class PortableArchive
         (LocationVisitNames.Table, LocationVisitNames.PositionColumns + ",reuse_name"),
         (LocationTripModes.Table, LocationTripModes.Columns),
     ];
-    static readonly (string Name, string Columns)[] Tables =
+    static readonly (string Name, string Columns)[] VersionFifteen =
     [
         .. VersionFourteen,
         (ManualLocationVisits.Table, ManualLocationVisits.Columns),
         ("erased_manual_visits", "id"),
+    ];
+    static readonly (string Name, string Columns)[] Tables =
+    [
+        .. VersionFifteen,
+        (GoogleTimelineErasure.Table, "id"),
     ];
     const long ArchiveLimit = 32L * 1024 * 1024 * 1024;
 
@@ -143,7 +148,7 @@ static class PortableArchive
                         stream,
                         new
                         {
-                            format = "lifeline-csv-15",
+                            format = "lifeline-csv-16",
                             photos,
                             zone = zone.Id,
                             createdAt = DateTime.UtcNow,
@@ -255,7 +260,7 @@ static class PortableArchive
                 else if (format == "lifeline-csv-2")
                     tables = VersionTwo;
                 else if (
-                    format is "lifeline-csv-3" or "lifeline-csv-4" or "lifeline-csv-5" or "lifeline-csv-6" or "lifeline-csv-7" or "lifeline-csv-8" or "lifeline-csv-9" or "lifeline-csv-10" or "lifeline-csv-11" or "lifeline-csv-12" or "lifeline-csv-13" or "lifeline-csv-14" or "lifeline-csv-15"
+                    format is "lifeline-csv-3" or "lifeline-csv-4" or "lifeline-csv-5" or "lifeline-csv-6" or "lifeline-csv-7" or "lifeline-csv-8" or "lifeline-csv-9" or "lifeline-csv-10" or "lifeline-csv-11" or "lifeline-csv-12" or "lifeline-csv-13" or "lifeline-csv-14" or "lifeline-csv-15" or "lifeline-csv-16"
                     && doc.RootElement.TryGetProperty("photos", out var list)
                 )
                 {
@@ -271,6 +276,7 @@ static class PortableArchive
                     if (format == "lifeline-csv-12") tables = VersionTwelve;
                     if (format == "lifeline-csv-13") tables = VersionThirteen;
                     if (format == "lifeline-csv-14") tables = VersionFourteen;
+                    if (format == "lifeline-csv-15") tables = VersionFifteen;
                     photos = list.Deserialize<MealPhotos.Attachment[]>(Database.Json)
                         ?? throw new InvalidDataException("Missing photo manifest.");
                 }
@@ -387,6 +393,7 @@ static class PortableArchive
                 DELETE FROM route_points p USING erased_route_periods x WHERE p.observed_ms>=x.start_ms AND p.observed_ms<x.end_ms;
                 DELETE FROM google_timeline_records g USING erased_route_periods x
                     WHERE int8range(g.start_ms,greatest(g.end_ms,g.start_ms+1),'[)') && int8range(x.start_ms,x.end_ms,'[)');
+                DELETE FROM {GoogleTimelineImport.Table} g USING {GoogleTimelineErasure.Table} x WHERE g.id=x.id;
                 DELETE FROM {ManualLocationVisits.Table} v USING erased_manual_visits x WHERE v.id=x.id;
                 WITH erased AS (DELETE FROM {ManualLocationVisits.Table} v USING erased_route_periods x
                     WHERE int8range(v.start_ms,greatest(v.end_ms,v.start_ms+1),'[)') && int8range(x.start_ms,x.end_ms,'[)') RETURNING v.id)
@@ -403,6 +410,8 @@ static class PortableArchive
                 await privacy.Record(new Erasure(period.Id, null, "screen", period.StartMs, period.EndMs));
             foreach (var id in await c.QueryAsync<Guid>("SELECT id FROM erased_manual_visits", transaction: tx))
                 await privacy.Record(new Erasure(id, null, ManualLocationVisits.ErasureKind));
+            foreach (var id in await c.QueryAsync<string>($"SELECT id FROM {GoogleTimelineErasure.Table}", transaction: tx))
+                await privacy.Record(GoogleTimelineErasure.Marker(id));
             await tx.CommitAsync(ct);
             return Results.NoContent();
         }

@@ -141,7 +141,7 @@ sealed class MealPhotoChecks
         NpgsqlConnection sql
     )
     {
-        for (var version = 14; version >= 1; version--)
+        for (var version = 15; version >= 1; version--)
         {
             var format = version == 1 ? "daglicht-csv-1" : $"lifeline-csv-{version}";
             var supportsPhotos = version >= 3;
@@ -157,7 +157,8 @@ sealed class MealPhotoChecks
                 foreach (var e in zip.Entries.ToArray())
                     if (
                         e.FullName == "manifest.json"
-                        || e.FullName is ("manual_location_visits.csv" or "erased_manual_visits.csv")
+                        || e.FullName == "erased_google_timeline_records.csv"
+                        || (version < 15 && e.FullName is ("manual_location_visits.csv" or "erased_manual_visits.csv"))
                         || (version < 12 && e.FullName == "location_trip_modes.csv")
                         || (version < 11 && e.FullName == "location_visit_names.csv")
                         || (version < 10 && e.FullName == "google_timeline_evidence.csv")
@@ -218,7 +219,7 @@ sealed class MealPhotoChecks
                 """, new { hasTimes = version >= 12, hasPosition = version >= 13, reuse = version >= 14 }))
                 throw new Exception("Earlier archive versions must restore their supported visit changes.");
             await sql.ExecuteAsync(
-                "TRUNCATE garmin_account,sources,entries,analysis_experiments,route_points,screen_intervals,google_timeline_records CASCADE"
+                "TRUNCATE garmin_account,sources,entries,analysis_experiments,route_points,screen_intervals,google_timeline_records,manual_location_visits CASCADE"
             );
         }
     }

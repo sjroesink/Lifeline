@@ -77,13 +77,15 @@ cat > "$scratch/timeline.json" <<'JSON'
     {"startTime":"2025-01-03T10:00:00Z","endTime":"2025-01-03T11:00:00Z",
      "visit":{"topCandidate":{"name":"Fixture retained visit","placeLocation":{"latLng":"43.74°, 7.43°"}}}},
     {"startTime":"2025-01-03T11:00:00Z","endTime":"2025-01-03T12:00:00Z",
-     "activity":{"start":{"latLng":"43.74°, 7.43°"},"end":{"latLng":"43.75°, 7.44°"},"topCandidate":{"type":"IN_BUS"}}}
+     "activity":{"start":{"latLng":"43.74°, 7.43°"},"end":{"latLng":"43.75°, 7.44°"},"topCandidate":{"type":"IN_BUS"}}},
+    {"startTime":"2025-01-03T13:00:00Z","endTime":"2025-01-03T13:30:00Z",
+     "visit":{"topCandidate":{"name":"Fixture single erasure","placeLocation":{"latLng":"43.76°, 7.45°"}}}}
   ]
 }
 JSON
 google="$base/location-history/google"
 digest=$("${request[@]}" --data-binary "@$scratch/timeline.json" "$google/preview" |
-  jq -er 'select(.importable == 3).digest')
+  jq -er 'select(.importable == 4).digest')
 "${request[@]}" -H "If-Match: \"$digest\"" --data-binary "@$scratch/timeline.json" "$google/import" > /dev/null
 location_day() { "${request[@]}" "$base/location-history/day?day=$1"; }
 correct_visit() {
@@ -154,6 +156,9 @@ if docker image inspect "$original_image" >/dev/null 2>&1; then
   exit 1
 fi
 "${request[@]}" -X DELETE -H 'If-Match: "1"' "$base/entries/$erase"
+read -r google_record google_revision <<< "$(location_day 2025-01-03 |
+  jq -er '.google[] | select(.placeName == "Fixture single erasure") | [.id, (.visitName.revision // .id)] | @tsv')"
+"${request[@]}" -X DELETE -H "If-Match: \"$google_revision\"" "$base/location-history/google/records/$google_record"
 "${request[@]}" -d '{"from":"2025-01-02","to":"2025-01-02"}' "$base/routes/erase"
 "${request[@]}" -d '{"from":"2025-01-02","to":"2025-01-02"}' "$base/screen/erase"
 jq -c --arg id "$photo_remove" '. + {id:$id,removePhoto:true}' <<< "$meal" |
@@ -178,7 +183,9 @@ ready 5081
 [[ $(sql -c "SELECT count(*) FROM erased_route_periods WHERE 1735819200000>=start_ms AND 1735819200000<end_ms") == 1 ]]
 [[ $(retained_locations) == "$original_locations" ]]
 location_day 2025-01-02 | jq -e '.google | length == 0'
-location_day 2025-01-03 | jq -e 'all(.google[]; .placeName != "Fixture erased visit")'
+location_day 2025-01-03 | jq -e 'all(.google[]; .placeName != "Fixture erased visit" and .placeName != "Fixture single erasure")'
+"${request[@]}" --data-binary "@$scratch/timeline.json" "$base/location-history/google/preview" |
+  jq -e '.excluded == 2 and .duplicates == 2 and .importable == 0'
 "${request[@]}" "$base/location-history/month?month=2025-01-01" |
   jq -e 'any(.days[]; .day == 2 and .erased and (.phone | not) and (.google | not)) and
     any(.days[]; .day == 3 and .phone and .google)'
@@ -195,6 +202,7 @@ location_day 2025-01-03 | jq -e 'all(.google[]; .placeName != "Fixture erased vi
 [[ $(sql -c "SELECT count(*) FROM entries WHERE id='$photo_remove'") == 1 ]]
 echo "Encrypted restore verified on empty volumes in $((SECONDS-start)) seconds."
 echo 'Recovered location corrections and applied an erasure to a visit that had moved to another day.'
+echo 'Recovered the surviving visit and trip and kept an individually erased Google visit out of the timeline and reimport.'
 echo 'Recovered the exact pre-upgrade image from the snapshot with the deployment tag pointing at its successor.'
 
 # Backups created before image archival contain only the dump and key volume.

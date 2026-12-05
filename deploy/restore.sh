@@ -48,6 +48,7 @@ if [ -n "$source_project" ] && { [ ! -s "$staging/backup-time" ] || [ ! -s "$sta
   echo 'Recording a drill requires a snapshot with its capture time and application image.' >&2; exit 1
 fi
 pull_policy=missing
+image=
 if [ -e "$staging/app-image.id" ] || [ -e "$staging/app-image.tar" ]; then
   image=$(cat "$staging/app-image.id")
   digest=${image#sha256:}
@@ -59,13 +60,37 @@ if [ -e "$staging/app-image.id" ] || [ -e "$staging/app-image.tar" ]; then
   docker image load --input "$staging/app-image.tar"
   installed=$(docker image inspect --format '{{.Id}}' "$image")
   [ "$installed" = "$image" ] || { echo 'Application image ID mismatch.' >&2; exit 1; }
-  LIFELINE_IMAGE="lifeline-recovery:$digest"
+else
+  echo 'Legacy snapshot without an application image. Using the application configured in Compose.' >&2
+fi
+supports_google_erasure() {
+  [ "$(docker image inspect --format '{{ index .Config.Labels "io.lifeline.erasure-format" }}' "$1" 2>/dev/null)" = google-record-v1 ]
+}
+if { tar -tf "$staging/keys.tar" && tar -tf "$staging/latest-keys.tar"; } | grep -Eq '/[0-9A-F]{64}-google-record\.json$'; then
+  configured_image=$(docker compose config app | awk '
+    /^  app:$/ { app=1; next }
+    /^  [^ ]/ { app=0 }
+    app && /^    image: / { print $2; exit }')
+  if ! supports_google_erasure "${image:-$configured_image}"; then
+    recovery_image=${LIFE_RESTORE_APP_IMAGE:-$configured_image}
+    : "${recovery_image:?Choose a compatible Lifeline image with LIFE_RESTORE_APP_IMAGE}"
+    if ! docker image inspect "$recovery_image" >/dev/null 2>&1; then
+      docker pull "$recovery_image"
+    fi
+    if ! supports_google_erasure "$recovery_image"; then
+      echo 'Restore requires a Lifeline image that can replay individual Google record erasures. Pull the current release or set LIFE_RESTORE_APP_IMAGE.' >&2
+      exit 1
+    fi
+    image=$(docker image inspect --format '{{.Id}}' "$recovery_image")
+    echo 'Using a newer application to replay individual Google record erasures before serving data.'
+  fi
+fi
+if [ -n "$image" ]; then
+  LIFELINE_IMAGE="lifeline-recovery:${image#sha256:}"
   docker image tag "$image" "$LIFELINE_IMAGE"
   export LIFELINE_IMAGE
   pull_policy=never
-  printf 'Restoring the archived application. Keep LIFELINE_IMAGE=%s in the recovery project configuration.\n' "$LIFELINE_IMAGE"
-else
-  echo 'Legacy snapshot without an application image. Using the application configured in Compose.' >&2
+  printf 'Keep LIFELINE_IMAGE=%s in the recovery project configuration.\n' "$LIFELINE_IMAGE"
 fi
 docker compose up -d --wait db
 docker compose exec -T db pg_restore -U life -d life --no-owner --exit-on-error --single-transaction < "$staging/database.dump"
@@ -82,7 +107,7 @@ docker compose up -d --no-deps --no-build --pull never app
 if [ -n "$source_project" ]; then
   restored_app=$(docker compose ps -q app)
   [ "$(docker container inspect --format '{{.Image}}' "$restored_app")" = "$image" ] ||
-    { echo 'The recovery application image differs from the snapshot.' >&2; exit 1; }
+    { echo 'The recovery application image differs from the verified image.' >&2; exit 1; }
   curl --retry 20 --retry-all-errors --retry-delay 2 -fsS "http://127.0.0.1:$LIFE_PORT/health/ready" > /dev/null
   restored_id=$(docker compose exec -T db psql -XAt -v ON_ERROR_STOP=1 -U life -d life -c \
     "SELECT installation_id FROM maintenance_status WHERE singleton AND NOT EXISTS(SELECT FROM sources WHERE NOT paused)

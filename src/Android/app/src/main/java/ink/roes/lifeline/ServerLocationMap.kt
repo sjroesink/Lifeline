@@ -152,6 +152,7 @@ private fun ColumnScope.ServerLocationContent(report: ServerLocationDay, region:
     var correcting by remember(report, selected) { mutableStateOf(false) }
     var positioning by remember(report, selected) { mutableStateOf(false) }
     var estimateOpen by remember(report, selected) { mutableStateOf(false) }
+    var eraseGoogle by remember(report, selected) { mutableStateOf(false) }
     var manualItem by remember(report) { mutableStateOf<HistoryItem?>(null) }
     val withRegion = region.installed && !trackOnly
     val mapDescription = stringResource(R.string.server_location_map)
@@ -235,6 +236,9 @@ private fun ColumnScope.ServerLocationContent(report: ServerLocationDay, region:
                 if (selectedItem.travelEstimate != null) TextButton(onClick = { estimateOpen = true }) {
                     Text(stringResource(R.string.server_location_travel_estimate))
                 }
+                if (report.canEraseGoogleRecords && selectedItem.googleRecordId != null) {
+                    TextButton(onClick = { eraseGoogle = true }) { Text(stringResource(R.string.server_location_erase_google_record)) }
+                }
             }
             if (editing) ServerVisitNameEditor(phone, day, selectedItem, report.canReuseVisitNames, onDismiss = { editing = false },
                 onSaved = { id -> editing = false; onSaved(id) })
@@ -244,6 +248,11 @@ private fun ColumnScope.ServerLocationContent(report: ServerLocationDay, region:
                 onDismiss = { positioning = false }, onSaved = { id -> positioning = false; onSaved(id) })
             if (estimateOpen) selectedItem.travelEstimate?.let { estimate ->
                 ServerTravelEstimateDialog(estimate, report.zone, onDismiss = { estimateOpen = false })
+            }
+            if (eraseGoogle) selectedItem.googleRecordId?.let { id ->
+                ServerGoogleRecordErase(phone, id, selectedItem.visitName?.revision ?: selectedItem.tripMode?.revision ?: id,
+                    selectedItem.title(), onDismiss = { eraseGoogle = false }, onErased = onErased,
+                    onRefresh = { onSaved(selectedItem.visitId ?: selectedItem.id) })
             }
         }
     }

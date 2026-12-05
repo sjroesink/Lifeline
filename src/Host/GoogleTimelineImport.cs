@@ -163,12 +163,14 @@ internal static class GoogleTimelineImport
             FROM (
             SELECT s.*,
                 EXISTS(SELECT FROM {Table} r WHERE r.id=s.id) AS duplicate,
-                EXISTS(SELECT FROM erased_route_periods e
-                    WHERE int8range(s.start_ms, greatest(s.end_ms, s.start_ms + 1), '[)') && int8range(e.start_ms, e.end_ms, '[)')) AS excluded,
+                (EXISTS(SELECT FROM erased_route_periods e
+                    WHERE int8range(s.start_ms, greatest(s.end_ms, s.start_ms + 1), '[)') && int8range(e.start_ms, e.end_ms, '[)'))
+                    OR EXISTS(SELECT FROM {GoogleTimelineErasure.Table} e WHERE e.id=s.id)) AS excluded,
                 (s.kind IN ('visit','trip') AND (
                     EXISTS(SELECT FROM {Table} r WHERE r.kind=s.kind AND r.start_ms=s.start_ms AND r.end_ms=s.end_ms AND r.id<>s.id)
                     OR EXISTS(SELECT FROM google_timeline_stage r WHERE r.kind IN ('visit','trip') AND r.kind=s.kind
-                        AND r.start_ms=s.start_ms AND r.end_ms=s.end_ms AND r.id<>s.id)
+                        AND r.start_ms=s.start_ms AND r.end_ms=s.end_ms AND r.id<>s.id
+                        AND NOT EXISTS (SELECT FROM {GoogleTimelineErasure.Table} e WHERE e.id=r.id))
                 )) AS conflict
             FROM google_timeline_stage s
             ) records

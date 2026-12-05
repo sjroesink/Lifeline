@@ -79,6 +79,7 @@ internal data class HistoryItem(
     val travelEstimate: TravelEstimateInfo? = null,
     val manualVersion: ManualVisitVersion? = null,
     val sourceOffsets: SourceOffsets? = null,
+    val googleRecordId: String? = null,
 ) {
     val displayStart get() = visitName?.arrivalMs ?: startMs
     val displayEnd get() = visitName?.departureMs ?: endMs
@@ -98,6 +99,7 @@ internal data class ServerLocationDay(
     val canReuseVisitNames: Boolean,
     val hasLocationCalendar: Boolean,
     val canManageManualVisits: Boolean,
+    val canEraseGoogleRecords: Boolean,
     val hasNearbyVisitSearch: Boolean,
     val previousRecordedDay: LocalDate?,
     val nextRecordedDay: LocalDate?,
@@ -140,7 +142,7 @@ internal data class ServerLocationDay(
                         listOfNotNull(point?.let(::listOf)), name = row.text("placeName"), visitId = id,
                         visitName = row.optJSONObject("visitName")?.let(VisitNameInfo::read),
                         reusedName = row.text("reusedName"), hasKnownPlaceId = row.text("placeId") != null,
-                        sourceOffsets = row.offsets())
+                        sourceOffsets = row.offsets(), googleRecordId = id)
                     "trip" -> {
                         val shape = split(row.optJSONObject("routeEvidence")?.objects("waypoints") ?: emptySequence(),
                             { it.optJSONObject("position")?.coordinate() }, { it.optBoolean("gapBefore") })
@@ -195,14 +197,14 @@ internal data class ServerLocationDay(
                     tripMode = row.optJSONObject("tripMode")?.let(TripModeInfo::read),
                     reusedName = row.text("reusedName"),
                     travelEstimate = row.optJSONObject("travelEstimate")?.let(TravelEstimateInfo::read),
-                    sourceOffsets = row.offsets())
+                            sourceOffsets = row.offsets(), googleRecordId = id)
             }
             val navigation = body.optJSONObject("navigation")
             return ServerLocationDay(zone, intervals.sortedWith(compareBy(HistoryItem::displayStart, HistoryItem::id)),
                 positions, body.optBoolean("truncated"), body.optBoolean("canEditVisitNames"),
                 body.optBoolean("canEditLocationCorrections"), body.optBoolean("canEditVisitPosition"),
                 body.optBoolean("canReuseVisitNames"), body.optBoolean("hasLocationCalendar"),
-                body.optBoolean("canManageManualVisits"), body.optBoolean("hasNearbyVisitSearch"),
+                body.optBoolean("canManageManualVisits"), body.optBoolean("canEraseGoogleRecords"), body.optBoolean("hasNearbyVisitSearch"),
                 navigation?.text("previous")?.let(LocalDate::parse)?.takeIf { it < day },
                 navigation?.text("next")?.let(LocalDate::parse)?.takeIf { it > day })
         }
@@ -344,6 +346,9 @@ internal suspend fun eraseServerManualVisit(phone: PhoneConnection, version: Man
     fetchServerLocation(phone, { origin, token ->
         MobileApi.eraseManualVisit(origin, token, version.id, version.revision)
     }) { Unit }
+
+internal suspend fun eraseServerGoogleRecord(phone: PhoneConnection, id: String, revision: String) =
+    fetchServerLocation(phone, { origin, token -> MobileApi.eraseGoogleRecord(origin, token, id, revision) }) { Unit }
 
 internal suspend fun <T> fetchServerLocation(phone: PhoneConnection, request: (String, String) -> MobileApi.Reply,
     parse: (JSONObject) -> T): ServerLocationState<T> = withContext(Dispatchers.IO) {

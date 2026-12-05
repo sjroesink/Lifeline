@@ -4,6 +4,7 @@ import { LocationSearch } from "./LocationSearch";
 import { LocationCalendar } from "./LocationCalendar";
 import { LocationCorrectionEditor } from "./LocationCorrectionEditor";
 import { LocationVisitNameEditor } from "./LocationVisitNameEditor";
+import { GoogleRecordErase } from "./GoogleRecordErase";
 import {
   estimatedModeLabel,
   locationItemDetails,
@@ -34,7 +35,7 @@ export function LocationTimeline({
 }) {
   const [target, setTarget] = useState<VisitTarget>();
   const [searchPin, setSearchPin] = useState<SearchPin>();
-  const [manualRevision, setManualRevision] = useState(0);
+  const [historyRevision, setHistoryRevision] = useState(0);
   function openVisit(match: VisitTarget) {
     setTarget({ ...match });
     chooseDay(match.day);
@@ -49,9 +50,9 @@ export function LocationTimeline({
       aria-label={labels.locationTimeline}
     >
       <h2>{labels.locationTimeline}</h2>
-      <LocationCalendar day={day} revision={manualRevision} chooseDay={openDay} />
+      <LocationCalendar day={day} revision={historyRevision} chooseDay={openDay} />
       <LocationSearch
-        key={manualRevision}
+        key={historyRevision}
         open={openVisit}
         pin={searchPin?.day === day ? searchPin.point : undefined}
       />
@@ -62,10 +63,10 @@ export function LocationTimeline({
         openVisit={openVisit}
         chooseDay={openDay}
         setSearchPin={setSearchPin}
-        manualChanged={(next) => {
+        historyChanged={(next) => {
           if (next) openVisit(next);
           else setTarget(undefined);
-          setManualRevision((value) => value + 1);
+          setHistoryRevision((value) => value + 1);
         }}
       />
     </section>
@@ -78,14 +79,14 @@ function LocationDayContent({
   openVisit,
   chooseDay,
   setSearchPin,
-  manualChanged,
+  historyChanged,
 }: {
   day: string;
   target?: VisitTarget;
   openVisit: (target: VisitTarget) => void;
   chooseDay: (day: string) => void;
   setSearchPin: (pin?: SearchPin) => void;
-  manualChanged: (target?: VisitTarget) => void;
+  historyChanged: (target?: VisitTarget) => void;
 }) {
   const [report, setReport] = useState<LocationDay>();
   const [error, setError] = useState(false);
@@ -166,14 +167,14 @@ function LocationDayContent({
           close={() => setManualEditor(undefined)}
           saved={(saved, date) => {
             setManualEditor(undefined);
-            manualChanged({ id: manualVisitKey(saved.id), day: date });
+            historyChanged({ id: manualVisitKey(saved.id), day: date });
             if (date === day) setRefresh((value) => value + 1);
           }}
           erased={() => {
             setManualEditor(undefined);
             setSelected(null);
             setFocus(null);
-            manualChanged();
+            historyChanged();
             setRefresh((value) => value + 1);
           }}
         />
@@ -337,6 +338,21 @@ function LocationDayContent({
         <button type="button" onClick={() => setEditingPosition(chosen.id)}>
           {labels.locationEditPosition}
         </button>
+      )}
+      {!picking && report.canEraseGoogleRecords && chosen?.googleRecordId && (
+        <GoogleRecordErase
+          key={chosen.googleRecordId}
+          id={chosen.googleRecordId}
+          revision={chosen.visitName?.revision ?? chosen.tripMode?.revision ?? chosen.googleRecordId}
+          title={chosen.title}
+          erased={() => {
+            setSelected(null);
+            setFocus(null);
+            historyChanged();
+            setRefresh((value) => value + 1);
+          }}
+          refresh={() => setRefresh((value) => value + 1)}
+        />
       )}
       {!picking && chosen?.travelEstimate && (
         <details className="location-search" key={`estimate-${chosen.id}`}>

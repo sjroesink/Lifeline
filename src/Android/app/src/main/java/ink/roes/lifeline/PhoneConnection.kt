@@ -105,6 +105,8 @@ internal object MobileApi {
         request(origin, "location-history/search?fullHistory=true&includeManual=true", criteria, token, 512 * 1024)
     fun eraseManualVisit(origin: String, token: String, id: java.util.UUID, revision: java.util.UUID) =
         request(origin, "location-history/manual-visits/$id", null, token, 2048, revision.toString())
+    fun eraseGoogleRecord(origin: String, token: String, id: String, revision: String) =
+        request(origin, "location-history/google/records/$id", null, token, 2048, revision)
     fun mapOffer(origin: String, token: String) = request(origin, "offline-map", null, token, 4096)
     fun googleImportAccess(origin: String, token: String) =
         request(origin, "location-history/google/access", null, token, 2048)

@@ -216,6 +216,13 @@
     <string name="server_location_search_near_pin">Rond geselecteerde kaartpin</string>
     <string name="server_location_search_near_pin_hint">Vind bezoeken binnen 100 meter, ook zonder plaatsnaam.</string>
     <string name="server_location_search_unnamed">Bezoek · naam onbekend</string>
+    <string name="server_location_erase_google_record">Google-onderdeel wissen</string>
+    <string name="server_location_confirm_erase_google_record">Wil je ‘%1$s’ uit Lifeline wissen?</string>
+    <string name="server_location_erase_google_record_effect">Dit onderdeel blijft weg na herimport. Andere bezoeken, ritten en losse GPS-metingen blijven bewaard.</string>
+    <string name="server_location_google_erase_confirm">Definitief wissen</string>
+    <string name="server_location_google_erase_stale">Dit onderdeel is intussen gewijzigd. Vernieuw de dag en probeer opnieuw.</string>
+    <string name="server_location_google_erase_forbidden">Deze telefoon heeft geen toestemming om Google-onderdelen te wissen.</string>
+    <string name="server_location_google_erase_failed">Wissen is mislukt. Probeer het opnieuw.</string>
     <string name="server_location_search_from">Vanaf datum</string>
     <string name="server_location_search_to">Tot en met datum</string>
     <string name="server_location_search_dates_clear">Datums wissen</string>

@@ -34,6 +34,7 @@ export type LocationItem = {
   placeName?: string;
   visitName?: components["schemas"]["VisitName"] | null;
   tripId?: string;
+  googleRecordId?: string;
   tripMode?: components["schemas"]["TripMode"] | null;
   sourceMode?: string | null;
   travelEstimate?: components["schemas"]["LocationTravelEstimate"];
@@ -313,6 +314,7 @@ export function locationItems(report: LocationDay) {
         reusedName: row.reusedName ?? undefined,
         canReuseName: visit && (!!(corrected ?? position) || !!row.placeId),
         tripId: visit ? undefined : row.id,
+        googleRecordId: row.id,
         tripMode: row.tripMode,
         sourceMode: row.category,
         sourceStart: at,

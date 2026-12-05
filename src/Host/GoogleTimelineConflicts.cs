@@ -37,6 +37,7 @@ internal static class GoogleTimelineConflicts
                             r.end_latitude,r.end_longitude,r.distance_meters,r.route_evidence
                         FROM google_timeline_stage r WHERE r.kind IN ('visit','trip') AND r.kind=s.kind
                             AND r.start_ms=s.start_ms AND r.end_ms=s.end_ms AND r.id<>s.id
+                            AND NOT EXISTS (SELECT FROM {GoogleTimelineErasure.Table} e WHERE e.id=r.id)
                             AND NOT EXISTS (SELECT FROM {GoogleTimelineImport.Table} saved WHERE saved.id=r.id)
                         ORDER BY r.id LIMIT 4)
                     ) matching

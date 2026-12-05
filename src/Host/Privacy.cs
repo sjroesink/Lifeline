@@ -5,7 +5,7 @@ using Npgsql;
 
 namespace Life;
 
-record Erasure(Guid Id, DateOnly? Day, string? Kind = null, long? StartMs = null, long? EndMs = null);
+record Erasure(Guid Id, DateOnly? Day, string? Kind = null, long? StartMs = null, long? EndMs = null, string? RecordId = null);
 
 sealed class Privacy
 {
@@ -25,9 +25,11 @@ sealed class Privacy
     public async Task Record(Erasure erasure)
     {
         // Persist intent before commit. Recovery may safely repeat an interrupted erasure.
+        var key = erasure.Kind == GoogleTimelineErasure.Kind && GoogleTimelineErasure.IsFingerprint(erasure.RecordId)
+            ? erasure.RecordId : erasure.Id.ToString("N");
         var target = Path.Combine(
             folder,
-            erasure.Id.ToString("N")
+            key
                 + "-"
                 + (
                     erasure.Day?.ToString("yyyyMMdd")
@@ -39,6 +41,7 @@ sealed class Privacy
                             "route" => "route",
                             "screen" => "screen",
                             ManualLocationVisits.ErasureKind => ManualLocationVisits.ErasureKind,
+                            GoogleTimelineErasure.Kind => GoogleTimelineErasure.Kind,
                             _ => "entry",
                         }
                     )
@@ -78,9 +81,10 @@ sealed class Privacy
             var erasure = JsonSerializer.Deserialize<Erasure>(await File.ReadAllTextAsync(file))
                 ?? throw new InvalidDataException("Invalid erasure marker.");
             if (
-                erasure.Kind is not (null or "photo" or "experiment" or "route" or "screen" or ManualLocationVisits.ErasureKind)
+                erasure.Kind is not (null or "photo" or "experiment" or "route" or "screen" or ManualLocationVisits.ErasureKind or GoogleTimelineErasure.Kind)
                 || (erasure.Kind != null && erasure.Day != null)
                 || (erasure.Kind is "route" or "screen" && !(erasure.StartMs < erasure.EndMs))
+                || (erasure.Kind == GoogleTimelineErasure.Kind && !GoogleTimelineErasure.IsFingerprint(erasure.RecordId))
             )
                 throw new InvalidDataException("This application cannot replay the stored erasure kind.");
             await using var tx = await c.BeginTransactionAsync();
@@ -124,6 +128,14 @@ sealed class Privacy
             await c.ExecuteAsync($"""
                 INSERT INTO erased_manual_visits VALUES(@Id) ON CONFLICT DO NOTHING;
                 DELETE FROM {ManualLocationVisits.Table} WHERE id=@Id
+                """, erasure, tx);
+        }
+        else if (erasure.Kind == GoogleTimelineErasure.Kind)
+        {
+            await RouteTracks.Lock(c, tx);
+            await c.ExecuteAsync($"""
+                INSERT INTO {GoogleTimelineErasure.Table} VALUES(@RecordId) ON CONFLICT DO NOTHING;
+                DELETE FROM {GoogleTimelineImport.Table} WHERE id=@RecordId
                 """, erasure, tx);
         }
         else if (erasure.Kind == "photo")
@@ -177,7 +189,7 @@ sealed class Privacy
     {
         api.MapPost("/deletions", async (Erasure erasure, NpgsqlDataSource db, Privacy privacy) =>
         {
-            if (erasure.Day == null || erasure.Kind != null || erasure.StartMs != null || erasure.EndMs != null)
+            if (erasure.Day == null || erasure.Kind != null || erasure.StartMs != null || erasure.EndMs != null || erasure.RecordId != null)
                 throw new ArgumentException("Select a source and day.");
             await using var c = await db.OpenConnectionAsync();
             await using var tx = await c.BeginTransactionAsync();

@@ -77,6 +77,18 @@ static class GoogleTimelineDeviceChecks
     const string ErasedDay = "2024-10-27";
     const string TakeoutDay = "2017-01-21";
     const string TakeoutErasedDay = "2017-01-22";
+    const string SelectiveDay = "2004-03-20";
+    const string SelectiveEraseFixture = """
+        {"semanticSegments":[
+          {"startTime":"2004-03-20T10:00:00Z","endTime":"2004-03-20T10:30:00Z",
+           "visit":{"topCandidate":{"name":"Fixture single erasure","placeLocation":{"latLng":"52°, 5°"}}}},
+          {"startTime":"2004-03-20T10:00:00Z","endTime":"2004-03-20T10:30:00Z",
+           "visit":{"topCandidate":{"name":"Fixture preserved variant","placeLocation":{"latLng":"52.1°, 5.1°"}}}},
+          {"startTime":"2004-03-20T10:40:00Z","endTime":"2004-03-20T11:00:00Z",
+           "activity":{"topCandidate":{"type":"IN_BUS"}},
+           "timelinePath":[{"point":"52.1°, 5.1°","time":"2004-03-20T10:45:00Z"}]}
+        ]}
+        """;
 
     internal static async Task CheckPhoneImport(HttpClient owner, HttpClient phone, Guid deviceId, NpgsqlConnection sql)
     {
@@ -154,6 +166,19 @@ static class GoogleTimelineDeviceChecks
             .ReadFromJsonAsync<GoogleTimelineInventory>())!;
         if (applied.Importable != 1 || repeated.Duplicates != 1 || (await Day(owner, date)).Records.Single().PlaceName != "Fixture phone import")
             throw new Exception("A phone confirm stores the same deduplicated record as the owner importer.");
+        var savedRecord = (await Day(owner, date)).Records.Single();
+        var erasePath = path + "records/" + savedRecord.Id;
+        if (await DeleteRecord(phone, erasePath, savedRecord.Id) != HttpStatusCode.Forbidden ||
+            await Set("google-timeline-erase", true) != HttpStatusCode.NoContent ||
+            !(await phone.GetFromJsonAsync<LocationTimelineDay>($"/api/mobile/v1/location-history/day?day={date}"))!.CanEraseGoogleRecords ||
+            await Set("location-history", false) != HttpStatusCode.NoContent ||
+            await DeleteRecord(phone, erasePath, savedRecord.Id) != HttpStatusCode.Forbidden ||
+            await Set("location-history", true) != HttpStatusCode.NoContent ||
+            await DeleteRecord(phone, erasePath, savedRecord.Id) != HttpStatusCode.Forbidden ||
+            await Set("google-timeline-erase", true) != HttpStatusCode.NoContent ||
+            await DeleteRecord(phone, erasePath, savedRecord.Id) != HttpStatusCode.NoContent ||
+            (await Day(owner, date)).Records.Count != 0)
+            throw new Exception("A phone can erase only with a separate grant that is cleared by disabling reads.");
         (await owner.PostAsJsonAsync("routes/erase", new RoutePeriod(day, day))).EnsureSuccessStatusCode();
         if (await Set("location-history", false) != HttpStatusCode.NoContent)
             throw new Exception("The phone fixture's access could not be reset.");
@@ -242,6 +267,11 @@ static class GoogleTimelineDeviceChecks
         await CheckNearbyVisits(api);
         await CheckCoverage(api);
         await CheckConflicts(api);
+        var selective = Encoding.UTF8.GetBytes(SelectiveEraseFixture);
+        await Upload(api, "import", selective, (await Upload(api, "preview", selective)).Digest);
+        var selectiveTrip = (await Day(api, SelectiveDay)).Records.Single(row => row.Kind == "trip");
+        (await api.PostAsJsonAsync("location-history/trip-mode", new TripModeEdit(new(2004, 3, 20),
+            selectiveTrip.Id, "IN_TRAIN", null))).EnsureSuccessStatusCode();
         await NameVisit(api, await Day(api, ErasedDay), "Fixture private erased visit");
     }
 
@@ -519,6 +549,20 @@ static class GoogleTimelineDeviceChecks
 
     internal static async Task Erase(HttpClient api)
     {
+        var selection = (await Day(api, SelectiveDay)).Records;
+        var visit = selection.Single(row => row.PlaceName == "Fixture single erasure");
+        var trip = selection.Single(row => row.Kind == "trip");
+        var path = ImportPath + "records/";
+        if (await DeleteRecord(api, path + visit.Id, null) != (HttpStatusCode)428 ||
+            await DeleteRecord(api, path + trip.Id, trip.Id) != HttpStatusCode.PreconditionFailed ||
+            await DeleteRecord(api, path + selection.Single(row => row.Kind == "path").Id,
+                selection.Single(row => row.Kind == "path").Id) != HttpStatusCode.NotFound ||
+            await DeleteRecord(api, path + visit.Id, visit.Id) != HttpStatusCode.NoContent ||
+            await DeleteRecord(api, path + visit.Id, visit.Id) != HttpStatusCode.NoContent ||
+            await DeleteRecord(api, path + trip.Id, trip.TripMode!.Revision.ToString()) != HttpStatusCode.NoContent)
+            throw new Exception("Individual erasure requires the current revision, is retry-safe and accepts only visits and trips.");
+        await CheckSelectiveErasure(api);
+
         var day = DateOnly.ParseExact(ErasedDay, "yyyy-MM-dd");
         (await api.PostAsJsonAsync("routes/erase", new RoutePeriod(day, day))).EnsureSuccessStatusCode();
         using var content = new StringContent(Sample, Encoding.UTF8);
@@ -536,6 +580,7 @@ static class GoogleTimelineDeviceChecks
 
     internal static async Task VerifyRestored(HttpClient api)
     {
+        await CheckSelectiveErasure(api);
         if ((await Day(api, ErasedDay)).Records.Count != 0 || (await Day(api, RetainedDay)).Records.Count != 1
             || (await Day(api, TakeoutErasedDay)).Records.Count != 0)
             throw new Exception("Portable restore must keep Google history while applying newer location erasures.");
@@ -575,6 +620,33 @@ static class GoogleTimelineDeviceChecks
         var phone = (await api.GetFromJsonAsync<LocationTimelineDay>("location-history/day?day=2026-04-04"))!;
         if (!phone.PhoneActivity.Any(row => row.Kind == "stop" && row.VisitName?.Name == "Fixture retained phone name"))
             throw new Exception("Portable restore must retain a phone stop name with its original observation.");
+    }
+
+    static async Task CheckSelectiveErasure(HttpClient api)
+    {
+        var replay = Encoding.UTF8.GetBytes(SelectiveEraseFixture);
+        var preview = await Upload(api, "preview", replay);
+        var applied = await Upload(api, "import", replay, preview.Digest);
+        using var sample = JsonDocument.Parse(replay);
+        var testVariants = sample.RootElement.GetProperty("semanticSegments");
+        var variant = testVariants[2].GetRawText().Replace("IN_BUS", "IN_CAR");
+        var fresh = await Upload(api, "preview", Encoding.UTF8.GetBytes($$"""
+            {"semanticSegments":[{{testVariants[2]}},{{variant}}]}
+            """));
+        var retained = (await Day(api, SelectiveDay)).Records;
+        if (preview is not { Excluded: 2, Duplicates: 2, Importable: 0 } || applied.Importable != 0 ||
+            fresh is not { Excluded: 1, Conflicts: 0, Importable: 1 } ||
+            !retained.Any(row => row.PlaceName == "Fixture preserved variant") ||
+            retained.Count != 2 || retained.All(row => row.Kind != "path"))
+            throw new Exception("Reimport and restore must retain neighbors, keep erased records out and never compare against an erased counterpart.");
+    }
+
+    static async Task<HttpStatusCode> DeleteRecord(HttpClient api, string path, string? revision)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Delete, path);
+        if (revision != null) request.Headers.IfMatch.ParseAdd($"\"{revision}\"");
+        using var response = await api.SendAsync(request);
+        return response.StatusCode;
     }
 
     static async Task CheckRepeatedGoogleVisit(HttpClient api, string? expected)

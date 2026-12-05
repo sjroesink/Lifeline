@@ -67,7 +67,7 @@ test("the Google preview shows gaps and opens the first day with new records", a
   const headers = { "X-Life-Request": "1", "Content-Type": "application/json" };
   await page.goto("/");
   const base = "/api/v1/location-history/google/";
-  const seed = JSON.stringify({ semanticSegments: [existing] });
+  const seed = JSON.stringify({ semanticSegments: [existing, item(first, "Fixture remaining visit")] });
   const previous = await page.request.post(base + "preview", { headers, data: seed });
   expect(previous.ok()).toBe(true);
   const { digest } = await previous.json();
@@ -107,6 +107,14 @@ test("the Google preview shows gaps and opens the first day with new records", a
   await search.getByRole("button", { name: /Fixture earlier visit/ }).click();
   await expect(page.getByLabel(labels.timelineDate)).toHaveValue(first);
   await expect(page.locator(".location-selection")).toContainText("Fixture earlier visit");
+  await page.getByRole("button", { name: labels.locationEraseGoogleRecord }).click();
+  const confirmation = page.getByRole("region", { name: labels.locationEraseGoogleRecord });
+  await expect(confirmation).toContainText("Fixture earlier visit");
+  await confirmation.getByRole("button", { name: labels.locationGoogleEraseConfirm }).click();
+  await expect(page.getByRole("button", { name: /Fixture earlier visit/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Fixture remaining visit/ })).toBeVisible();
+  const replay = await page.request.post(base + "preview", { headers, data: seed });
+  expect(await replay.json()).toMatchObject({ excluded: 1, duplicates: 1, importable: 0 });
 });
 
 test("the owner adds, finds, edits and erases a missed visit on the map", async ({

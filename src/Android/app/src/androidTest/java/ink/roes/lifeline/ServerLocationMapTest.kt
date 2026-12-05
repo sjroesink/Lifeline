@@ -462,6 +462,27 @@ class ServerLocationMapTest {
                         click("Fixture recorded Android stop")
                         waitFor("Fixture recorded Android stop ·")
                     }
+                    if (args.getString("expectGoogleErasure") == "true") {
+                        assertNull(find(app.getString(R.string.server_location_erase_google_record)))
+                        signal("authorize-google-erase")
+                        runBlocking {
+                            withTimeout(12_000) {
+                                while ((loadServerLocationDay(phone, importedDay) as? ServerLocationState.Data)?.report
+                                        ?.canEraseGoogleRecords != true) delay(100)
+                            }
+                        }
+                        click(app.getString(R.string.server_location_reload))
+                        click(app.getString(R.string.server_location_erase_google_record))
+                        waitFor(app.getString(R.string.server_location_confirm_erase_google_record, "Fixture recorded Android stop"))
+                        click(app.getString(R.string.server_location_google_erase_confirm))
+                        waitFor(name)
+                        runBlocking {
+                            withTimeout(12_000) {
+                                while ((loadServerLocationDay(phone, importedDay) as ServerLocationState.Data).report.intervals
+                                        .any { it.name == "Fixture recorded Android stop" }) delay(100)
+                            }
+                        }
+                    }
                 }
                 signal("visible")
                 runBlocking {
