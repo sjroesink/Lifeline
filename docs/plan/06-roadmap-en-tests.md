@@ -65,6 +65,8 @@
 
 **T10 · Instelbare correlatiematrix.** Onder **Inzichten → Welke meetreeksen hangen samen?** kan de eigenaar twee tot zes reeksen kiezen, inclusief combinaties van slaap, herstel en omgevingsmetingen. Het rapport toont samenhang per geordend paar, met het aantal geldige dagparen. Een cel opent de bestaande detailberekening inclusief ontbrekende dagen. De API-test controleert de richting van een vertraging, splitsing naar eenheid en dataset, gewiste dagen, constante reeksen en eigenaarsautorisatie.
 
+**T10 · Dagboek in de correlatiematrix.** Dagboekreeksen ondersteunen de dagmediaan voor getallen en scores en het geregistreerde dagtotaal voor getallen, ook bij eigen registratietypen. De dag volgt het gebeurtenistijdstip in de installatietijdzone. Er geldt een afzonderlijke optie voor dranktotalen op bevestigde dagen, waarbij een expliciet afgesloten dag zonder die drank nul kan opleveren. De tests controleren beide voorkomens van de wintertijdminuut, compatibele veldversies, gewijzigde schalen, onbekende hoeveelheden en meest recente correcties. De mobiele browsertest schrijft twee versies van een synthetisch dagboektype en vergelijkt die met bevestigde drankdagen.
+
 **T12 · Weekpatroon delen.** De eigenaar kan het getoonde dagdeel met zeven weekdagaggregaten eenmalig delen via `summarize_patterns`. De tests controleren de exacte payload, weigering van extra meetvelden en bescherming tegen hergebruik of gebruik door een andere ontvanger op stdio en private MCP.
 
 ## Native Android voor de eigenaar

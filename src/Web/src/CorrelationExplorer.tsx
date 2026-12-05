@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { api, dayShift, ownerApi, requireData, seriesKey, seriesLabel, type SeriesDescriptor } from "./data";
+import { api, dayShift, ownerApi, requireData, seriesKey, seriesLabel, type EntryType, type SeriesDescriptor } from "./data";
 import labels from "./locales/nl.json";
 import { measurementSearchTerms, rankQuestionChoices } from "./questionChoices";
 import type { components } from "./owner-api";
@@ -16,6 +16,9 @@ type AxisOption = { key: string; label: string; axis: string; searchTerms: strin
 const lags = Array.from({ length: 8 }, (_, index) => index);
 const defaultAxes = Object.keys(names) as Metric[];
 const maximumAxes = 6;
+const beverageFields: Readonly<Record<string, string>> = {
+  coffee: "cups", tea: "cups", water: "ml", caffeine: "mg", alcohol: "glasses",
+};
 type Matrix = components["schemas"]["SeriesMatrixReport"];
 type Point = { xDay: string; yDay: string; x: number; y: number };
 type Detail = {
@@ -52,14 +55,46 @@ function useReport<T>(path: string, body?: string) {
   return response?.path === key ? response : undefined;
 }
 
+function journalAxisOptions(types: EntryType[]): AxisOption[] {
+  const seen = new Set<string>();
+  const choices: AxisOption[] = [];
+  for (const type of [...types].sort((a, b) => a.key.localeCompare(b.key) || b.version - a.version)) {
+    for (const field of type.fields) {
+      if (field.kind !== "number" && field.kind !== "scale") continue;
+      const signature = JSON.stringify([type.key, field.key, field.kind, field.label, field.unit ?? "",
+        field.kind === "scale" ? [field.min, field.max] : null]);
+      if (seen.has(signature)) continue;
+      seen.add(signature);
+      const title = type.label === field.label ? type.label : type.label + " · " + field.label;
+      const unit = field.unit || (field.kind === "scale" ? labels.scoreUnit : "");
+      const makeChoice = (operation: "median" | "sum" | "confirmed-sum", operationLabel: string): AxisOption => {
+        const label = [title, unit, operationLabel, "v" + type.version].filter(Boolean).join(" · ");
+        return {
+          key: JSON.stringify(["journal", type.key, type.version, field.key, operation]),
+          label: labels.correlationJournal + " · " + label,
+          axis: [title, unit, operationLabel].filter(Boolean).join(" · "),
+          searchTerms: label,
+          request: { journal: { type: type.key, version: type.version, field: field.key, operation } },
+        };
+      };
+      choices.push(makeChoice("median", labels.correlationJournalMedian));
+      if (field.kind === "number") choices.push(makeChoice("sum", labels.correlationJournalSum));
+      if (beverageFields[type.key] === field.key) choices.push(makeChoice("confirmed-sum", labels.correlationJournalConfirmed));
+    }
+  }
+  return choices;
+}
+
 export function CorrelationExplorer({
   day,
   days,
   modelQuestion,
+  types,
 }: {
   day: string;
   days: number;
   modelQuestion: string;
+  types: EntryType[];
 }) {
   const [lag, setLag] = useState(0);
   const [[x, y], select] = useState<[string, string]>(["sleep", "hrv"]);
@@ -86,6 +121,7 @@ export function CorrelationExplorer({
         unit: s.unit,
       },
     })),
+    ...journalAxisOptions(types),
   ];
   const first = options.find((option) => option.key === x) ?? options[0];
   const second = options.find((option) => option.key === y) ?? options[1];
@@ -178,6 +214,8 @@ export function CorrelationExplorer({
       )}
       <p>{labels.correlationExploratory}</p>
       <p>{labels.seriesCorrelationDays}</p>
+      {(shownAxes.some((axis) => axis.request.journal) || first.request.journal || second.request.journal) &&
+        <p>{labels.correlationJournalMethod}</p>}
       <div className="correlation-selectors">
         {[labels.firstMetric, labels.secondMetric].map((label, index) => (
           <label key={label}>

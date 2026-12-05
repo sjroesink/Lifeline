@@ -1,5 +1,4 @@
 using System.Data;
-using System.Text.Json;
 using System.Text.Json.Serialization;
 using Dapper;
 using Npgsql;
@@ -11,8 +10,6 @@ sealed record JournalTotal(long Entries, long DaysWithEntries, long Amounts, str
 
 static class JournalTotals
 {
-    sealed record Definition(int Version, string Fields);
-
     internal static async Task<JournalTotal> Read(string type, int version, DateOnly from, DateOnly to,
         string? field, string? choice, string? value, string? fromClock, string? untilClock, bool? strictStart,
         NpgsqlDataSource db, TimeZoneInfo zone, CancellationToken ct)
@@ -23,9 +20,7 @@ static class JournalTotals
             throw new ArgumentException("Choose both a choice field and its value.");
         await using var connection = await db.OpenConnectionAsync(ct);
         await using var snapshot = await connection.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
-        var definitions = (await connection.QueryAsync<Definition>(new CommandDefinition(
-            "SELECT version,fields::text FROM entry_types WHERE key=@type", new { type }, snapshot, cancellationToken: ct)))
-            .ToDictionary(row => row.Version, row => JsonSerializer.Deserialize<Field[]>(row.Fields, Database.Json)!);
+        var definitions = await JournalFieldVersions.Load(connection, snapshot, type, ct);
         if (!definitions.TryGetValue(version, out var fields))
             throw new ArgumentException("Select an existing journal type and version.");
         var amountField = fields.FirstOrDefault(f => f.Key == field && f.Kind == "number");
@@ -34,8 +29,8 @@ static class JournalTotals
             throw new ArgumentException("Select a numeric field and a choice defined for this journal type version.");
 
         int[] CompatibleVersions(Field? selected) => definitions.Where(pair => selected != null
-            && pair.Value.Any(f => f.Key == selected.Key && f.Kind == selected.Kind && f.Label == selected.Label
-                && (f.Unit ?? "") == (selected.Unit ?? "") && (f.Kind != "choice" || f.Options?.Contains(value) == true)))
+            && pair.Value.Any(f => JournalFieldVersions.SameIdentity(f, selected)
+                && (f.Kind != "choice" || f.Options?.Contains(value) == true)))
             .Select(pair => pair.Key).ToArray();
         var args = new { type, field, choice, value, amountVersions = CompatibleVersions(amountField),
             choiceVersions = CompatibleVersions(choiceField), from, to, zone = zone.Id, fromClock, untilClock, strict = strictStart == true };

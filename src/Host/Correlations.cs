@@ -10,6 +10,7 @@ static class Correlations
     internal const int MaximumLag = 7;
     const string Method = "spearman-calendar-v2";
     const string SeriesMethod = "spearman-series-day-median-v1";
+    const string JournalMethod = "spearman-series-journal-calendar-v1";
     const int MaximumAxes = 6;
 
     record Pair(DateOnly XDay, DateOnly YDay, double X, double Y);
@@ -17,15 +18,22 @@ static class Correlations
     record Cell(string X, string Y, int N, int Missing, double? Rho);
 
     record Interval(double Lower, double Upper, int BlockDays, int Replicates);
-    record CorrelationAxis(string? Recovery = null, Guid? Source = null, string? Dataset = null, string? Metric = null, string? Unit = null)
+    record CorrelationAxis(
+        string? Recovery = null, Guid? Source = null, string? Dataset = null, string? Metric = null, string? Unit = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] JournalCorrelationAxis? Journal = null)
     {
         internal void Validate()
         {
-            if (Recovery != null && RecoveryDay.Units.ContainsKey(Recovery)
-                && Source == null && Dataset == null && Metric == null && Unit == null) return;
-            if (Recovery == null && Source.HasValue && Source != Guid.Empty
+            bool hasSource = Source != null || Dataset != null || Metric != null || Unit != null;
+            if (Journal != null && !hasSource && Recovery == null)
+            {
+                Journal.Validate();
+                return;
+            }
+            if (Journal == null && Recovery != null && RecoveryDay.Units.ContainsKey(Recovery) && !hasSource) return;
+            if (Journal == null && Recovery == null && Source.HasValue && Source != Guid.Empty
                 && !string.IsNullOrWhiteSpace(Dataset) && !string.IsNullOrWhiteSpace(Metric) && Unit != null) return;
-            throw new ArgumentException("Select a recovery metric or a series with its source, dataset, metric and unit.");
+            throw new ArgumentException("Select one recovery metric, source series or journal field.");
         }
     }
 
@@ -48,7 +56,7 @@ static class Correlations
             input.Y.Validate();
             ValidateRange(input.Days, input.Lag);
             var from = input.End.AddDays(1 - input.Days);
-            var values = await LoadAxes(db, [input.X, input.Y], from, input.End, ct);
+            var values = await LoadAxes(db, [input.X, input.Y], from, input.End, zone, ct);
             var left = values[input.X];
             var right = values[input.Y];
             var pairs = Match(input.Days, from, i => left[i], i => right[i], input.Lag);
@@ -56,7 +64,8 @@ static class Correlations
             var missing = input.Days - input.Lag - pairs.Length;
             var interval = rho.HasValue && missing == 0 ? Bootstrap(pairs) : null;
             return Results.Ok(new SeriesCorrelationReport(new(input.X, input.Y, from, input.End, input.Lag, zone.Id,
-                SeriesMethod, pairs.Length, missing, rho, interval), pairs));
+                input.X.Journal != null || input.Y.Journal != null ? JournalMethod : SeriesMethod,
+                pairs.Length, missing, rho, interval), pairs));
         }).Produces<SeriesCorrelationReport>().Produces(400);
         api.MapPost("/analyses/series-correlation-matrix", async (
             SeriesMatrixSelection input, NpgsqlDataSource db, TimeZoneInfo zone, CancellationToken ct) =>
@@ -68,7 +77,7 @@ static class Correlations
             ValidateRange(input.Days, input.Lag);
             foreach (var axis in input.Axes) axis.Validate();
             var from = input.End.AddDays(1 - input.Days);
-            var values = await LoadAxes(db, input.Axes, from, input.End, ct);
+            var values = await LoadAxes(db, input.Axes, from, input.End, zone, ct);
             var cells = new List<MatrixCell>(input.Axes.Length * input.Axes.Length);
             for (var row = 0; row < input.Axes.Length; row++)
             for (var column = 0; column < input.Axes.Length; column++)
@@ -78,7 +87,8 @@ static class Correlations
                 var pairs = Match(input.Days, from, i => left[i], i => right[i], input.Lag);
                 cells.Add(new(row, column, pairs.Length, input.Days - input.Lag - pairs.Length, Coefficient(pairs)));
             }
-            return Results.Ok(new SeriesMatrixReport(from, input.End, input.Lag, zone.Id, SeriesMethod, cells.ToArray()));
+            return Results.Ok(new SeriesMatrixReport(from, input.End, input.Lag, zone.Id,
+                input.Axes.Any(axis => axis.Journal != null) ? JournalMethod : SeriesMethod, cells.ToArray()));
         }).Produces<SeriesMatrixReport>().Produces(400);
         api.MapGet(
             "/analyses/correlation-matrix",
@@ -156,7 +166,7 @@ static class Correlations
     }
 
     static async Task<Dictionary<CorrelationAxis, double?[]>> LoadAxes(
-        NpgsqlDataSource db, CorrelationAxis[] axes, DateOnly from, DateOnly end, CancellationToken ct)
+        NpgsqlDataSource db, CorrelationAxis[] axes, DateOnly from, DateOnly end, TimeZoneInfo zone, CancellationToken ct)
     {
         await using var connection = await db.OpenConnectionAsync(ct);
         await using var tx = await connection.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
@@ -167,6 +177,11 @@ static class Correlations
             if (axis.Recovery is string metric)
             {
                 values.Add(axis, recovery.Select(day => day.Value(metric)).ToArray());
+                continue;
+            }
+            if (axis.Journal is { } journal)
+            {
+                values.Add(axis, await JournalCorrelation.Read(connection, tx, journal, from, end, zone, ct));
                 continue;
             }
             var medians = await connection.QueryAsync<double?>(new CommandDefinition(

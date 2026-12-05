@@ -6237,6 +6237,7 @@ export interface components {
         };
         CorrelationAxis: {
             dataset?: null | string;
+            journal?: null | components["schemas"]["JournalCorrelationAxis"];
             metric?: null | string;
             recovery?: null | string;
             /** Format: uuid */
@@ -6634,6 +6635,13 @@ export interface components {
             expectedMinutes: number | string;
             /** Format: int32 */
             minutes: number | string;
+        };
+        JournalCorrelationAxis: {
+            field: string;
+            operation: string;
+            type: string;
+            /** Format: int32 */
+            version: number | string;
         };
         JournalEvent: {
             /** Format: uuid */

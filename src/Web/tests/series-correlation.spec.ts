@@ -1,6 +1,60 @@
 import { expect, test } from "./owner";
 import labels from "../src/locales/nl.json" with { type: "json" };
 
+test("custom journal values and explicitly confirmed beverage zeros can be compared", async ({ page }) => {
+  const headers = { "X-Life-Request": "1" };
+  const type = "matrix_" + crypto.randomUUID().replaceAll("-", "");
+  const definition = { key: type, label: "Fixture intake", fields: [{ key: "quantity", label: "Volume", kind: "number", unit: "ml" }] };
+  for (const version of [1, 2]) {
+    const saved = await page.request.post("/api/v1/entry-types", { headers, data: { ...definition, version } });
+    expect(saved.status()).toBe(204);
+  }
+  const add = async (entryType: string, version: number, observedAt: string, values: Record<string, number | string>) => {
+    const saved = await page.request.post("/api/v1/entries", { headers, data: {
+      id: crypto.randomUUID(), type: entryType, typeVersion: version, observedAt,
+      recordedAt: new Date().toISOString(), zone: "Europe/Amsterdam", values,
+    } });
+    expect(saved.ok()).toBe(true);
+  };
+  await add(type, 1, "2016-10-28T10:00:00Z", { quantity: 0 });
+  await add(type, 2, "2016-10-29T10:00:00Z", { quantity: 42 });
+  await add(type, 1, "2016-10-30T00:30:00Z", { quantity: 10 });
+  await add(type, 2, "2016-10-30T01:30:00Z", { quantity: 30 });
+  await add("water", 1, "2016-10-30T01:30:00Z", { ml: 375 });
+  await add("complete", 1, "2016-10-29T10:00:00Z", { day: "2016-10-28" });
+  await add("complete", 1, "2016-10-31T10:00:00Z", { day: "2016-10-30" });
+
+  await page.goto("/");
+  await page.getByRole("button", { name: labels.insights, exact: true }).click();
+  await page.getByRole("searchbox", { name: labels.findQuestion }).fill("Verband in oktober 2016");
+  await page.getByRole("button", { name: labels.correlationQuestion }).click();
+  await page.getByText(labels.matrixChooseAxes, { exact: true }).click();
+  const slot = (number: number) => page.getByRole("combobox", {
+    name: labels.matrixAxisNumber.replace("{number}", String(number)),
+  });
+  const journalLabel = [labels.correlationJournal, definition.label, "Volume", "ml", labels.correlationJournalMedian, "v2"].join(" · ");
+  await expect(slot(1).locator("option").filter({ hasText: "Fixture intake" })).toHaveCount(2);
+  await slot(1).selectOption({ label: journalLabel });
+  const beverage = slot(2).locator("option").filter({ hasText: labels.correlationJournalConfirmed })
+    .filter({ hasText: /\bWater\b/i });
+  const beverageLabel = await beverage.textContent();
+  await slot(2).selectOption({ label: beverageLabel! });
+  await page.getByRole("button", { name: labels.matrixApplyAxes }).click();
+  const cell = page.getByRole("button", { name: journalLabel + " → " + beverageLabel, exact: true });
+  await expect(cell).toHaveAccessibleDescription(/n=2/);
+  const detail = page.waitForResponse((response) =>
+    response.url().endsWith("/analyses/series-correlation") &&
+    response.request().postDataJSON().x.journal?.type === type);
+  await cell.click();
+  const result = await detail;
+  expect(result.ok()).toBe(true);
+  expect(await result.json()).toMatchObject({
+    summary: { n: 2, missing: 29, rho: null },
+    points: [{ xDay: "2016-10-28", x: 0, y: 0 }, { xDay: "2016-10-30", x: 20, y: 375 }],
+  });
+  await expect(page.getByText(labels.correlationJournalMethod, { exact: true })).toBeVisible();
+});
+
 test("the configurable matrix loads summaries together and opens the chosen ordered pair", async ({ page }) => {
   const source = "00000000-0000-4000-8000-000000000033";
   const sensor = {
