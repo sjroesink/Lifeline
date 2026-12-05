@@ -30,7 +30,7 @@ INSERT INTO mobile_pairing VALUES (true,'Test code',decode(repeat('cd',32),'hex'
 ON CONFLICT (singleton) DO UPDATE SET code_hash=excluded.code_hash;
 INSERT INTO route_points
 SELECT gen_random_uuid(),gen_random_uuid(),'30000000-0000-4000-8000-000000000004',
-       ms,ms,ms,0,0,5,'fixture',true,'MOVING',30,false,'UTC',true,gen_random_uuid(),now()
+       ms,ms,ms,0,0,5,'fixture',true,'MOVING',30,false,'UTC',false,gen_random_uuid(),now()
 FROM unnest(ARRAY[1735819200000,1735905600000]::bigint[]) AS ms;
 INSERT INTO screen_intervals
 SELECT gen_random_uuid(),gen_random_uuid(),ms,ms+60000,true,gen_random_uuid(),now()
@@ -122,6 +122,8 @@ retained_locations() {
     )] | select(length == 2)'
 }
 original_locations=$(retained_locations)
+"${request[@]}" "$base/location-history/month?month=2025-01-01" |
+  jq -e 'any(.days[]; .day == 2 and .phone) and any(.days[]; .day == 3 and .phone and .google)'
 
 if RESTIC_REPOSITORY="$scratch/missing" sh deploy/backup.sh; then
   echo 'A missing restic repository must fail the backup.' >&2; exit 1
