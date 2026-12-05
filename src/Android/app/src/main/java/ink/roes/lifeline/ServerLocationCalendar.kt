@@ -29,8 +29,8 @@ import java.time.format.TextStyle
 import java.util.Locale
 import kotlinx.coroutines.awaitCancellation
 
-private val firstMonth = LocalDate.of(1970, 1, 1)
-private val lastMonth = LocalDate.of(9998, 12, 1)
+internal val firstLocationMonth: LocalDate = LocalDate.of(1970, 1, 1)
+internal val lastLocationMonth: LocalDate = LocalDate.of(9998, 12, 1)
 private val googleMark = Color(0xFF7051A9)
 private val phoneMark = Color(0xFF176451)
 private val erasedMark = Color(0xFFB2431D)
@@ -42,18 +42,9 @@ internal fun ServerLocationCalendar(
     previousRecordedDay: LocalDate?, nextRecordedDay: LocalDate?,
     onDay: (LocalDate) -> Unit, onDismiss: () -> Unit, onAccessLost: (ServerLocationState<Nothing>) -> Unit,
 ) {
-    var month by remember { mutableStateOf(day.withDayOfMonth(1).coerceIn(firstMonth, lastMonth)) }
+    var month by remember { mutableStateOf(day.withDayOfMonth(1).coerceIn(firstLocationMonth, lastLocationMonth)) }
     var reload by remember { mutableIntStateOf(0) }
     var coverage by remember(month, reload) { mutableStateOf<ServerLocationState<List<LocationCalendarDay>>>(ServerLocationState.Loading) }
-    val locale = Locale.getDefault()
-    val dayFormat = DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL)
-    val heading = month.format(DateTimeFormatter.ofPattern("LLLL yyyy", locale))
-    val google = stringResource(R.string.server_location_google)
-    val phoneLabel = stringResource(R.string.server_location_calendar_phone)
-    val erased = stringResource(R.string.server_location_calendar_erased)
-    val manual = stringResource(R.string.server_location_manual_visit)
-    val empty = stringResource(R.string.server_location_calendar_empty)
-
     LaunchedEffect(month, reload, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             try {
@@ -70,9 +61,37 @@ internal fun ServerLocationCalendar(
         }
     }
 
+    LocationCalendarDialog(day, month, (coverage as? ServerLocationState.Data)?.report,
+        previousRecordedDay, nextRecordedDay, onMonth = { month = it }, onDay = onDay, onDismiss = onDismiss) {
+        when (coverage) {
+            ServerLocationState.Loading -> LinearProgressIndicator(Modifier.fillMaxWidth())
+            is ServerLocationState.Data -> Unit
+            else -> TextButton(onClick = { reload++ }) {
+                Text(stringResource(R.string.server_location_calendar_failed))
+            }
+        }
+    }
+}
+
+@Composable
+internal fun LocationCalendarDialog(
+    day: LocalDate, month: LocalDate, report: List<LocationCalendarDay>?,
+    previousRecordedDay: LocalDate?, nextRecordedDay: LocalDate?,
+    onMonth: (LocalDate) -> Unit, onDay: (LocalDate) -> Unit, onDismiss: () -> Unit,
+    local: Boolean = false, footer: @Composable () -> Unit,
+) {
+    val locale = Locale.getDefault()
+    val dayFormat = DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL)
+    val heading = month.format(DateTimeFormatter.ofPattern("LLLL yyyy", locale))
+    val google = stringResource(R.string.server_location_google)
+    val phoneLabel = stringResource(R.string.server_location_calendar_phone)
+    val erased = stringResource(R.string.server_location_calendar_erased)
+    val manual = stringResource(R.string.server_location_manual_visit)
+    val empty = stringResource(R.string.server_location_calendar_empty)
+
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.server_location_calendar)) },
+        title = { Text(stringResource(if (local) R.string.route_local_calendar else R.string.server_location_calendar)) },
         text = {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -84,12 +103,12 @@ internal fun ServerLocationCalendar(
                     Text(stringResource(R.string.server_location_next_recorded_day, nextRecordedDay.format(destinationFormat)))
                 }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = { month = month.minusMonths(1) }, enabled = month > firstMonth) {
+                    IconButton(onClick = { onMonth(month.minusMonths(1)) }, enabled = month > firstLocationMonth) {
                         Icon(painterResource(R.drawable.ic_chevron_left),
                             contentDescription = stringResource(R.string.server_location_calendar_previous))
                     }
                     Text(heading, Modifier.weight(1f), textAlign = TextAlign.Center)
-                    IconButton(onClick = { month = month.plusMonths(1) }, enabled = month < lastMonth) {
+                    IconButton(onClick = { onMonth(month.plusMonths(1)) }, enabled = month < lastLocationMonth) {
                         Icon(painterResource(R.drawable.ic_chevron_right),
                             contentDescription = stringResource(R.string.server_location_calendar_next))
                     }
@@ -99,7 +118,6 @@ internal fun ServerLocationCalendar(
                         Text(weekday.getDisplayName(TextStyle.SHORT, locale), Modifier.weight(1f),
                             textAlign = TextAlign.Center, style = MaterialTheme.typography.labelSmall)
                 }
-                val report = (coverage as? ServerLocationState.Data)?.report
                 val first = month.dayOfWeek.value - 1
                 val weeks = (first + month.lengthOfMonth() + 6) / 7
                 repeat(weeks) { week ->
@@ -137,21 +155,15 @@ internal fun ServerLocationCalendar(
                         }
                     }
                 }
-                for ((name, color) in listOf(
-                    google to googleMark, phoneLabel to phoneMark, erased to erasedMark, manual to manualMark,
-                )) {
+                val legend = if (local) listOf(phoneLabel to phoneMark, erased to erasedMark)
+                    else listOf(google to googleMark, phoneLabel to phoneMark, erased to erasedMark, manual to manualMark)
+                for ((name, color) in legend) {
                     Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
                         CalendarMark(color)
                         Text(name, style = MaterialTheme.typography.labelSmall)
                     }
                 }
-                when (coverage) {
-                    ServerLocationState.Loading -> LinearProgressIndicator(Modifier.fillMaxWidth())
-                    is ServerLocationState.Data -> Unit
-                    else -> TextButton(onClick = { reload++ }) {
-                        Text(stringResource(R.string.server_location_calendar_failed))
-                    }
-                }
+                footer()
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.map_done)) } },

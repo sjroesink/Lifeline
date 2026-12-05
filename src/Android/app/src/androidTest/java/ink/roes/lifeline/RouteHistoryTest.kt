@@ -4,6 +4,9 @@ import android.location.Location
 import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -13,6 +16,52 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class RouteHistoryTest {
+    @Test
+    fun localCalendarUsesRetainedRealFixesAndLocalClockBoundaries() = runBlocking {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext
+        val db = Room.inMemoryDatabaseBuilder(app, JournalDatabase::class.java).build()
+        try {
+            val routes = db.routes()
+            val zone = ZoneId.of("Europe/Amsterdam")
+            val session = RouteSession("calendar", 1, 0, zone.id, profile = "MOVING", intervalSeconds = 30)
+            routes.begin(session)
+            fun insert(id: Int, at: String, mock: Boolean = false) {
+                val ms = Instant.parse(at).toEpochMilli()
+                routes.record(RoutePoint("calendar-$id", session.id, ms, ms, id.toLong(), 52.0, 5.0, 10f,
+                    "test", true, "MOVING", 30, false, zone.id, mock))
+            }
+            insert(1, "2024-10-25T22:15:00Z")
+            insert(2, "2024-10-27T00:15:00Z")
+            insert(3, "2024-10-27T01:15:00Z")
+            insert(4, "2024-10-27T23:00:00Z")
+            insert(5, "2024-10-29T10:00:00Z", mock = true)
+            insert(6, "2025-03-29T23:00:00Z")
+            insert(7, "2025-03-30T22:00:00Z")
+            val october = LocalDate.of(2024, 10, 1)
+            suspend fun marked(month: LocalDate, tz: ZoneId) = routes.localCalendarMonth(month, tz).first().filter { it.phone }.map { it.day }
+            assertEquals(listOf(26, 27, 28), marked(october, zone))
+            assertEquals(listOf(25, 27), marked(october, ZoneId.of("UTC")))
+            assertEquals(listOf(30, 31), marked(LocalDate.of(2025, 3, 1), zone))
+
+            val selected = october.withDayOfMonth(27)
+            val start = selected.atStartOfDay(zone).toInstant().toEpochMilli()
+            val end = selected.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+            assertEquals(25 * 3_600_000L, end - start)
+            val before = Instant.parse("2024-10-25T22:15:00Z").toEpochMilli()
+            val after = Instant.parse("2024-10-27T23:00:00Z").toEpochMilli()
+            assertEquals(RecordedRouteBoundaries(before, after), routes.recordedBoundaries(start, end).first())
+            routes.exclude(RouteExclusion("calendar-erasure", start, end))
+            val erased = routes.localCalendarMonth(october, zone).first()
+            assertEquals(LocalRouteCalendarDay(27, false, true), erased[26])
+            assertEquals(LocalRouteCalendarDay(28, true, false), erased[27])
+
+            val earlier = october.withDayOfMonth(26)
+            assertEquals(after, routes.recordedBoundaries(earlier.atStartOfDay(zone).toInstant().toEpochMilli(), start).first().next)
+            val afterOctober = october.plusMonths(1).atStartOfDay(zone).toInstant().toEpochMilli()
+            assertEquals(after, routes.recordedBoundaries(afterOctober, afterOctober + 3_600_000).first().previous)
+        } finally { db.close() }
+    }
+
     @Test
     fun mapSeparatesSessionsGapsAndErasedTimeEvenAfterAClockAdjustment() = runBlocking {
         val app = InstrumentationRegistry.getInstrumentation().targetContext

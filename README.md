@@ -348,6 +348,8 @@ In the web app, use **Beheer → Telefoonroutes** to review a date range in the 
 
 Use **Meetinstellingen** while paused to set each interval and the two battery thresholds. Defaults request a fix every 30 seconds in motion, every two minutes at 15–30% battery, every ten minutes after two minutes of observed stillness and every 15 minutes below 15% battery or in system power saver. Charging bypasses the percentage thresholds. Android controls when fixes arrive and their accuracy. [Android location requests](https://developer.android.com/reference/android/location/LocationRequest)
 
+On the **Dit toestel** map, tap **Locatiekalender op dit toestel** to see days with retained location fixes in the phone's current time zone. **Vorige met gegevens** and **Volgende met gegevens** jump over days without retained fixes. Simulated fixes are omitted from this calendar. The calendar and map work in airplane mode, even before pairing.
+
 ### Record the location timeline automatically
 
 Open **Activiteit → Routes → Automatische opname instellen**. Grant location access, open Android's app settings to allow Lifeline to use location all the time, and allow its recording notifications. Return to Lifeline and choose **Automatische opname aanzetten**. Lifeline records with the screen off and requests a new recording session after the first unlock following reboot. **Opname pauzeren** in the app or notification stops the recording and disables automatic restart. You can turn it back on from the same screen. Route synchronization has its own opt-in. [Android background location](https://developer.android.com/develop/sensors-and-location/location/permissions/background)

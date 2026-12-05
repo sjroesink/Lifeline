@@ -247,6 +247,7 @@
     <string name="server_location_reuse_visit_name">Naam hergebruiken bij nieuwe bezoeken</string>
     <string name="server_location_known_place">Herkende plek</string>
     <string name="server_location_calendar">Locatiekalender</string>
+    <string name="route_local_calendar">Locatiekalender op dit toestel</string>
     <string name="server_location_calendar_previous">Vorige maand</string>
     <string name="server_location_calendar_next">Volgende maand</string>
     <string name="server_location_previous_recorded_day">← Vorige met gegevens · %1$s</string>

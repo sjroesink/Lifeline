@@ -64,6 +64,7 @@ class RouteMapActivity : ComponentActivity() {
         val day = LocalDate.ofEpochDay(epochDay)
         var settings by rememberSaveable { mutableStateOf(false) }
         var server by rememberSaveable { mutableStateOf(false) }
+        var localCalendar by rememberSaveable { mutableStateOf(false) }
         var googleImport by rememberSaveable { mutableStateOf(false) }
         var serverRevision by remember { mutableIntStateOf(0) }
         var targetPlace by remember { mutableStateOf<PlaceSearchMatch?>(null) }
@@ -98,6 +99,9 @@ class RouteMapActivity : ComponentActivity() {
                         }
                     },
                     actions = {
+                        if (!server) IconButton(onClick = { localCalendar = true }) {
+                            Icon(painterResource(R.drawable.ic_calendar), contentDescription = stringResource(R.string.route_local_calendar))
+                        }
                         TextButton(onClick = { settings = true }) {
                             Icon(painterResource(R.drawable.ic_map), contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
@@ -199,6 +203,12 @@ class RouteMapActivity : ComponentActivity() {
                 }
             }
         }
+
+        if (localCalendar && !server) LocalRouteCalendar(history, day, zone, openDay = {
+            localCalendar = false
+            epochDay = it.toEpochDay()
+            picking = false
+        }, dismiss = { localCalendar = false })
 
         if (googleImport) GoogleTimelineImportDialog(dismiss = { googleImport = false }, openDay = {
             googleImport = false

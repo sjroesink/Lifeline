@@ -1,6 +1,7 @@
 package ink.roes.lifeline
 
 import androidx.room.*
+import androidx.sqlite.db.SupportSQLiteQuery
 import kotlinx.coroutines.flow.Flow
 
 @Entity(tableName = "route_sessions")
@@ -44,6 +45,9 @@ data class RoutePoint(
 
 @Entity(tableName = "route_exclusions")
 data class RouteExclusion(@PrimaryKey val id: String, val startMs: Long, val endMs: Long)
+
+data class RecordedRouteBoundaries(val previous: Long?, val next: Long?)
+data class LocalRouteCalendarDay(val day: Int, val phone: Boolean, val erased: Boolean)
 
 data class MapFix(val latitude: Double, val longitude: Double, val startsSegment: Boolean,
     val observedAt: Long, val elapsedNanos: Long, val accuracyMeters: Float?, val intervalSeconds: Int,
@@ -112,6 +116,14 @@ interface RouteHistory {
 
     @Query(ROUTE_FIX_QUERY)
     fun mapFixes(start: Long, end: Long): Flow<List<MapFix>>
+
+    @Query("""SELECT
+        (SELECT observedAt FROM route_points WHERE observedAt < :start AND mock = 0 ORDER BY observedAt DESC LIMIT 1) AS previous,
+        (SELECT observedAt FROM route_points WHERE observedAt >= :end AND mock = 0 ORDER BY observedAt LIMIT 1) AS next""")
+    fun recordedBoundaries(start: Long, end: Long): Flow<RecordedRouteBoundaries>
+
+    @RawQuery(observedEntities = [RoutePoint::class, RouteExclusion::class])
+    fun calendarDays(query: SupportSQLiteQuery): Flow<List<LocalRouteCalendarDay>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun saveTravelCorrections(items: List<TravelCorrection>)
     @Query("DELETE FROM travel_corrections WHERE fromId=:from AND toId=:to")
