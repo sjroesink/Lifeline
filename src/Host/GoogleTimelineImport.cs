@@ -37,7 +37,8 @@ internal sealed record GoogleTimelineRecord(
 
 internal sealed record GoogleTimelineInventory(string Digest, DateOnly? From, DateOnly? To, long Visits,
     long Trips, long PathPoints, long Positions, long Skipped, long Duplicates, long Excluded, long Conflicts,
-    long Importable, string[] Formats, int IgnoredFiles, long RouteGeometries);
+    long Importable, string[] Formats, int IgnoredFiles, long RouteGeometries,
+    GoogleTimelineCoverage? Coverage = null, DateOnly? FirstImportedDay = null);
 
 internal sealed record GoogleTimelineDay(DateOnly Day, string Zone, IReadOnlyList<GoogleTimelineRecord> Records, bool Truncated);
 
@@ -59,6 +60,7 @@ internal static class GoogleTimelineImport
         WHERE NOT ({Range} && int8range(@start,@end,'[)'))
         """;
     static readonly JsonSerializerOptions StageJson = new() { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower };
+    static readonly JsonSerializerOptions CoverageJson = new(JsonSerializerDefaults.Web);
 
     internal static void Map(RouteGroupBuilder api)
     {
@@ -160,16 +162,21 @@ internal static class GoogleTimelineImport
                     AND r.start_ms=s.start_ms AND r.end_ms=s.end_ms AND r.id<>s.id) AS conflict
             FROM google_timeline_stage s
             """;
+        var calendarZone = TimeZoneInfo.TryConvertWindowsIdToIanaId(zone.Id, out var iana) ? iana : zone.Id;
         var totals = await connection.QuerySingleAsync<(long UniqueCount, long Visits, long Trips, long PathPoints, long Positions,
-            long Duplicates, long Excluded, long Conflicts, long Importable, long? Start, long? End, long RouteGeometries)>(new CommandDefinition($"""
-            WITH classified AS MATERIALIZED ({classified})
+            long Duplicates, long Excluded, long Conflicts, long Importable, long? Start, long? End, long RouteGeometries,
+            long? FirstAdded, string? Coverage)>(new CommandDefinition($"""
+            WITH classified AS MATERIALIZED ({classified}){GoogleTimelineCoverage.Ctes}
             SELECT count(*), count(*) FILTER(WHERE kind='visit'), count(*) FILTER(WHERE kind='trip'),
                 count(*) FILTER(WHERE kind='path'), count(*) FILTER(WHERE kind='position'),
                 count(*) FILTER(WHERE duplicate AND NOT excluded), count(*) FILTER(WHERE excluded),
                 count(*) FILTER(WHERE conflict AND NOT (duplicate OR excluded)), count(*) FILTER(WHERE NOT (duplicate OR excluded)),
-                min(start_ms),max(greatest(start_ms,end_ms-1)),count(route_evidence)
+                min(start_ms),max(greatest(start_ms,end_ms-1)),count(route_evidence),
+                min(start_ms) FILTER(WHERE NOT (duplicate OR excluded)),{GoogleTimelineCoverage.Projection}
             FROM classified
-            """, transaction: tx, cancellationToken: ct));
+            """, new { calendarZone }, tx, cancellationToken: ct));
+        var coverage = totals.Coverage == null ? null
+            : JsonSerializer.Deserialize<GoogleTimelineCoverage>(totals.Coverage, CoverageJson);
         if (apply)
         {
             await connection.ExecuteAsync(new CommandDefinition($"""
@@ -189,7 +196,8 @@ internal static class GoogleTimelineImport
         return Results.Ok(new GoogleTimelineInventory(digest, LocalDay(totals.Start, zone), LocalDay(totals.End, zone),
             totals.Visits, totals.Trips, totals.PathPoints, totals.Positions, skipped,
             totals.Duplicates + encountered - totals.UniqueCount, totals.Excluded, totals.Conflicts, totals.Importable,
-            formats.ToArray(), ignoredFiles, totals.RouteGeometries));
+            formats.ToArray(), ignoredFiles, totals.RouteGeometries, coverage,
+            apply ? LocalDay(totals.FirstAdded, zone) : null));
 
         async Task<bool> ReadJson(Stream source, long? expectedBytes)
         {

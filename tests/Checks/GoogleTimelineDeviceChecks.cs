@@ -239,7 +239,52 @@ static class GoogleTimelineDeviceChecks
 
         await SeedTakeout(api);
         await CheckPlaceSearch(api);
+        await CheckCoverage(api);
         await NameVisit(api, await Day(api, ErasedDay), "Fixture private erased visit");
+    }
+
+    static async Task CheckCoverage(HttpClient api)
+    {
+        static object Visit(string name, string start, string end) => new
+        {
+            startTime = start, endTime = end,
+            visit = new { topCandidate = new { name, placeLocation = new { latLng = "52°, 5°" } } },
+        };
+        static byte[] File(params object[] segments) => JsonSerializer.SerializeToUtf8Bytes(new { semanticSegments = segments });
+        var old = Visit("Fixture overnight overlap", "2020-12-31T22:30:00Z", "2021-01-01T01:00:00Z");
+        var excluded = Visit("Fixture excluded day", "2021-01-05T11:00:00Z", "2021-01-05T12:00:00Z");
+        var fresh = Visit("Fixture newly imported day", "2021-01-08T11:00:00Z", "2021-01-08T12:00:00Z");
+        var existing = File(old);
+        var original = await Upload(api, "preview", existing);
+        await Upload(api, "import", existing, original.Digest);
+        var erasedDay = new DateOnly(2021, 1, 5);
+        (await api.PostAsJsonAsync("routes/erase", new RoutePeriod(erasedDay, erasedDay))).EnsureSuccessStatusCode();
+
+        var archive = File(old, excluded, fresh, fresh);
+        var preview = await Upload(api, "preview", archive);
+        if (preview is not { Duplicates: 2, Excluded: 1, Importable: 1, FirstImportedDay: null,
+                Coverage: { RecordedDays: 4, TotalDays: 9, GapCount: 2, YearCount: 2 } coverage } ||
+            !coverage.Years.SequenceEqual(new GoogleTimelineYear[] { new(2021, 3, 1, 1, 1), new(2020, 1, 0, 1, 0) }) ||
+            !coverage.Gaps.SequenceEqual(new GoogleTimelineGap[]
+            {
+                new(new(2021, 1, 2), new(2021, 1, 4), 3),
+                new(new(2021, 1, 6), new(2021, 1, 7), 2),
+            }) ||
+            (await Day(api, "2021-01-08")).Records.Count != 0)
+            throw new Exception("Coverage merges whole local days across midnight, marks true overlap and reports file gaps.");
+        var applied = await Upload(api, "import", archive, preview.Digest);
+        if (applied.FirstImportedDay != new DateOnly(2021, 1, 8) ||
+            (await Upload(api, "import", archive, preview.Digest)).FirstImportedDay != null)
+            throw new Exception("Only the first day with newly saved records opens after confirmation.");
+
+        var sparse = File(Enumerable.Range(1970, 70).Select(year =>
+            Visit("Fixture sparse visit", $"{year}-01-01T11:00:00Z", $"{year}-01-01T12:00:00Z")).ToArray());
+        var distant = (await Upload(api, "preview", sparse)).Coverage;
+        if (distant is not { RecordedDays: 70, GapCount: 69, YearCount: 70 } ||
+            distant.Gaps.Count != 20 || distant.Years.Count != 60 || distant.Years[^1].Year != 1980 ||
+            distant.Gaps.Min(gap => gap.Days) < 364 || distant.Gaps.Count(gap => gap.Days == 365) != 17)
+            throw new Exception("The coverage response remains bounded and prioritizes the longest gaps.");
+        Console.WriteLine("OK Google preview coverage across New Year, existing and erased days, bounded gaps and first added day");
     }
 
     static async Task CheckPlaceSearch(HttpClient api)

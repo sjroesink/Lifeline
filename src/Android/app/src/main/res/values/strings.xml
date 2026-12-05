@@ -172,7 +172,14 @@
     <string name="google_import_invalid">Dit bestand kan niet worden gelezen als tijdlijnexport van Android of Google Takeout.</string>
     <string name="google_import_too_large">Dit bestand is groter dan de uploadlimiet van je Lifeline-server.</string>
     <string name="google_import_failed">De import is niet gelukt. Controleer je verbinding met de Lifeline-server.</string>
-    <string name="google_import_open_day">Eerste dag bekijken</string>
+    <string name="google_import_open_day">Eerste nieuw geïmporteerde dag bekijken</string>
+    <string name="google_coverage_summary">Dekking van dit bestand · %1$d van %2$d dagen</string>
+    <string name="google_coverage_explanation">Een dag met gegevens kan nog onvolledig zijn. Op dezelfde dag kunnen nieuwe, eerder geïmporteerde én uitgesloten onderdelen staan.</string>
+    <string name="google_coverage_years">Dagen per jaar</string>
+    <string name="google_coverage_year">%1$s · %2$d in bestand · %3$d nieuw · %4$d al geïmporteerd · %5$d uitgesloten</string>
+    <string name="google_coverage_latest_years">De %1$d meest recente jaren worden getoond.</string>
+    <string name="google_coverage_gap_count">Periodes zonder onderdelen in dit bestand · %1$d</string>
+    <string name="google_coverage_largest_gaps">De %1$d langste periodes worden getoond.</string>
     <string name="google_import_visits">Bezoeken · %1$d</string>
     <string name="google_import_trips">Ritten · %1$d</string>
     <string name="google_import_paths">Routepunten · %1$d</string>

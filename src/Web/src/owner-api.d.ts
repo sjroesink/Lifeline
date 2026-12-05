@@ -5993,6 +5993,18 @@ export interface components {
         GarminAccountStatus: {
             configured: boolean;
         };
+        GoogleTimelineCoverage: {
+            /** Format: int32 */
+            gapCount: number | string;
+            gaps: components["schemas"]["GoogleTimelineGap"][];
+            /** Format: int32 */
+            recordedDays: number | string;
+            /** Format: int32 */
+            totalDays: number | string;
+            /** Format: int32 */
+            yearCount: number | string;
+            years: components["schemas"]["GoogleTimelineYear"][];
+        };
         GoogleTimelineDay: {
             /** Format: date */
             day: string;
@@ -6000,14 +6012,25 @@ export interface components {
             truncated: boolean;
             zone: string;
         };
+        GoogleTimelineGap: {
+            /** Format: int32 */
+            days: number | string;
+            /** Format: date */
+            from: string;
+            /** Format: date */
+            to: string;
+        };
         GoogleTimelineInventory: {
             /** Format: int64 */
             conflicts: number | string;
+            coverage?: null | components["schemas"]["GoogleTimelineCoverage"];
             digest: string;
             /** Format: int64 */
             duplicates: number | string;
             /** Format: int64 */
             excluded: number | string;
+            /** Format: date */
+            firstImportedDay?: null | string;
             formats: string[];
             /** Format: date */
             from: null | string;
@@ -6068,6 +6091,18 @@ export interface components {
             trackId: null | string;
             tripMode?: null | components["schemas"]["TripMode"];
             visitName?: null | components["schemas"]["VisitName"];
+        };
+        GoogleTimelineYear: {
+            /** Format: int32 */
+            duplicateDays: number | string;
+            /** Format: int32 */
+            excludedDays: number | string;
+            /** Format: int32 */
+            importableDays: number | string;
+            /** Format: int32 */
+            recordedDays: number | string;
+            /** Format: int32 */
+            year: number | string;
         };
         HomeEntityPeriod: {
             entity: string;

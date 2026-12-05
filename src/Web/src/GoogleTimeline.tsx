@@ -6,6 +6,92 @@ import labels from "./locales/nl.json";
 type Inventory = components["schemas"]["GoogleTimelineInventory"];
 const importFormats = new Map(Object.entries(labels.googleImportFormats));
 
+function dateSpan(from: string, to: string) {
+  return from === to ? from : `${from} – ${to}`;
+}
+
+function ImportCoverage({
+  coverage,
+}: {
+  coverage: NonNullable<Inventory["coverage"]>;
+}) {
+  const years = coverage.years ?? [];
+  const gaps = coverage.gaps ?? [];
+  return (
+    <details>
+      <summary>
+        {labels.googleCoverageSummary
+          .replace("{recorded}", String(coverage.recordedDays))
+          .replace("{total}", String(coverage.totalDays))}
+      </summary>
+      <p>{labels.googleCoverageExplanation}</p>
+      {years.length > 0 && (
+        <div
+          className="google-coverage-table"
+          role="region"
+          aria-label={labels.googleCoverageByYear}
+          tabIndex={0}
+        >
+          <table>
+            <caption>{labels.googleCoverageByYear}</caption>
+            <thead>
+              <tr>
+                <th scope="col">{labels.googleCoverageYear}</th>
+                <th scope="col">{labels.googleCoverageRecorded}</th>
+                <th scope="col">{labels.googleCoverageImportable}</th>
+                <th scope="col">{labels.googleCoverageAlready}</th>
+                <th scope="col">{labels.googleCoverageExcluded}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {years.map((year) => (
+                <tr key={year.year}>
+                  <th scope="row">{year.year}</th>
+                  <td>{year.recordedDays}</td>
+                  <td>{year.importableDays}</td>
+                  <td>{year.duplicateDays}</td>
+                  <td>{year.excludedDays}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {years.length < Number(coverage.yearCount) && (
+        <p>
+          {labels.googleCoverageLatestYears.replace(
+            "{count}",
+            String(years.length),
+          )}
+        </p>
+      )}
+      {gaps.length > 0 && (
+        <>
+          <p>
+            {labels.googleCoverageGapCount.replace(
+              "{count}",
+              String(coverage.gapCount),
+            )}
+          </p>
+          <ul aria-label={labels.googleCoverageGaps}>
+            {gaps.map((gap) => (
+              <li key={gap.from}>{dateSpan(gap.from, gap.to)}</li>
+            ))}
+          </ul>
+          {gaps.length < Number(coverage.gapCount) && (
+            <p>
+              {labels.googleCoverageLargestGaps.replace(
+                "{count}",
+                String(gaps.length),
+              )}
+            </p>
+          )}
+        </>
+      )}
+    </details>
+  );
+}
+
 export function GoogleTimelineImport({
   openDay,
 }: {
@@ -16,6 +102,10 @@ export function GoogleTimelineImport({
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState("");
+  const firstImportedDay =
+    saved && inventory && Number(inventory.importable) > 0
+      ? (inventory.firstImportedDay ?? inventory.from)
+      : undefined;
 
   async function submit(confirm: boolean) {
     if (!file || (confirm && !inventory?.digest)) return;
@@ -112,9 +202,7 @@ export function GoogleTimelineImport({
               </p>
             )}
             {inventory.from && inventory.to && (
-              <p>
-                {inventory.from} – {inventory.to}
-              </p>
+              <p>{dateSpan(inventory.from, inventory.to)}</p>
             )}
             <dl>
               {(
@@ -151,6 +239,9 @@ export function GoogleTimelineImport({
                   </div>
                 ))}
             </dl>
+            {!saved && inventory.coverage && (
+              <ImportCoverage coverage={inventory.coverage} />
+            )}
             {saved && <p role="status">{labels.googleImportSaved}</p>}
             <div className="actions">
               {!saved && (
@@ -162,8 +253,8 @@ export function GoogleTimelineImport({
                   {labels.googleConfirm}
                 </button>
               )}
-              {saved && inventory.from && (
-                <button onClick={() => openDay(inventory.from!)}>
+              {firstImportedDay && (
+                <button onClick={() => openDay(firstImportedDay)}>
                   {labels.googleOpenFirstDay}
                 </button>
               )}

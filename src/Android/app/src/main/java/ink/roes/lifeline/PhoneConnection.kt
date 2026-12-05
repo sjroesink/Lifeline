@@ -159,7 +159,7 @@ internal object MobileApi {
                     target.write(chunk, 0, count)
                 }
             }
-            return readReply(connection, 8192)
+            return readReply(connection, 32 * 1024)
         } finally {
             connection.disconnect()
         }

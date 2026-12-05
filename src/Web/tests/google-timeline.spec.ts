@@ -7,6 +7,45 @@ const hoursAndMinutes = (hours: number, minutes: number) =>
 const googleSourceTimes = labels.locationGoogleSourceTimes.replace("{window}", "").trim();
 const phoneSourceTimes = labels.locationPhoneSourceTimes.replace("{window}", "").trim();
 
+test("the Google preview shows gaps and opens the first day with new records", async ({ page }) => {
+  const first = "2001-08-03";
+  const fresh = "2001-08-08";
+  const item = (day: string, name: string) => ({
+    startTime: `${day}T08:30:00Z`,
+    endTime: `${day}T09:30:00Z`,
+    visit: { topCandidate: { name, placeLocation: { latLng: "51.9°, 5.2°" } } },
+  });
+  const existing = item(first, "Fixture earlier visit");
+  const headers = { "X-Life-Request": "1", "Content-Type": "application/json" };
+  await page.goto("/");
+  const base = "/api/v1/location-history/google/";
+  const seed = JSON.stringify({ semanticSegments: [existing] });
+  const previous = await page.request.post(base + "preview", { headers, data: seed });
+  expect(previous.ok()).toBe(true);
+  const { digest } = await previous.json();
+  const seeded = await page.request.post(base + "import", { headers: { ...headers, "If-Match": `"${digest}"` }, data: seed });
+  expect(seeded.ok()).toBe(true);
+
+  await page.getByRole("button", { name: labels.settings, exact: true }).click();
+  const panel = page.getByRole("region", { name: labels.googleTimelineImport });
+  await panel.getByText(labels.googleExportAndImport).click();
+  await panel.getByLabel(labels.googleExportFile).setInputFiles({
+    name: "Timeline.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify({ semanticSegments: [existing, item(fresh, "Fixture newly added place")] })),
+  });
+  await panel.getByRole("button", { name: labels.googlePreview }).click();
+  await panel.getByText(labels.googleCoverageSummary.replace("{recorded}", "2").replace("{total}", "6")).click();
+  await expect(panel.getByRole("list", { name: labels.googleCoverageGaps })).toContainText("2001-08-04 – 2001-08-07");
+  await expect(panel.getByRole("row", { name: "2001 2 1 1 0" })).toBeVisible();
+  await panel.getByRole("button", { name: labels.googleConfirm }).click();
+  await panel.getByRole("button", { name: labels.googleOpenFirstDay }).click();
+  await expect(page.getByLabel(labels.timelineDate)).toHaveValue(fresh);
+  await expect(page.getByRole("region", { name: labels.locationTimeline }).getByRole("button", {
+    name: /Fixture newly added place/,
+  })).toBeVisible();
+});
+
 test("the owner adds, finds, edits and erases a missed visit on the map", async ({
   page,
 }) => {

@@ -418,6 +418,8 @@ class ServerLocationMapTest {
                     waitFor(export)
                     click(app.getString(R.string.google_import_preview))
                     waitFor(app.getString(R.string.google_import_new, 1))
+                    click(app.getString(R.string.google_coverage_summary, 1, 1))
+                    waitFor(app.getString(R.string.google_coverage_year, "2001", 1, 1, 0, 0))
                     runBlocking {
                         val before = loadServerLocationDay(phone, importedDay) as ServerLocationState.Data
                         assertTrue(before.report.intervals.none { it.name == name })

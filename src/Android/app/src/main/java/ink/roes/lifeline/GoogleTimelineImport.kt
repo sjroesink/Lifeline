@@ -31,6 +31,8 @@ internal data class GoogleImportPreview(
     val to: LocalDate?,
     val formats: List<String>,
     val counts: Map<String, Long>,
+    val coverage: GoogleImportCoverage?,
+    val firstImportedDay: LocalDate?,
 ) {
     val importable get() = counts.getValue("importable")
 
@@ -42,7 +44,31 @@ internal data class GoogleImportPreview(
             val formats = row.getJSONArray("formats")
             return GoogleImportPreview(digest, date("from"), date("to"),
                 List(formats.length()) { formats.getString(it) },
-                (googleImportCounts.keys + "importable").associateWith { row.getLong(it).also { count -> require(count >= 0) } })
+                (googleImportCounts.keys + "importable").associateWith { row.getLong(it).also { count -> require(count >= 0) } },
+                row.optJSONObject("coverage")?.let(GoogleImportCoverage::read), date("firstImportedDay"))
+        }
+    }
+}
+
+internal data class GoogleImportGap(val from: LocalDate, val to: LocalDate)
+internal data class GoogleImportYear(val year: Int, val recorded: Int, val importable: Int, val duplicates: Int, val excluded: Int)
+internal data class GoogleImportCoverage(
+    val recordedDays: Int, val totalDays: Int, val gapCount: Int, val yearCount: Int,
+    val gaps: List<GoogleImportGap>, val years: List<GoogleImportYear>,
+) {
+    companion object {
+        fun read(row: JSONObject): GoogleImportCoverage {
+            val gaps = row.getJSONArray("gaps")
+            val years = row.getJSONArray("years")
+            return GoogleImportCoverage(row.getInt("recordedDays"), row.getInt("totalDays"), row.getInt("gapCount"),
+                row.getInt("yearCount"), List(gaps.length()) { index ->
+                    val gap = gaps.getJSONObject(index)
+                    GoogleImportGap(LocalDate.parse(gap.getString("from")), LocalDate.parse(gap.getString("to")))
+                }, List(years.length()) { index ->
+                    val year = years.getJSONObject(index)
+                    GoogleImportYear(year.getInt("year"), year.getInt("recordedDays"), year.getInt("importableDays"),
+                        year.getInt("duplicateDays"), year.getInt("excludedDays"))
+                })
         }
     }
 }
@@ -156,6 +182,7 @@ internal fun GoogleTimelineImportDialog(dismiss: () -> Unit, openDay: (LocalDate
 
     val allowed = access is ServerLocationState.Data
     val report = inventory
+    val firstImportedDay = report?.takeIf { saved && it.importable > 0 }?.let { it.firstImportedDay ?: it.from }
     AlertDialog(
         onDismissRequest = { if (!busy) dismiss() },
         title = { Text(stringResource(R.string.google_import_title)) },
@@ -193,7 +220,7 @@ internal fun GoogleTimelineImportDialog(dismiss: () -> Unit, openDay: (LocalDate
         },
         confirmButton = {
             when {
-                saved && report?.from != null -> Button(onClick = { openDay(report.from) }) {
+                firstImportedDay != null -> Button(onClick = { openDay(firstImportedDay) }) {
                     Text(stringResource(R.string.google_import_open_day))
                 }
                 report != null && !saved -> Button(enabled = allowed && !busy && report.importable > 0,
@@ -209,7 +236,8 @@ internal fun GoogleTimelineImportDialog(dismiss: () -> Unit, openDay: (LocalDate
 @Composable
 private fun GoogleImportCounts(report: GoogleImportPreview, saved: Boolean) {
     val date = remember { DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM) }
-    if (report.from != null && report.to != null) Text("${date.format(report.from)} – ${date.format(report.to)}")
+    if (report.from != null && report.to != null) Text(importDateSpan(date, report.from, report.to))
+    if (!saved) report.coverage?.let { GoogleCoverageDetails(it, date) }
     val formats = report.formats.mapNotNull(googleImportFormats::get)
     if (formats.isNotEmpty()) {
         val names = mutableListOf<String>()
@@ -222,3 +250,30 @@ private fun GoogleImportCounts(report: GoogleImportPreview, saved: Boolean) {
     }
     Text(stringResource(if (saved) R.string.google_import_saved else R.string.google_import_new, report.importable))
 }
+
+@Composable
+private fun GoogleCoverageDetails(coverage: GoogleImportCoverage, date: DateTimeFormatter) {
+    var expanded by remember(coverage) { mutableStateOf(false) }
+    OutlinedButton(onClick = { expanded = !expanded }) {
+        Text(stringResource(R.string.google_coverage_summary, coverage.recordedDays, coverage.totalDays))
+    }
+    if (!expanded) return
+    Text(stringResource(R.string.google_coverage_explanation), style = MaterialTheme.typography.bodySmall)
+    if (coverage.years.isNotEmpty()) Text(stringResource(R.string.google_coverage_years),
+        style = MaterialTheme.typography.titleSmall)
+    for (year in coverage.years) {
+        Text(stringResource(R.string.google_coverage_year, year.year.toString(), year.recorded, year.importable,
+            year.duplicates, year.excluded))
+    }
+    if (coverage.years.size < coverage.yearCount)
+        Text(stringResource(R.string.google_coverage_latest_years, coverage.years.size))
+    if (coverage.gaps.isNotEmpty()) {
+        Text(stringResource(R.string.google_coverage_gap_count, coverage.gapCount), style = MaterialTheme.typography.titleSmall)
+        for (gap in coverage.gaps) Text(importDateSpan(date, gap.from, gap.to))
+        if (coverage.gaps.size < coverage.gapCount)
+            Text(stringResource(R.string.google_coverage_largest_gaps, coverage.gaps.size))
+    }
+}
+
+private fun importDateSpan(date: DateTimeFormatter, from: LocalDate, to: LocalDate): String =
+    if (from == to) date.format(from) else "${date.format(from)} – ${date.format(to)}"
