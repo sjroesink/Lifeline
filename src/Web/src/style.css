@@ -365,6 +365,16 @@ h3 {
   display: block;
   color: inherit;
 }
+.matrix th {
+  max-width: 13rem;
+  overflow-wrap: anywhere;
+}
+.matrix-options form {
+  margin-block: 0.75rem;
+}
+.matrix-options label + button {
+  margin-block-start: 0.25rem;
+}
 .correlation-plot {
   margin: 1rem 0;
 }

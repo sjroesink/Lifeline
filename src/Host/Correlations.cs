@@ -1,4 +1,5 @@
 using System.Data;
+using System.Text.Json.Serialization;
 using Dapper;
 using Npgsql;
 
@@ -8,6 +9,8 @@ static class Correlations
 {
     internal const int MaximumLag = 7;
     const string Method = "spearman-calendar-v2";
+    const string SeriesMethod = "spearman-series-day-median-v1";
+    const int MaximumAxes = 6;
 
     record Pair(DateOnly XDay, DateOnly YDay, double X, double Y);
 
@@ -30,6 +33,11 @@ static class Correlations
     record SeriesCorrelationSummary(CorrelationAxis X, CorrelationAxis Y, DateOnly From, DateOnly End, int Lag,
         string Zone, string Method, int N, int Missing, double? Rho, Interval? Interval);
     record SeriesCorrelationReport(SeriesCorrelationSummary Summary, Pair[] Points);
+    record SeriesMatrixSelection(CorrelationAxis[] Axes, DateOnly End, int Days, int Lag);
+    [JsonNumberHandling(JsonNumberHandling.Strict)]
+    record MatrixCell(int Row, int Column, int N, int Missing, double? Rho);
+    [JsonNumberHandling(JsonNumberHandling.Strict)]
+    record SeriesMatrixReport(DateOnly From, DateOnly End, int Lag, string Zone, string Method, MatrixCell[] Cells);
 
     public static void Map(RouteGroupBuilder api)
     {
@@ -40,27 +48,38 @@ static class Correlations
             input.Y.Validate();
             ValidateRange(input.Days, input.Lag);
             var from = input.End.AddDays(1 - input.Days);
-            await using var connection = await db.OpenConnectionAsync(ct);
-            await using var tx = await connection.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
-            var recovery = input.X.Recovery != null || input.Y.Recovery != null
-                ? await RecoveryDay.Load(connection, from, input.End, tx) : [];
-            async Task<double?[]> Read(CorrelationAxis axis)
-            {
-                if (axis.Recovery != null) return recovery.Select(day => day.Value(axis.Recovery)).ToArray();
-                return (await connection.QueryAsync<double?>(new CommandDefinition(
-                    "SELECT median FROM (" + DailySeries.Query + ") d ORDER BY day",
-                    new { axis.Source, axis.Metric, axis.Dataset, axis.Unit, from, to = input.End },
-                    tx, cancellationToken: ct))).ToArray();
-            }
-            var left = await Read(input.X);
-            var right = input.X == input.Y ? left : await Read(input.Y);
-            await tx.CommitAsync(ct);
+            var values = await LoadAxes(db, [input.X, input.Y], from, input.End, ct);
+            var left = values[input.X];
+            var right = values[input.Y];
             var pairs = Match(input.Days, from, i => left[i], i => right[i], input.Lag);
-            var cell = Summarize("x", "y", pairs, input.Days - input.Lag);
-            var interval = cell.Rho.HasValue && cell.Missing == 0 ? Bootstrap(pairs) : null;
+            var rho = Coefficient(pairs);
+            var missing = input.Days - input.Lag - pairs.Length;
+            var interval = rho.HasValue && missing == 0 ? Bootstrap(pairs) : null;
             return Results.Ok(new SeriesCorrelationReport(new(input.X, input.Y, from, input.End, input.Lag, zone.Id,
-                "spearman-series-day-median-v1", cell.N, cell.Missing, cell.Rho, interval), pairs));
+                SeriesMethod, pairs.Length, missing, rho, interval), pairs));
         }).Produces<SeriesCorrelationReport>().Produces(400);
+        api.MapPost("/analyses/series-correlation-matrix", async (
+            SeriesMatrixSelection input, NpgsqlDataSource db, TimeZoneInfo zone, CancellationToken ct) =>
+        {
+            if (input.Axes == null || input.Axes.Length is < 2 or > MaximumAxes
+                || input.Axes.Any(axis => axis == null) || input.Axes.Distinct().Count() != input.Axes.Length)
+                throw new ArgumentException("Select two to six distinct correlation metrics.");
+
+            ValidateRange(input.Days, input.Lag);
+            foreach (var axis in input.Axes) axis.Validate();
+            var from = input.End.AddDays(1 - input.Days);
+            var values = await LoadAxes(db, input.Axes, from, input.End, ct);
+            var cells = new List<MatrixCell>(input.Axes.Length * input.Axes.Length);
+            for (var row = 0; row < input.Axes.Length; row++)
+            for (var column = 0; column < input.Axes.Length; column++)
+            {
+                var left = values[input.Axes[row]];
+                var right = values[input.Axes[column]];
+                var pairs = Match(input.Days, from, i => left[i], i => right[i], input.Lag);
+                cells.Add(new(row, column, pairs.Length, input.Days - input.Lag - pairs.Length, Coefficient(pairs)));
+            }
+            return Results.Ok(new SeriesMatrixReport(from, input.End, input.Lag, zone.Id, SeriesMethod, cells.ToArray()));
+        }).Produces<SeriesMatrixReport>().Produces(400);
         api.MapGet(
             "/analyses/correlation-matrix",
             async (DateOnly end, int days, int lag, NpgsqlDataSource db, TimeZoneInfo zone) =>
@@ -136,6 +155,29 @@ static class Correlations
         return await RecoveryDay.Load(connection, end.AddDays(1 - days), end);
     }
 
+    static async Task<Dictionary<CorrelationAxis, double?[]>> LoadAxes(
+        NpgsqlDataSource db, CorrelationAxis[] axes, DateOnly from, DateOnly end, CancellationToken ct)
+    {
+        await using var connection = await db.OpenConnectionAsync(ct);
+        await using var tx = await connection.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
+        var recovery = axes.Any(axis => axis.Recovery != null) ? await RecoveryDay.Load(connection, from, end, tx, ct) : [];
+        var values = new Dictionary<CorrelationAxis, double?[]>();
+        foreach (var axis in axes.Distinct())
+        {
+            if (axis.Recovery is string metric)
+            {
+                values.Add(axis, recovery.Select(day => day.Value(metric)).ToArray());
+                continue;
+            }
+            var medians = await connection.QueryAsync<double?>(new CommandDefinition(
+                "SELECT median FROM (" + DailySeries.Query + ") d ORDER BY day",
+                new { axis.Source, axis.Metric, axis.Dataset, axis.Unit, from, to = end }, tx, cancellationToken: ct));
+            values.Add(axis, medians.ToArray());
+        }
+        await tx.CommitAsync(ct);
+        return values;
+    }
+
     static void ValidateRange(int days, int lag)
     {
         if (days is < 7 or > 366 || lag is < 0 or > MaximumLag)
@@ -162,8 +204,11 @@ static class Correlations
             y,
             pairs.Length,
             possible - pairs.Length,
-            pairs.Length >= 5 ? Statistics.Spearman(pairs.Select(p => (p.X, p.Y)).ToArray()) : null
+            Coefficient(pairs)
         );
+
+    static double? Coefficient(Pair[] pairs) =>
+        pairs.Length >= 5 ? Statistics.Spearman(pairs.Select(p => (p.X, p.Y)).ToArray()) : null;
 
     static Interval? Bootstrap(Pair[] pairs)
     {

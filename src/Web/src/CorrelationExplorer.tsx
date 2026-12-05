@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { api, dayShift, ownerApi, requireData, seriesKey, seriesLabel, type SeriesDescriptor } from "./data";
 import labels from "./locales/nl.json";
 import { measurementSearchTerms, rankQuestionChoices } from "./questionChoices";
@@ -14,17 +14,15 @@ const units = { sleep: "min", hrv: "ms", rest: "bpm", score: labels.scoreUnit };
 type Metric = keyof typeof names;
 type AxisOption = { key: string; label: string; axis: string; searchTerms: string; request: components["schemas"]["CorrelationAxis"] };
 const lags = Array.from({ length: 8 }, (_, index) => index);
-type Cell = {
-  x: Metric;
-  y: Metric;
-  n: number;
-  missing: number;
-  rho: number | null;
-};
-type Matrix = { metrics: Metric[]; cells: Cell[] };
+const defaultAxes = Object.keys(names) as Metric[];
+const maximumAxes = 6;
+type Matrix = components["schemas"]["SeriesMatrixReport"];
 type Point = { xDay: string; yDay: string; x: number; y: number };
 type Detail = {
-  summary: Pick<Cell, "n" | "missing" | "rho"> & {
+  summary: {
+    n: number;
+    missing: number;
+    rho: number | null;
     interval: { lower: number; upper: number } | null;
   };
   points: Point[];
@@ -65,6 +63,8 @@ export function CorrelationExplorer({
 }) {
   const [lag, setLag] = useState(0);
   const [[x, y], select] = useState<[string, string]>(["sleep", "hrv"]);
+  const [matrixKeys, setMatrixKeys] = useState<string[]>(defaultAxes);
+  const matrixId = useId();
   const catalog = useReport<SeriesDescriptor[]>("/series");
   const options: AxisOption[] = [
     ...(Object.keys(names) as Metric[]).map((metric) => ({
@@ -87,14 +87,17 @@ export function CorrelationExplorer({
       },
     })),
   ];
-  const first = options.find((option) => option.key === x)!;
-  const second = options.find((option) => option.key === y)!;
-  const query = new URLSearchParams({
+  const first = options.find((option) => option.key === x) ?? options[0];
+  const second = options.find((option) => option.key === y) ?? options[1];
+  const matrixAxes = matrixKeys.map((key) => options.find((option) => option.key === key));
+  const shownAxes = matrixAxes.every((axis) => axis !== undefined) ? matrixAxes : options.slice(0, defaultAxes.length);
+  const matrixInput: components["schemas"]["SeriesMatrixSelection"] = {
     end: day,
-    days: String(days),
-    lag: String(lag),
-  });
-  const matrix = useReport<Matrix>("/analyses/correlation-matrix?" + query);
+    days,
+    lag,
+    axes: shownAxes.map((axis) => axis.request),
+  };
+  const matrix = useReport<Matrix>("/analyses/series-correlation-matrix", JSON.stringify(matrixInput));
   const detail = useReport<Detail>(
     "/analyses/series-correlation",
     JSON.stringify({
@@ -125,61 +128,67 @@ export function CorrelationExplorer({
           ))}
         </select>
       </label>
+      <MatrixAxes options={options} applied={shownAxes.map((axis) => axis.key)} apply={setMatrixKeys} />
       {(matrix?.error || detail?.error || catalog?.error) && (
         <p role="alert">{matrix?.error || detail?.error || catalog?.error}</p>
       )}
       {(!matrix || !detail) && <p role="status">{labels.calculating}</p>}
       {matrix?.value && (
-        <div className="matrix-scroll">
+        <div className="matrix-scroll" aria-label={labels.correlationMatrix} role="region" tabIndex={0}>
           <table className="analysis-table matrix">
             <caption>{labels.matrixCaption}</caption>
             <thead>
               <tr>
                 <th scope="col">{labels.firstMetric}</th>
-                {matrix.value.metrics.map((metric) => (
-                  <th key={metric} scope="col">
-                    {names[metric]}
+                {shownAxes.map((axis) => (
+                  <th key={axis.key} scope="col">
+                    {axis.label}
                   </th>
                 ))}
               </tr>
             </thead>
             <tbody>
-              {matrix.value.metrics.map((row) => (
-                <tr key={row}>
-                  <th scope="row">{names[row]}</th>
+              {shownAxes.map((row, rowIndex) => (
+                <tr key={row.key}>
+                  <th scope="row">{row.label}</th>
                   {matrix
-                    .value!.cells.filter((cell) => cell.x === row)
-                    .map((cell) => (
-                      <td key={cell.y}>
+                    .value!.cells.filter((cell) => cell.row === rowIndex)
+                    .map((cell) => {
+                      const column = shownAxes[cell.column];
+                      return <td key={column.key}>
                         <button
                           type="button"
-                          aria-label={names[row] + " → " + names[cell.y]}
-                          aria-pressed={x === row && y === cell.y}
-                          onClick={() => select([row, cell.y])}
+                          aria-label={row.label + " → " + column.label}
+                          aria-describedby={`${matrixId}-${cell.row}-${cell.column}`}
+                          aria-pressed={first.key === row.key && second.key === column.key}
+                          onClick={() => select([row.key, column.key])}
                         >
-                          {cell.rho === null ? "—" : format(cell.rho)}
-                          <small>n={cell.n}</small>
+                          <span id={`${matrixId}-${cell.row}-${cell.column}`}>
+                            {cell.rho == null ? "—" : format(Number(cell.rho))}
+                            <small>n={cell.n}</small>
+                          </span>
                         </button>
-                      </td>
-                    ))}
+                      </td>;
+                    })}
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
       )}
+      <p>{labels.correlationExploratory}</p>
       <p>{labels.seriesCorrelationDays}</p>
       <div className="correlation-selectors">
         {[labels.firstMetric, labels.secondMetric].map((label, index) => (
           <label key={label}>
             {label}
             <select
-              value={index === 0 ? x : y}
+              value={index === 0 ? first.key : second.key}
               onChange={(event) =>
                 select(
                   index === 0
-                    ? [event.target.value, y]
-                    : [x, event.target.value],
+                    ? [event.target.value, second.key]
+                    : [first.key, event.target.value],
                 )
               }
             >
@@ -232,6 +241,58 @@ export function CorrelationExplorer({
         </div>
       )}
     </section>
+  );
+}
+
+function MatrixAxes({ options, applied, apply }: {
+  options: AxisOption[];
+  applied: string[];
+  apply: (keys: string[]) => void;
+}) {
+  const [draft, setDraft] = useState<string[]>();
+  const selected = draft?.every((key) => options.some((option) => option.key === key)) ? draft : applied;
+  const available = options.find((option) => !selected.includes(option.key));
+
+  return (
+    <details className="matrix-options">
+      <summary>{labels.matrixChooseAxes}</summary>
+      <form onSubmit={(event) => {
+        event.preventDefault();
+        apply(selected);
+      }}>
+        <div className="correlation-selectors">
+          {selected.map((key, index) => {
+            const title = labels.matrixAxisNumber.replace("{number}", String(index + 1));
+            return (
+              <div key={index}>
+                <label>
+                  {title}
+                  <select value={key} onChange={(event) =>
+                    setDraft(selected.map((picked, slot) => slot === index ? event.target.value : picked))
+                  }>
+                    {options.filter((option) => option.key === key || !selected.includes(option.key)).map((option) =>
+                      <option key={option.key} value={option.key}>{option.label}</option>
+                    )}
+                  </select>
+                </label>
+                {selected.length > 2 && <button type="button"
+                  aria-label={labels.matrixRemoveAxisNumber.replace("{number}", String(index + 1))}
+                  onClick={() => setDraft(selected.filter((_, slot) => slot !== index))}
+                >{labels.matrixRemoveAxis}</button>}
+              </div>
+            );
+          })}
+        </div>
+        <div className="actions">
+          {available && selected.length < maximumAxes && <button type="button"
+            onClick={() => setDraft([...selected, available.key])}
+          >{labels.matrixAddAxis}</button>}
+          <button type="submit" disabled={selected.length === applied.length && selected.every((key, index) => key === applied[index])}>
+            {labels.matrixApplyAxes}
+          </button>
+        </div>
+      </form>
+    </details>
   );
 }
 

@@ -63,6 +63,8 @@
 
 **T10 · Patroonrapport.** De PostgreSQL-proef controleerde onder meer ongelijke meetfrequenties, de herhaalde wintertijdminuut, gewiste dagen en reeksen met uitsluitend dagprecisie. Een aparte lokale proef met 527.040 synthetische minuutmetingen gaf alle 366 dagen terug in de weekdag- en dagdeelgroepen. Acht opvragingen via de eigenaars-API duurden 335–519 ms.
 
+**T10 · Instelbare correlatiematrix.** Onder **Inzichten → Welke meetreeksen hangen samen?** kan de eigenaar twee tot zes reeksen kiezen, inclusief combinaties van slaap, herstel en omgevingsmetingen. Het rapport toont samenhang per geordend paar, met het aantal geldige dagparen. Een cel opent de bestaande detailberekening inclusief ontbrekende dagen. De API-test controleert de richting van een vertraging, splitsing naar eenheid en dataset, gewiste dagen, constante reeksen en eigenaarsautorisatie.
+
 **T12 · Weekpatroon delen.** De eigenaar kan het getoonde dagdeel met zeven weekdagaggregaten eenmalig delen via `summarize_patterns`. De tests controleren de exacte payload, weigering van extra meetvelden en bescherming tegen hergebruik of gebruik door een andere ontvanger op stdio en private MCP.
 
 ## Native Android voor de eigenaar

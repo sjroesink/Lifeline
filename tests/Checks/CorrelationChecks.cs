@@ -91,7 +91,7 @@ static class CorrelationChecks
             );
         await CheckSelectedSeries(api, sql, garmin, ha);
         Console.WriteLine(
-            "OK lagged matrix, dated scatter pairs, block uncertainty, ambiguous days and aggregate-only sharing"
+            "OK lagged recovery and configurable matrices, dated scatter pairs, block uncertainty and aggregate-only output"
         );
     }
 
@@ -135,5 +135,48 @@ static class CorrelationChecks
         });
         if (invalid.StatusCode != HttpStatusCode.BadRequest)
             throw new Exception("A correlation axis must identify exactly one metric.");
+
+        await sql.ExecuteAsync("""
+            DELETE FROM points WHERE source_id=@garmin AND day='2014-10-21' AND metric='fixture.correlation'
+            """, new { garmin });
+        object sleep = new { recovery = "sleep" };
+        object[] axes = [first, second, sleep, first with { unit = "F" }];
+        const string matrixPath = "analyses/series-correlation-matrix";
+        async Task<JsonElement> Matrix(int lag)
+        {
+            using var response = await api.PostAsJsonAsync(matrixPath, new { axes, end = "2014-10-29", days = 9, lag });
+            response.EnsureSuccessStatusCode();
+            return await response.Content.ReadFromJsonAsync<JsonElement>();
+        }
+        static JsonElement At(JsonElement report, int row, int column) =>
+            report.Child("cells").EnumerateArray().Single(cell => cell.Number("row") == row && cell.Number("column") == column);
+
+        var directed = await Matrix(1);
+        if (directed.TryGetProperty("points", out _) || directed.Child("cells").GetArrayLength() != 16
+            || directed.String("from") != "2014-10-21" || directed.Number("lag") != 1
+            || At(directed, 0, 1).Number("n") != 7 || At(directed, 0, 1).Number("rho") != -1
+            || At(directed, 1, 0).Number("n") != 6 || At(directed, 1, 0).Number("missing") != 2
+            || At(directed, 0, 2).Number("rho") != 1 || At(directed, 2, 3).Child("rho").ValueKind != JsonValueKind.Null)
+            throw new Exception("The mixed matrix must preserve lag direction, unit filters, constant-series gaps and aggregate-only output.");
+
+        var unshifted = await Matrix(0);
+        if (At(unshifted, 0, 1).Number("n") != 7 || At(unshifted, 1, 0).Number("n") != 7
+            || At(unshifted, 0, 1).Number("rho") != At(unshifted, 1, 0).Number("rho"))
+            throw new Exception("With zero lag, the two ordered cells must pair the same days.");
+
+        foreach (var selection in new object[][] { [first], [first, first], [first, second, sleep, new { recovery = "score" },
+            new { recovery = "hrv" }, new { recovery = "rest" }, first with { unit = "F" }] })
+        {
+            using var rejected = await api.PostAsJsonAsync(matrixPath,
+                new { axes = selection, end = "2014-10-29", days = 9, lag = 0 });
+            if (rejected.StatusCode != HttpStatusCode.BadRequest)
+                throw new Exception("The matrix must reject duplicate signals and selections outside its two-to-six bounds.");
+        }
+
+        using var guest = new HttpClient { BaseAddress = api.BaseAddress };
+        guest.DefaultRequestHeaders.Add("X-Life-Request", "1");
+        using var denied = await guest.PostAsJsonAsync(matrixPath, new { axes, end = "2014-10-29", days = 9, lag = 0 });
+        if (denied.StatusCode != HttpStatusCode.Unauthorized)
+            throw new Exception("The correlation matrix must require an owner session.");
     }
 }

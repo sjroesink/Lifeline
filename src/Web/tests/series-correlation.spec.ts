@@ -1,6 +1,49 @@
 import { expect, test } from "./owner";
 import labels from "../src/locales/nl.json" with { type: "json" };
 
+test("the configurable matrix loads summaries together and opens the chosen ordered pair", async ({ page }) => {
+  const source = "00000000-0000-4000-8000-000000000033";
+  const sensor = {
+    source, label: "Fixture bedroom", metric: "temperature", dataset: "history", unit: "°C",
+    first: "2024-01-01", last: "2024-11-30",
+  };
+  const sensorLabel = "Fixture bedroom · temperature · °C · history";
+  await page.route("**/api/v1/series", (route) => route.fulfill({ json: [sensor] }));
+  await page.goto("/");
+  await page.getByRole("button", { name: labels.insights, exact: true }).click();
+  await page.getByRole("searchbox", { name: labels.findQuestion }).fill("HRV in oktober 2024");
+  await page.getByRole("button", { name: labels.correlationQuestion }).click();
+  await page.getByLabel(labels.lagDays).selectOption("1");
+  await page.getByText(labels.matrixChooseAxes, { exact: true }).click();
+  await page.getByRole("button", { name: labels.matrixAddAxis }).click();
+  await expect(page.getByRole("combobox", { name: labels.matrixAxisNumber.replace("{number}", "5") })).toHaveValue(
+    JSON.stringify([source, sensor.dataset, sensor.metric, sensor.unit]),
+  );
+  const updated = page.waitForResponse((response) =>
+    response.url().endsWith("/analyses/series-correlation-matrix") &&
+    response.request().postDataJSON().axes.length === 5,
+  );
+  await page.getByRole("button", { name: labels.matrixApplyAxes }).click();
+  const matrix = await updated;
+  expect(matrix.ok()).toBe(true);
+  expect(matrix.request().postDataJSON()).toMatchObject({
+    end: "2024-10-31", days: 31, lag: 1,
+    axes: expect.arrayContaining([{ source, metric: "temperature", dataset: "history", unit: "°C" }]),
+  });
+  const report = await matrix.json();
+  expect(report.cells).toHaveLength(25);
+  expect(report).not.toHaveProperty("points");
+  const pair = page.getByRole("button", { name: sensorLabel + " → " + labels.nightHrv, exact: true });
+  await expect(pair).toHaveAccessibleDescription(/n=0/);
+  const detail = page.waitForResponse((response) => response.url().endsWith("/analyses/series-correlation") &&
+    response.request().postDataJSON().x.source === source && response.request().postDataJSON().y.recovery === "hrv",
+  );
+  await pair.click();
+  expect((await detail).ok()).toBe(true);
+  await expect(pair).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("heading", { name: sensorLabel + " → " + labels.nightHrv })).toBeVisible();
+});
+
 test("a chosen source stays selected when the lag changes and the matrix restores recovery axes", async ({
   page,
 }) => {

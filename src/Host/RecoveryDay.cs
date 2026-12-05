@@ -27,11 +27,12 @@ sealed record RecoveryDay(double? Sleep, double? Hrv, double? Rest, double? Scor
         NpgsqlConnection connection,
         DateOnly from,
         DateOnly end,
-        NpgsqlTransaction? transaction = null
+        NpgsqlTransaction? transaction = null,
+        CancellationToken ct = default
     )
     {
         return (
-            await connection.QueryAsync<RecoveryDay>(
+            await connection.QueryAsync<RecoveryDay>(new CommandDefinition(
                 """
                 WITH nights_by_day AS (
                     SELECT day, CASE WHEN count(*)=1 THEN max(seconds)/60.0 END sleep,
@@ -58,8 +59,8 @@ sealed record RecoveryDay(double? Sleep, double? Hrv, double? Rest, double? Scor
                     end,
                     days = end.DayNumber - from.DayNumber + 1,
                 },
-                transaction
-            )
+                transaction, cancellationToken: ct
+            ))
         ).ToArray();
     }
 }

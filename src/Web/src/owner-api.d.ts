@@ -1424,6 +1424,68 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/analyses/series-correlation-matrix": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-Life-Request": "1";
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["SeriesMatrixSelection"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SeriesMatrixReport"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Owner sign-in required. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Request header missing or invalid. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/analyses/training-recovery": {
         parameters: {
             query?: never;
@@ -6751,6 +6813,18 @@ export interface components {
             /** Format: int64 */
             startMs: number | string;
         };
+        MatrixCell: {
+            /** Format: int32 */
+            column: number;
+            /** Format: int32 */
+            missing: number;
+            /** Format: int32 */
+            n: number;
+            /** Format: double */
+            rho: null | number | string;
+            /** Format: int32 */
+            row: number;
+        };
         MealNutritionDay: {
             confirmed: boolean;
             day: string;
@@ -7071,6 +7145,26 @@ export interface components {
             /** Format: uuid */
             source: string;
             unit: string;
+        };
+        SeriesMatrixReport: {
+            cells: components["schemas"]["MatrixCell"][];
+            /** Format: date */
+            end: string;
+            /** Format: date */
+            from: string;
+            /** Format: int32 */
+            lag: number;
+            method: string;
+            zone: string;
+        };
+        SeriesMatrixSelection: {
+            axes: components["schemas"]["CorrelationAxis"][];
+            /** Format: int32 */
+            days: number | string;
+            /** Format: date */
+            end: string;
+            /** Format: int32 */
+            lag: number | string;
         };
         SeriesPatternCell: {
             /** Format: int32 */
