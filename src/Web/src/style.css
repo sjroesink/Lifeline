@@ -332,6 +332,12 @@ h3 {
   max-width: 100%;
   overflow-x: auto;
 }
+.location-hours {
+  margin-block: 0.75rem;
+}
+.location-hours th:first-child {
+  width: 48%;
+}
 .report-preview {
   max-inline-size: 100%;
   max-block-size: min(45dvh, 26rem);

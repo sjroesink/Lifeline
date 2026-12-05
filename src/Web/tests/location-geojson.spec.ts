@@ -107,3 +107,32 @@ test("the GeoJSON uses retained data from an actual Google Timeline import", asy
     properties: { kind: "visit", origin: "google", name, start: `${day}T07:30:00.000Z`, end: `${day}T08:30:00.000Z`, sourceOffsetMinutes: [60, 60] },
   }] });
 });
+
+test("the location day shows both repeated hours and the presence of retained imports", async ({ page }) => {
+  const day = "2001-10-28";
+  const headers = { "X-Life-Request": "1", "Content-Type": "application/json" };
+  const base = "/api/v1/location-history/google/";
+  const data = JSON.stringify({ semanticSegments: [{
+    startTime: `${day}T02:25:00+02:00`, endTime: `${day}T03:00:00+01:00`,
+    visit: { topCandidate: { name: "Fixture repeated-hour visit", placeLocation: { latLng: "51.9°, 5.2°" } } },
+  }] });
+  const preview = await page.request.post(base + "preview", { headers, data });
+  expect(preview.ok()).toBe(true);
+  const { digest } = await preview.json();
+  const saved = await page.request.post(base + "import", { headers: { ...headers, "If-Match": `"${digest}"` }, data });
+  expect(saved.ok()).toBe(true);
+
+  await page.goto("/");
+  await page.getByRole("button", { name: labels.timeline, exact: true }).click();
+  await page.getByLabel(labels.timelineDate).fill(day);
+  const section = page.getByRole("region", { name: labels.locationTimeline });
+  await section.getByText(labels.locationHours, { exact: true }).click();
+  const windows = section.getByRole("table").filter({ has: page.getByRole("columnheader", { name: labels.locationHoursWindow }) });
+  const rows = windows.getByRole("row");
+  await expect(rows).toHaveCount(26);
+  await expect(rows.nth(3)).toContainText(/02:00 GMT\+2.*02:00 GMT\+1/);
+  await expect(rows.nth(3)).toContainText(labels.locationGoogle);
+  await expect(rows.nth(4)).toContainText(/02:00 GMT\+1.*03:00 GMT\+1/);
+  await expect(rows.nth(4)).toContainText(labels.locationGoogle);
+  await expect(rows.nth(5)).toContainText(labels.locationCalendarEmpty);
+});

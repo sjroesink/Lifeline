@@ -160,6 +160,7 @@ private fun ColumnScope.ServerLocationContent(report: ServerLocationDay, region:
     var correcting by remember(report, selected) { mutableStateOf(false) }
     var positioning by remember(report, selected) { mutableStateOf(false) }
     var estimateOpen by remember(report, selected) { mutableStateOf(false) }
+    var reviewHours by remember(report) { mutableStateOf(false) }
     var eraseGoogle by remember(report, selected) { mutableStateOf(false) }
     var manualItem by remember(report) { mutableStateOf<HistoryItem?>(null) }
     val withRegion = region.installed && !trackOnly
@@ -175,6 +176,13 @@ private fun ColumnScope.ServerLocationContent(report: ServerLocationDay, region:
             onDismiss = ::close,
             onSaved = { id, nextDay -> close(); onCorrection(id, nextDay) },
             onErased = { close(); onErased() })
+    }
+
+    if (reviewHours) ServerLocationHours(report, onDismiss = { reviewHours = false })
+    if (plotted.isEmpty() && report.hours.isNotEmpty()) {
+        TextButton(onClick = { reviewHours = true }, modifier = Modifier.padding(horizontal = 12.dp)) {
+            Text(stringResource(R.string.server_location_hours))
+        }
     }
 
     if (visit != null && initial == null) {
@@ -200,6 +208,11 @@ private fun ColumnScope.ServerLocationContent(report: ServerLocationDay, region:
                 Text(stringResource(label), modifier = Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelSmall)
             }
             TextButton(onClick = { target = null; fit++ }) { Text(stringResource(R.string.server_location_fit)) }
+            if (report.hours.isNotEmpty()) {
+                IconButton(onClick = { reviewHours = true }) {
+                    Icon(painterResource(R.drawable.ic_clock), contentDescription = stringResource(R.string.server_location_hours))
+                }
+            }
         }
         key(withRegion, region.generation) {
             AndroidView(

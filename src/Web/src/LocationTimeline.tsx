@@ -6,6 +6,7 @@ import { LocationCorrectionEditor } from "./LocationCorrectionEditor";
 import { LocationVisitNameEditor } from "./LocationVisitNameEditor";
 import { GoogleRecordErase } from "./GoogleRecordErase";
 import { LocationDayExport } from "./LocationDayExport";
+import { LocationHours } from "./LocationHours";
 import {
   estimatedModeLabel,
   locationItemDetails,
@@ -249,6 +250,7 @@ function LocationDayContent({
         </button>
       )}
       {!picking && (fixes.length > 0 || items.some(item => item.kind !== "simulation")) && <LocationDayExport day={day} />}
+      {!picking && !!report.hours?.length && <LocationHours hours={report.hours} zone={report.zone} />}
       {target && !requested && (
         <p role="status">{labels.locationSearchMissing}</p>
       )}

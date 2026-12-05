@@ -253,6 +253,9 @@
     <string name="server_location_previous_recorded_day">← Vorige met gegevens · %1$s</string>
     <string name="server_location_next_recorded_day">Volgende met gegevens · %1$s →</string>
     <string name="server_location_calendar_phone">Telefoonmetingen</string>
+    <string name="server_location_hours">Locatiegegevens per uur</string>
+    <string name="server_location_hours_phone">Telefoongegevens</string>
+    <string name="server_location_hours_detail">Een bronvermelding betekent dat er in het tijdvak ten minste één meting of opgeslagen onderdeel is. Ook een gemarkeerd tijdvak kan meetgaten bevatten.</string>
     <string name="server_location_calendar_erased">Gegevens gewist</string>
     <string name="server_location_calendar_empty">Geen locatiegegevens</string>
     <string name="server_location_calendar_failed">Locatiedagen opnieuw laden</string>

@@ -6,6 +6,7 @@ namespace Life;
 
 internal sealed record LocationCalendarMonth(DateOnly Month, string Zone, IReadOnlyList<LocationCalendarDay> Days);
 internal sealed record LocationCalendarDay(int Day, bool Google, bool Phone, bool Erased, bool Manual);
+internal sealed record LocationHourPresence(long StartMs, long EndMs, bool Google, bool Phone, bool Erased, bool Manual);
 
 internal static class LocationCalendar
 {
@@ -46,8 +47,26 @@ internal static class LocationCalendar
                 var day = month.AddDays(offset);
                 return RouteTracks.Bounds(day, day, zone);
             }).ToArray();
-        var days = await connection.QueryAsync<LocationCalendarDay>(new CommandDefinition($"""
-            SELECT d.day::int AS Day,
+        var days = await ReadWindows(bounds, connection, tx, ct);
+        return new(month, zone.Id, days.Select((row, i) =>
+            new LocationCalendarDay(i + 1, row.Google, row.Phone, row.Erased, row.Manual)).ToArray());
+    }
+
+    internal static async Task<IReadOnlyList<LocationHourPresence>> ReadHours(long start, long end,
+        NpgsqlConnection connection, NpgsqlTransaction tx, CancellationToken ct)
+    {
+        const long hourMs = 3_600_000;
+        var bounds = new List<(long Start, long End)>();
+        for (long cursor = start; cursor < end; cursor += hourMs)
+            bounds.Add((cursor, Math.Min(cursor + hourMs, end)));
+        return await ReadWindows(bounds, connection, tx, ct);
+    }
+
+    static async Task<IReadOnlyList<LocationHourPresence>> ReadWindows(
+        IReadOnlyList<(long Start, long End)> bounds, NpgsqlConnection connection, NpgsqlTransaction? tx, CancellationToken ct)
+    {
+        var windows = await connection.QueryAsync<LocationHourPresence>(new CommandDefinition($"""
+            SELECT d.start_ms AS StartMs, d.end_ms AS EndMs,
                 (EXISTS (SELECT FROM google_timeline_records g
                     WHERE {GoogleTimelineImport.Range} && int8range(d.start_ms,d.end_ms,'[)')
                         AND NOT EXISTS (SELECT FROM location_visit_names n
@@ -66,10 +85,10 @@ internal static class LocationCalendar
                     WHERE e.start_ms<d.end_ms AND e.end_ms>d.start_ms AND d.start_ms<d.end_ms) AS Erased,
                 EXISTS (SELECT FROM {ManualLocationVisits.Table}
                     WHERE {ManualLocationVisits.Range} && int8range(d.start_ms,d.end_ms,'[)')) AS Manual
-            FROM unnest(@starts,@ends) WITH ORDINALITY AS d(start_ms,end_ms,day)
-            ORDER BY d.day
+            FROM unnest(@starts,@ends) WITH ORDINALITY AS d(start_ms,end_ms,window_index)
+            ORDER BY d.window_index
             """, new { starts = bounds.Select(item => item.Start).ToArray(), ends = bounds.Select(item => item.End).ToArray() },
             tx, cancellationToken: ct));
-        return new(month, zone.Id, days.AsList());
+        return windows.AsList();
     }
 }

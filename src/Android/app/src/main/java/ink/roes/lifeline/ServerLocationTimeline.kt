@@ -88,6 +88,15 @@ internal data class HistoryItem(
 
 internal data class SourceOffsets(val start: Int, val end: Int)
 
+internal data class LocationHourPresence(
+    val startMs: Long,
+    val endMs: Long,
+    val google: Boolean,
+    val phone: Boolean,
+    val erased: Boolean,
+    val manual: Boolean,
+)
+
 internal data class ServerLocationDay(
     val zone: ZoneId,
     val intervals: List<HistoryItem>,
@@ -104,6 +113,7 @@ internal data class ServerLocationDay(
     val hasNearbyVisitSearchRadius: Boolean,
     val previousRecordedDay: LocalDate?,
     val nextRecordedDay: LocalDate?,
+    val hours: List<LocationHourPresence>,
 ) {
     companion object {
         fun read(day: LocalDate, body: JSONObject): ServerLocationDay {
@@ -208,7 +218,14 @@ internal data class ServerLocationDay(
                 body.optBoolean("canManageManualVisits"), body.optBoolean("canEraseGoogleRecords"), body.optBoolean("hasNearbyVisitSearch"),
                 body.optBoolean("hasNearbyVisitSearchRadius"),
                 navigation?.text("previous")?.let(LocalDate::parse)?.takeIf { it < day },
-                navigation?.text("next")?.let(LocalDate::parse)?.takeIf { it > day })
+                navigation?.text("next")?.let(LocalDate::parse)?.takeIf { it > day },
+                body.objects("hours").mapNotNull { row ->
+                    val start = row.optLong("startMs", Long.MIN_VALUE)
+                    val end = row.optLong("endMs", Long.MIN_VALUE)
+                    if (start !in -86_400_000L..253402300799999L || end <= start || end > start + 3_600_000L) null
+                    else LocationHourPresence(start, end, row.optBoolean("google"), row.optBoolean("phone"),
+                        row.optBoolean("erased"), row.optBoolean("manual"))
+                }.toList())
         }
 
         private data class TrackSample(val kind: HistoryKind, val at: Long, val point: HistoryCoordinate, val gap: Boolean)

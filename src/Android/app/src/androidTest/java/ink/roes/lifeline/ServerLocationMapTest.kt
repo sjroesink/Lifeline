@@ -15,6 +15,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import java.io.ByteArrayInputStream
 import java.security.KeyStore
 import java.security.cert.CertificateFactory
+import java.time.Duration
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -65,6 +66,7 @@ class ServerLocationMapTest {
             ]}
         """))
         assertEquals("Europe/Amsterdam", report.zone.id)
+        assertTrue(report.hours.isEmpty())
         assertEquals(listOf(1, 1), report.intervals.single { it.id == "trip-a" }.paths.map { it.size })
         val trip = report.intervals.single { it.id == "trip-a" }
         assertEquals(SourceOffsets(-300, 60), trip.sourceOffsets)
@@ -89,6 +91,21 @@ class ServerLocationMapTest {
         assertEquals(1729988300000L, manual.displayEnd)
         assertEquals(HistoryCoordinate(52.01, 5.04), manual.displayPaths.single().single())
         assertNull(manual.visitId)
+    }
+
+    @Test
+    fun repeatedWallClockHoursKeepTheirSeparateSources() {
+        val report = ServerLocationDay.read(LocalDate.parse("2024-10-27"), JSONObject("""
+            {"day":"2024-10-27","zone":"Europe/Amsterdam","hours":[
+              {"startMs":1729987200000,"endMs":1729990800000,"google":true,"phone":false,"erased":false,"manual":false},
+              {"startMs":1729990800000,"endMs":1729994400000,"google":true,"phone":true,"erased":false,"manual":true},
+              {"startMs":1729994400000,"endMs":1729994400000,"erased":true}
+            ]}
+        """))
+        assertEquals(2, report.hours.size)
+        assertEquals(report.hours[0].endMs, report.hours[1].startMs)
+        assertTrue(report.hours[0].google && !report.hours[0].phone)
+        assertTrue(report.hours[1].phone && report.hours[1].manual && !report.hours[1].erased)
     }
 
     @Test
@@ -210,6 +227,16 @@ class ServerLocationMapTest {
                 }
                 click(app.getString(R.string.server_location_reload))
                 waitFor("Fixture meeting point")
+                if (args.getString("expectHours") == "true") {
+                    val elapsed = Duration.between(day.atStartOfDay(report.zone), day.plusDays(1).atStartOfDay(report.zone))
+                    assertEquals(elapsed.toMinutes(), report.hours.sumOf { (it.endMs - it.startMs) / 60_000L })
+                    assertTrue(report.hours.any { it.google })
+                    assertTrue(report.hours.any { it.phone })
+                    click(app.getString(R.string.server_location_hours))
+                    waitFor(app.getString(R.string.server_location_hours_detail))
+                    waitFor(app.getString(R.string.server_location_calendar_empty))
+                    click(app.getString(R.string.map_done))
+                }
                 if (expectedOfflineMapHash != null) {
                     click(app.getString(R.string.map_region))
                     waitFor(args.getString("offlineMapName") ?: "Fixture Monaco")

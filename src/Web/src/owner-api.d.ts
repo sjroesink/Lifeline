@@ -6714,6 +6714,16 @@ export interface components {
         LocationHistoryAccess: {
             enabled: boolean;
         };
+        LocationHourPresence: {
+            /** Format: int64 */
+            endMs: number | string;
+            erased: boolean;
+            google: boolean;
+            manual: boolean;
+            phone: boolean;
+            /** Format: int64 */
+            startMs: number | string;
+        };
         LocationSearchCenter: {
             /** Format: double */
             latitude: number | string;
@@ -6763,6 +6773,7 @@ export interface components {
             hasLocationCalendar?: boolean;
             hasNearbyVisitSearch?: boolean;
             hasNearbyVisitSearchRadius?: boolean;
+            hours?: null | components["schemas"]["LocationHourPresence"][];
             localBasemap: boolean;
             manualVisits: components["schemas"]["ManualLocationVisit"][];
             navigation?: null | components["schemas"]["LocationDayNavigation"];

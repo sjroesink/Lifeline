@@ -50,6 +50,9 @@ static class RouteTrackChecks
         var timeline = (await owner.GetFromJsonAsync<LocationTimelineDay>(mapDay))!;
         Check(timeline.LocalBasemap && timeline.Phone.Select(p => p.Id).SequenceEqual([start.Id,end.Id])
             && timeline.Phone.All(p => p.GapBefore && p.Mock), "The location day respects the DST boundaries and separates long gaps and mock fixes.");
+        Check(timeline.Hours is { Count: 23 } spring && spring.All(row => !row.Phone && !row.Erased)
+            && spring[0].StartMs == start.ObservedAt && spring[^1].EndMs == after.ObservedAt,
+            "Spring-forward has 23 half-open hours, and simulated fixes cannot mark an hour.");
         const string mobileDay = "/api/mobile/v1/location-history/day?day=2026-03-29";
         const string mobileMonth = "/api/mobile/v1/location-history/month?month=2026-03-01";
         var permission = $"mobile-devices/{deviceId}/location-history";
@@ -77,11 +80,13 @@ static class RouteTrackChecks
             var shared = (await mobileResponse.Content.ReadFromJsonAsync<LocationTimelineDay>())!;
             Check(mobileResponse.Headers.CacheControl?.NoStore == true && !shared.LocalBasemap
                 && shared.Zone == timeline.Zone && shared.Phone.SequenceEqual(timeline.Phone)
+                && shared.Hours!.SequenceEqual(timeline.Hours!)
                 && shared.Navigation == timeline.Navigation && shared.Navigation is { Previous: null, Next: null },
                 "An enabled phone reads the same private time and location data as the web timeline.");
         }
         var writePermission = $"mobile-devices/{deviceId}/location-name-edit";
         var correctionPermission = $"mobile-devices/{deviceId}/location-correction-edit";
+        await CheckRepeatedLocationHours(owner, phone, Send, batch.InstallationKey);
         await CheckActivity(owner, phone, Send, batch.InstallationKey, writePermission, correctionPermission);
         (await owner.PutAsJsonAsync(permission, new LocationHistoryAccess(false))).EnsureSuccessStatusCode();
         Check((await phone.GetAsync(mobileDay)).StatusCode == HttpStatusCode.Forbidden,
@@ -98,8 +103,9 @@ static class RouteTrackChecks
         var period = new RoutePeriod(new(2026,3,29), new(2026,3,29));
         async Task Erase() => (await owner.PostAsJsonAsync("routes/erase", period)).EnsureSuccessStatusCode();
         await Task.WhenAll(Send(batch), Erase());
-        Check((await owner.GetFromJsonAsync<LocationTimelineDay>(mapDay))!.Phone.Count == 0,
-            "Erased fixes disappear from the location map.");
+        var erasedDay = (await owner.GetFromJsonAsync<LocationTimelineDay>(mapDay))!;
+        Check(erasedDay.Phone.Count == 0 && erasedDay.Hours!.All(row => row.Erased && !row.Phone && !row.Google && !row.Manual),
+            "Erased fixes disappear and the exact local day retains only the erased-hour indicators.");
         var afterErasure = (await owner.GetFromJsonAsync<LocationCalendarMonth>("location-history/month?month=2026-03-01"))!;
         Check(afterErasure.Days[28] is { Day: 29, Phone: false, Erased: true },
             "The 23-hour erased date appears on its correct calendar day.");
@@ -112,6 +118,54 @@ static class RouteTrackChecks
         XNamespace ns = "http://www.topografix.com/GPX/1/1";
         Check(gpx.Descendants(ns+"trkseg").Count()==2 && gpx.Descendants(ns+"trkpt").Count()==2,
             "GPX preserves both retained fixes and breaks the segment across a deletion.");
+    }
+
+    static async Task CheckRepeatedLocationHours(HttpClient owner, HttpClient phone, Func<RouteBatch, Task<JsonElement>> send, string key)
+    {
+        const string day = "2020-10-25";
+        const string path = "location-history/day?day=" + day;
+        const string imported = """
+            {"semanticSegments":[{"startTime":"2020-10-25T02:25:00+02:00","endTime":"2020-10-25T03:00:00+01:00",
+            "visit":{"topCandidate":{"name":"Fixture clock change","placeLocation":{"latLng":"52°, 5°"}}}}]}
+            """;
+        static ByteArrayContent TimelineFile(string json)
+        {
+            var file = new ByteArrayContent(System.Text.Encoding.UTF8.GetBytes(json));
+            file.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/json");
+            return file;
+        }
+        using var importPreview = await owner.PostAsync("location-history/google/preview", TimelineFile(imported));
+        importPreview.EnsureSuccessStatusCode();
+        var digest = (await importPreview.Content.ReadFromJsonAsync<JsonElement>()).String("digest");
+        using var import = new HttpRequestMessage(HttpMethod.Post, "location-history/google/import")
+        {
+            Content = TimelineFile(imported),
+        };
+        import.Headers.IfMatch.ParseAdd($"\"{digest}\"");
+        (await owner.SendAsync(import)).EnsureSuccessStatusCode();
+
+        static long At(string instant) => DateTimeOffset.Parse(instant).ToUnixTimeMilliseconds();
+        var secondOccurrence = At("2020-10-25T01:00:00Z");
+        var manualStart = secondOccurrence + 15 * 60_000L;
+        (await owner.PostAsJsonAsync("location-history/manual-visits",
+            new ManualVisitEdit(Guid.NewGuid(), "Fixture repeated-hour stop", manualStart, manualStart, 52.1, 5.1)))
+            .EnsureSuccessStatusCode();
+        var session = Guid.NewGuid();
+        RouteSample Point(long at, long elapsed, bool mock) => new(Guid.NewGuid(), session, at, at, elapsed,
+            52, 5, 6, "fixture", true, "MOVING", 30, true, "Europe/Amsterdam", mock);
+        await send(new RouteBatch(Guid.NewGuid(), key, [Point(secondOccurrence - 1, 1, true), Point(secondOccurrence, 2, false)]));
+
+        var report = (await owner.GetFromJsonAsync<LocationTimelineDay>(path))!;
+        var mobile = (await phone.GetFromJsonAsync<LocationTimelineDay>("/api/mobile/v1/" + path))!;
+        var hours = report.Hours!;
+        if (hours.Count != 25 || hours.Zip(hours.Skip(1)).Any(pair => pair.First.EndMs != pair.Second.StartMs)
+            || hours[2] is not { Google: true, Phone: false, Manual: false, Erased: false }
+            || hours[2].StartMs != At("2020-10-25T00:00:00Z")
+            || hours[3] is not { Google: true, Phone: true, Manual: true, Erased: false }
+            || hours[3].StartMs != secondOccurrence
+            || hours[4] is not { Google: false, Phone: false, Manual: false, Erased: false }
+            || !hours.SequenceEqual(mobile.Hours!))
+            throw new Exception("Repeated hours must stay distinct, use half-open edges, and describe each retained source on both clients.");
     }
 
     static async Task CheckActivity(HttpClient owner, HttpClient phone, Func<RouteBatch, Task<JsonElement>> send,
@@ -229,6 +283,8 @@ static class RouteTrackChecks
         var month = (await phone.GetFromJsonAsync<LocationCalendarMonth>("/api/mobile/v1/location-history/month?month=2026-04-01"))!;
         if (month.Days[4] is not { Day: 5, Phone: true } || month.Days[5] is not { Day: 6, Phone: true })
             throw new Exception("The calendar finds both retained GPS evidence and a visit moved onto a day without a GPS fix.");
+        if (movedDay.Hours is not { Count: 24 } movedHours || !movedHours[0].Phone || movedHours.Skip(1).Any(hour => hour.Phone))
+            throw new Exception("A corrected phone visit marks its effective hour even when the new day has no retained fix.");
         var neighboring = (await phone.GetFromJsonAsync<LocationTimelineDay>("/api/mobile/v1/" + reportPath + day))!.Navigation;
         if (neighboring != new LocationDayNavigation(new(2026, 4, 4), new(2026, 4, 6)))
             throw new Exception("Mobile navigation finds recorded points and a corrected visit on a day without a GPS fix.");
