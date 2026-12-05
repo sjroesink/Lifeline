@@ -124,6 +124,42 @@ static class ExperimentChecks
                 .GetInt32() == 27,
             "sensitivity analysis excludes marked illness and missed adherence once"
         );
+        var illness = new
+        {
+            id = Guid.NewGuid(), type = "journal.illness", typeVersion = 1,
+            observedAt = "2024-01-29T15:00:00Z", recordedAt = "2024-02-01T10:00:00Z",
+            zone = "America/New_York", values = new { last_day = "2024-01-30" }
+        };
+        (await api.PostAsJsonAsync("entries", illness)).EnsureSuccessStatusCode();
+        (await api.PostAsJsonAsync("entries", illness with
+        {
+            id = Guid.NewGuid(), type = "journal.vacation", zone = "Europe/Amsterdam",
+            observedAt = "2024-01-31T12:00:00Z", values = new { last_day = "2024-02-02" }
+        })).EnsureSuccessStatusCode();
+        var reportWithPeriods = path + "/report?version=1&includeJournalPeriods=true";
+        report = await api.GetFromJsonAsync<JsonElement>(reportWithPeriods);
+        var sensitivity = report.GetProperty("journalSensitivity");
+        var journalDays = sensitivity.GetProperty("days");
+        Check(
+            (await Report(1)).GetProperty("journalSensitivity").ValueKind == JsonValueKind.Null
+                && report.GetProperty("intervention").GetProperty("available").GetInt32() == 28
+                && report.GetProperty("sensitivity").GetProperty("intervention").GetProperty("available").GetInt32() == 27
+                && sensitivity.GetProperty("intervention").GetProperty("available").GetInt32() == 23
+                && journalDays.EnumerateObject().Count() == 5
+                && journalDays.GetProperty("2024-01-31").GetProperty("illness").GetBoolean()
+                && journalDays.GetProperty("2024-01-31").GetProperty("vacation").GetBoolean(),
+            "owner opt-in projects inclusive journal intervals into the report zone and excludes overlaps once"
+        );
+        using (var correction = new HttpRequestMessage(HttpMethod.Patch, "entries/" + illness.id))
+        {
+            correction.Headers.TryAddWithoutValidation("If-Match", "\"1\"");
+            correction.Content = JsonContent.Create(illness with { values = new { last_day = "2024-01-29" } });
+            (await api.SendAsync(correction)).EnsureSuccessStatusCode();
+        }
+        report = await api.GetFromJsonAsync<JsonElement>(reportWithPeriods);
+        var revisedDay = report.GetProperty("journalSensitivity").GetProperty("days").GetProperty("2024-01-31");
+        Check(!revisedDay.GetProperty("illness").GetBoolean() && revisedDay.GetProperty("vacation").GetBoolean(),
+            "correcting an illness period updates the historical exclusion without erasing a concurrent vacation");
         var amended = definition with
         {
             Repeats = 2,

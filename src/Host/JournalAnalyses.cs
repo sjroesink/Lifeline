@@ -42,12 +42,10 @@ static class JournalAnalyses
                 var from = RangeStart(end, days);
                 await using var connection = await db.OpenConnectionAsync();
                 var report = await connection.QuerySingleAsync<string>(
-                    """
+                    $"""
                     WITH periods AS (
                         SELECT (observed_at AT TIME ZONE @zone)::date onset,
-                            CASE WHEN values_json->>'last_day' IS NULL THEN 'infinity'::date ELSE
-                                (((((values_json->>'last_day')::date + 1)::timestamp AT TIME ZONE zone)
-                                    - interval '1 microsecond') AT TIME ZONE @zone)::date END last_day
+                            {JournalPeriods.LastReportDay} AS last_day
                         FROM entries WHERE NOT deleted AND type='journal.illness' AND observed_at<@until
                     ), episodes AS (
                         SELECT onset,max(last_day) last_day FROM periods GROUP BY onset

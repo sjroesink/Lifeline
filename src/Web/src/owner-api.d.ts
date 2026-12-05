@@ -3086,6 +3086,7 @@ export interface paths {
         get: {
             parameters: {
                 query: {
+                    includeJournalPeriods?: boolean;
                     version: number | string;
                 };
                 header?: never;

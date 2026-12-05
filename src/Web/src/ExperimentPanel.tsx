@@ -67,6 +67,12 @@ type Report = {
     intervention: Summary;
     difference: number | null;
   };
+  journalSensitivity?: {
+    days: Record<string, { illness: boolean; vacation: boolean }>;
+    baseline: Summary;
+    intervention: Summary;
+    difference: number | null;
+  } | null;
 };
 type Study = { id: string; name: string; version: number };
 const outcomes: Record<string, string> = {
@@ -421,7 +427,13 @@ export function ExperimentPanel() {
     setReport(null);
     setError("");
     if (id && version)
-      api<Report>("/experiments/" + id + "/report?version=" + version)
+      api<Report>(
+        "/experiments/" +
+          id +
+          "/report?version=" +
+          version +
+          "&includeJournalPeriods=true",
+      )
         .then((r) => {
           if (active) {
             setReport(r);
@@ -594,6 +606,27 @@ export function ExperimentPanel() {
                 {labels.sensitivityDifference} ·{" "}
                 {displayDifference(report.sensitivity.difference)}
               </p>
+              {report.journalSensitivity && (
+                <div>
+                  <p>
+                    {labels.journalSensitivityDifference} ·{" "}
+                    {report.journalSensitivity.difference == null
+                      ? labels.notEstimable
+                      : displayDifference(report.journalSensitivity.difference)}
+                  </p>
+                  <small>
+                    {labels.baselineArm}{" "}
+                    {report.journalSensitivity.baseline.available}/
+                    {report.baseline.available}
+                    {" · "}
+                    {labels.interventionArm}{" "}
+                    {report.journalSensitivity.intervention.available}/
+                    {report.intervention.available}
+                    {" · "}
+                    {labels.journalSensitivityCounts}
+                  </small>
+                </div>
+              )}
               <p>
                 {labels.blockInterval} ·{" "}
                 {report.uncertainty
@@ -604,16 +637,31 @@ export function ExperimentPanel() {
               <details>
                 <summary>{labels.studyTimeline}</summary>
                 <div className="measurements">
-                  {report.points.map((p) => (
-                    <div className="section-head" key={p.day}>
-                      <span>
-                        {p.day} · {p.arm}
-                      </span>
-                      <span>
-                        {displayPoint(p)} {p.washout && labels.washoutDays}
-                      </span>
-                    </div>
-                  ))}
+                  {report.points.map((p) => {
+                    const flags = report.journalSensitivity?.days[p.day];
+                    const journalPeriods = [
+                      flags?.illness && labels.studyJournalIllness,
+                      flags?.vacation && labels.studyJournalVacation,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ");
+                    return (
+                      <div className="section-head" key={p.day}>
+                        <span>
+                          {p.day} · {p.arm}
+                          {journalPeriods && (
+                            <small>
+                              {" · "}
+                              {journalPeriods}
+                            </small>
+                          )}
+                        </span>
+                        <span>
+                          {displayPoint(p)} {p.washout && labels.washoutDays}
+                        </span>
+                      </div>
+                    );
+                  })}
                 </div>
               </details>
               {version === latest && (

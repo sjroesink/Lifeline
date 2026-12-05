@@ -30,6 +30,19 @@ test("the owner sees confirmed, conflicting and missing headache days in the exp
     });
     expect(response.ok()).toBe(true);
   }
+  const vacation = await page.request.post("/api/v1/entries", {
+    headers,
+    data: {
+      id: randomUUID(),
+      type: "journal.vacation",
+      typeVersion: 1,
+      observedAt: "2008-05-03T09:00:00Z",
+      recordedAt: "2008-05-04T12:00:00Z",
+      zone: "Europe/Amsterdam",
+      values: { last_day: "2008-05-04" },
+    },
+  });
+  expect(vacation.ok()).toBe(true);
   await page.goto("/");
   await page
     .getByRole("button", { name: labels.insights, exact: true })
@@ -50,6 +63,12 @@ test("the owner sees confirmed, conflicting and missing headache days in the exp
     page.getByRole("heading", { name: "Fixture diary comparison" }),
   ).toBeVisible();
   await expect(page.getByText("50 %", { exact: true })).toBeVisible();
+  await expect(
+    page.getByText(labels.journalSensitivityDifference, { exact: false }),
+  ).toContainText(labels.notEstimable);
+  await expect(
+    page.getByText(labels.journalSensitivityCounts, { exact: false }),
+  ).toContainText("2/2");
   const studyId = await page.getByLabel(labels.selectExperiment).inputValue();
   await page.getByText(labels.studyTimeline, { exact: true }).click();
   for (const [day, expected] of [
@@ -62,6 +81,9 @@ test("the owner sees confirmed, conflicting and missing headache days in the exp
       expected,
     );
   }
+  await expect(
+    page.getByText(labels.studyJournalVacation, { exact: false }),
+  ).toHaveCount(2);
   await page
     .getByRole("button", { name: labels.settings, exact: true })
     .click();
@@ -82,4 +104,5 @@ test("the owner sees confirmed, conflicting and missing headache days in the exp
   });
   expect(result).not.toHaveProperty("points");
   expect(result).not.toHaveProperty("definition");
+  expect(result).not.toHaveProperty("journalSensitivity");
 });
