@@ -144,8 +144,10 @@ static class RouteTrackChecks
         if (first.StartMs != At(-12) || first.EndMs != At(1) || first.DepartureBeforeMs != At(2) ||
             second.ArrivalAfterMs != At(2) || second.StartMs != At(4) || second.EndMs != At(16) ||
             second.DepartureBeforeMs is not null || trip.Path.Count != 3 || trip.DistanceMeters is not > 500 ||
-            gap.StartMs != At(16) || gap.EndMs != At(20) || gap.Path.Count != 0)
+            gap.StartMs != At(16) || gap.EndMs != At(20) || gap.Path.Count != 0 || gap.TravelEstimate != null)
             throw new Exception("Only continuous accurate samples should support a location or time estimate.");
+        if (trip.TravelEstimate is not { Mode: "CYCLING", Mixed: false, Version: 1, Legs: [{ Mode: "CYCLING" }] })
+            throw new Exception("The cycling estimate requires continuous, unambiguous displacement.");
         var previousDay = (await owner.GetFromJsonAsync<LocationTimelineDay>(reportPath + "2026-04-04"))!;
         if (previousDay.PhoneActivity.Single().Id != first.Id || previousDay.Phone.Count != 2)
             throw new Exception("The same overnight stay is visible on both calendar days with the adjacent fixes as context.");
@@ -233,8 +235,14 @@ static class RouteTrackChecks
         await send(batch with { RequestId = Guid.NewGuid(), Points = [Point(3, 52.006)] });
         var afterMode = (await owner.GetFromJsonAsync<LocationTimelineDay>(reportPath + day))!
             .PhoneActivity.Single(item => item.Kind == "trip");
-        if (afterMode.TripMode != mode || afterMode.Path.Count != 4)
-            throw new Exception("A trip correction must follow both retained anchors when a later upload fills its route.");
+        if (afterMode.TripMode != mode || afterMode.Path.Count != 4 || afterMode.TravelEstimate?.Mode != "CYCLING")
+            throw new Exception("A trip correction and its separate estimate must survive a later upload of route points.");
+        (await phone.PostAsJsonAsync(mobileMode, modeEdit with { TripId = afterMode.Id, Mode = null, Revision = mode.Revision }))
+            .EnsureSuccessStatusCode();
+        var resetMode = (await owner.GetFromJsonAsync<LocationTimelineDay>(reportPath + day))!
+            .PhoneActivity.Single(item => item.Kind == "trip");
+        if (resetMode.TripMode?.Mode != null || resetMode.TravelEstimate?.Mode != "CYCLING")
+            throw new Exception("Resetting a manual mode exposes the original estimate again.");
         (await owner.PostAsJsonAsync("routes/erase", new RoutePeriod(new(2026, 4, 5), new(2026, 4, 5)))).EnsureSuccessStatusCode();
         var erased = (await owner.GetFromJsonAsync<LocationTimelineDay>(reportPath + day))!;
         if (erased.PhoneActivity.Count != 0 || erased.Phone.Count != 0 || (await Search(owner, search, query)).Visits.Count != 0)
@@ -297,5 +305,28 @@ static class RouteTrackChecks
         if ((await Search(owner, search, recognizedQuery)).Visits.Single().Id != match.Id)
             throw new Exception("Resetting an explicit override restores recognition.");
         Console.WriteLine("OK reusable place names support phone returns, uncertainty, overlapping places, explicit overrides and erasures");
+    }
+
+    internal static void CheckTravelEvidence()
+    {
+        var device = Guid.NewGuid();
+        var session = Guid.NewGuid();
+        var samples = new (int Seconds, double Latitude)[]
+        {
+            (0, 52), (90, 52.001), (150, 52.004), (210, 52.014),
+            (400, 52.024), (460, 52.02518), (490, 52.125),
+        };
+        var points = samples.Select(sample => new PhoneLocationPoint(Guid.NewGuid(), device, session,
+            1_000_000 + sample.Seconds * 1000L, sample.Latitude, 5, 4, false, false,
+            1_000_000 + sample.Seconds * 1_000_000_000L)).ToList();
+        var estimate = LocationTravelEstimate.From(points, 0, points.Count - 1);
+        if (estimate is not { Version: 1, Mode: null, Mixed: true, Truncated: false } ||
+            estimate.Legs.Select(leg => leg.Mode).ToArray() is not ["WALKING", "CYCLING", "VEHICLE", null] ||
+            estimate.Legs[^1].StartMs != points[3].ObservedAt || estimate.Legs[^1].EndMs != points[^1].ObservedAt)
+            throw new Exception("Mixed travel preserves supported legs and leaves long, borderline or implausible edges unknown.");
+        var partial = LocationTravelEstimate.From(points, 2, 4);
+        if (partial is not { Mode: null, Mixed: false, Legs: [{ Mode: "VEHICLE" }, { Mode: null }] })
+            throw new Exception("A known portion must not classify the full trip over an unknown edge.");
+        Console.WriteLine("OK versioned route mode estimates preserve mixed travel, accuracy bounds and unknown edges");
     }
 }

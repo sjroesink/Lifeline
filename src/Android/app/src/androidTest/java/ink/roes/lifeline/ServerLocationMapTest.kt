@@ -166,6 +166,7 @@ class ServerLocationMapTest {
                 if (args.getString("expectActivities") == "true") {
                     assertEquals(2, report.intervals.count { it.kind == HistoryKind.PHONE_STOP && it.paths.size == 1 })
                     assertTrue(report.intervals.any { it.kind == HistoryKind.PHONE_TRIP && it.paths.single().size >= 3 })
+                    assertTrue(report.intervals.any { it.kind == HistoryKind.PHONE_TRIP && it.travelEstimate?.mode == "CYCLING" })
                     assertTrue(report.intervals.any { it.kind == HistoryKind.PHONE_GAP && it.paths.isEmpty() })
                 }
                 click(app.getString(R.string.server_location_reload))
@@ -193,6 +194,24 @@ class ServerLocationMapTest {
                         assertTrue(shapes.count { it is FixedPixelCircle } >= 3)
                 }
                 click("Fixture meeting point")
+                if (args.getString("expectActivities") == "true") {
+                    val cycle = app.getString(R.string.travel_cycle)
+                    val scrollForward = AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
+                    repeat(5) {
+                        if (find(cycle) == null) {
+                            val list = requireNotNull(findNode { node ->
+                                node.isScrollable && node.actionList.any { it.id == scrollForward }
+                            })
+                            assertTrue(list.performAction(scrollForward))
+                            SystemClock.sleep(250)
+                        }
+                    }
+                    click(cycle)
+                    waitFor("$cycle ·")
+                    click(app.getString(R.string.server_location_travel_estimate))
+                    waitFor("· $cycle")
+                    click(app.getString(R.string.map_done))
+                }
                 if (expectSearch) {
                     click(app.getString(R.string.server_location_search))
                     waitFor(app.getString(R.string.server_location_search_name))

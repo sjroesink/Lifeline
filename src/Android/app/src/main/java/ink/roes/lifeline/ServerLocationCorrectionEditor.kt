@@ -33,7 +33,8 @@ internal fun ServerLocationCorrectionEditor(phone: PhoneConnection, day: LocalDa
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableIntStateOf(0) }
-    var mode by remember { mutableStateOf((item.tripMode?.mode ?: item.category)?.takeIf(locationModeOptions::containsKey)) }
+    val currentMode = item.tripMode?.mode ?: item.category ?: item.travelEstimate?.mode
+    var mode by remember { mutableStateOf(currentMode?.takeIf(locationModeOptions::containsKey)) }
     var expanded by remember { mutableStateOf(false) }
     var arrival by remember { mutableStateOf<Long?>(item.displayStart) }
     var departure by remember { mutableStateOf<Long?>(item.displayEnd) }

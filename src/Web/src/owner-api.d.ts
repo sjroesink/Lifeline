@@ -5872,6 +5872,7 @@ export interface components {
             reusedName?: null | string;
             /** Format: int64 */
             startMs: number | string;
+            travelEstimate?: null | components["schemas"]["LocationTravelEstimate"];
             tripMode?: null | components["schemas"]["TripMode"];
             visitName?: null | components["schemas"]["VisitName"];
         };
@@ -5930,6 +5931,21 @@ export interface components {
             phoneActivity: components["schemas"]["LocationActivityInterval"][];
             truncated: boolean;
             zone: string;
+        };
+        LocationTravelEstimate: {
+            legs: components["schemas"]["LocationTravelLeg"][];
+            mixed: boolean;
+            mode: null | string;
+            truncated: boolean;
+            /** Format: int32 */
+            version: number | string;
+        };
+        LocationTravelLeg: {
+            /** Format: int64 */
+            endMs: number | string;
+            mode: null | string;
+            /** Format: int64 */
+            startMs: number | string;
         };
         Login: {
             password: string;

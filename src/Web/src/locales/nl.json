@@ -1152,6 +1152,15 @@
   "locationPhoneTrip": "Verplaatsing · vervoerswijze onbekend",
   "locationPhoneGap": "Meetgat",
   "locationPhoneEstimate": "Schatting uit Android-metingen",
+  "locationTravelEstimate": "Vervoersschatting",
+  "locationEstimatedModeUnknown": "Vervoerswijze onbekend",
+  "locationEstimatedModesMixed": "Verplaatsing met meerdere vervoerswijzen",
+  "locationTravelEstimateTruncated": "Dit overzicht toont de eerste 64 deeltrajecten.",
+  "locationEstimatedModes": {
+    "WALKING": "Lopen",
+    "CYCLING": "Fietsen",
+    "VEHICLE": "Gemotoriseerd vervoer"
+  },
   "locationPhoneObservedWindow": "{minutes} min tussen eerste en laatste meting",
   "locationPhoneArrival": "Aankomst tussen {window}",
   "locationPhoneDeparture": "Vertrek tussen {window}",

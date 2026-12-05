@@ -4,7 +4,11 @@ import { LocationSearch } from "./LocationSearch";
 import { LocationCalendar } from "./LocationCalendar";
 import { LocationCorrectionEditor } from "./LocationCorrectionEditor";
 import { LocationVisitNameEditor } from "./LocationVisitNameEditor";
-import { locationItems, type LocationDay } from "./locationHistory";
+import {
+  estimatedModeLabel,
+  locationItems,
+  type LocationDay,
+} from "./locationHistory";
 import labels from "./locales/nl.json";
 
 const LocationMap = lazy(() => import("./LocationMap"));
@@ -224,6 +228,22 @@ function LocationDayContent({
         <button type="button" onClick={() => setEditingPosition(chosen.id)}>
           {labels.locationEditPosition}
         </button>
+      )}
+      {!picking && chosen?.travelEstimate && (
+        <details className="location-search" key={`estimate-${chosen.id}`}>
+          <summary>{labels.locationTravelEstimate}</summary>
+          <ul>
+            {chosen.travelEstimate.legs.map((leg) => (
+              <li key={leg.startMs}>
+                {displayTime(Number(leg.startMs), Number(leg.endMs))} ·{" "}
+                {estimatedModeLabel(leg.mode)}
+              </li>
+            ))}
+          </ul>
+          {chosen.travelEstimate.truncated && (
+            <p>{labels.locationTravelEstimateTruncated}</p>
+          )}
+        </details>
       )}
       {fixes.length > 0 && (
         <p className="location-fixes">

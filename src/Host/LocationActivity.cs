@@ -7,7 +7,8 @@ internal sealed record ActivityCoordinate(double Latitude, double Longitude);
 internal sealed record LocationActivityInterval(string Id, string Kind, long StartMs, long EndMs,
     IReadOnlyList<ActivityCoordinate> Path, long? ArrivalAfterMs = null, long? DepartureBeforeMs = null,
     double? DistanceMeters = null, VisitName? VisitName = null, TripMode? TripMode = null,
-    [property: JsonIgnore] Guid? EndPointId = null, string? ReusedName = null);
+    [property: JsonIgnore] Guid? EndPointId = null, string? ReusedName = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] LocationTravelEstimate? TravelEstimate = null);
 
 internal static class LocationActivity
 {
@@ -129,7 +130,7 @@ internal static class LocationActivity
                 }
             result.Add(new(Key("trip", points[from]), "trip", points[from].ObservedAt, points[to].ObservedAt,
                 points.Skip(from).Take(to - from + 1).Select(Position).ToArray(), DistanceMeters: distance,
-                TripMode: mode, EndPointId: points[to].Id));
+                TripMode: mode, EndPointId: points[to].Id, TravelEstimate: LocationTravelEstimate.From(points, from, to)));
         }
     }
 

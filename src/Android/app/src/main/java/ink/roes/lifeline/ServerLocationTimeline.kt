@@ -29,6 +29,18 @@ internal data class TripModeInfo(val id: String, val mode: String?, val revision
             if (row.isNull("mode")) null else row.getString("mode"), row.getString("revision"))
     }
 }
+internal data class TravelEstimateLeg(val startMs: Long, val endMs: Long, val mode: String?)
+internal data class TravelEstimateInfo(val mode: String?, val mixed: Boolean, val legs: List<TravelEstimateLeg>, val truncated: Boolean) {
+    companion object {
+        fun read(row: JSONObject): TravelEstimateInfo {
+            val legs = row.getJSONArray("legs")
+            return TravelEstimateInfo(row.opt("mode") as? String, row.optBoolean("mixed"), List(legs.length()) { index ->
+                val leg = legs.getJSONObject(index)
+                TravelEstimateLeg(leg.getLong("startMs"), leg.getLong("endMs"), leg.opt("mode") as? String)
+            }, row.optBoolean("truncated"))
+        }
+    }
+}
 internal enum class HistoryKind { VISIT, TRIP, GOOGLE_PATH, POSITION, PHONE, SIMULATION, PHONE_STOP, PHONE_TRIP, PHONE_GAP }
 
 internal data class HistoryItem(
@@ -49,6 +61,7 @@ internal data class HistoryItem(
     val tripMode: TripModeInfo? = null,
     val reusedName: String? = null,
     val hasKnownPlaceId: Boolean = false,
+    val travelEstimate: TravelEstimateInfo? = null,
 ) {
     val displayStart get() = visitName?.arrivalMs ?: startMs
     val displayEnd get() = visitName?.departureMs ?: endMs
@@ -145,7 +158,8 @@ internal data class ServerLocationDay(
                     visitId = id.takeIf { kind == HistoryKind.PHONE_STOP }, visitName = visitName,
                     tripId = id.takeIf { kind == HistoryKind.PHONE_TRIP },
                     tripMode = row.optJSONObject("tripMode")?.let(TripModeInfo::read),
-                    reusedName = row.text("reusedName"))
+                    reusedName = row.text("reusedName"),
+                    travelEstimate = row.optJSONObject("travelEstimate")?.let(TravelEstimateInfo::read))
             }
             return ServerLocationDay(zone, intervals.sortedWith(compareBy(HistoryItem::displayStart, HistoryItem::id)),
                 positions, body.optBoolean("truncated"), body.optBoolean("canEditVisitNames"),

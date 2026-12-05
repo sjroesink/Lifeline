@@ -131,6 +131,7 @@ private fun ColumnScope.ServerLocationContent(report: ServerLocationDay, region:
     var editing by remember(report, selected) { mutableStateOf(false) }
     var correcting by remember(report, selected) { mutableStateOf(false) }
     var positioning by remember(report, selected) { mutableStateOf(false) }
+    var estimateOpen by remember(report, selected) { mutableStateOf(false) }
     val withRegion = region.installed && !trackOnly
     val mapDescription = stringResource(R.string.server_location_map)
     var unreadable by remember(withRegion, region.generation) { mutableStateOf(false) }
@@ -190,6 +191,9 @@ private fun ColumnScope.ServerLocationContent(report: ServerLocationDay, region:
                         Text(stringResource(R.string.server_location_edit_position))
                     }
                 }
+                if (selectedItem.travelEstimate != null) TextButton(onClick = { estimateOpen = true }) {
+                    Text(stringResource(R.string.server_location_travel_estimate))
+                }
             }
             if (editing) ServerVisitNameEditor(phone, day, selectedItem, report.canReuseVisitNames, onDismiss = { editing = false },
                 onSaved = { id -> editing = false; onSaved(id) })
@@ -197,6 +201,9 @@ private fun ColumnScope.ServerLocationContent(report: ServerLocationDay, region:
                 onSaved = { id, nextDay -> correcting = false; onCorrection(id, nextDay) })
             if (positioning) ServerVisitPositionEditor(phone, day, selectedItem, plotted, region.file.takeIf { withRegion },
                 onDismiss = { positioning = false }, onSaved = { id -> positioning = false; onSaved(id) })
+            if (estimateOpen) selectedItem.travelEstimate?.let { estimate ->
+                ServerTravelEstimateDialog(estimate, report.zone, onDismiss = { estimateOpen = false })
+            }
         }
     }
     if (report.truncated) Text(stringResource(R.string.server_location_truncated), Modifier.padding(horizontal = 16.dp),
@@ -297,7 +304,37 @@ private fun HistoryItem.titleKey(): Int = when (kind) {
 }
 
 @Composable
-private fun HistoryItem.title() = reusedName ?: name ?: stringResource(locationModeOptions[tripMode?.mode] ?: titleKey())
+private fun HistoryItem.title() = reusedName ?: name ?: stringResource(
+    locationModeOptions[tripMode?.mode] ?: estimatedModeLabels[travelEstimate?.mode]
+        ?: if (travelEstimate?.mixed == true) R.string.server_location_travel_mixed else titleKey(),
+)
+
+private val estimatedModeLabels = mapOf(
+    "WALKING" to R.string.travel_walk,
+    "CYCLING" to R.string.travel_cycle,
+    "VEHICLE" to R.string.server_location_travel_vehicle,
+)
+
+@Composable
+private fun ServerTravelEstimateDialog(estimate: TravelEstimateInfo, zone: ZoneId, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.server_location_travel_estimate)) },
+        text = {
+            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 300.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(estimate.legs, key = { it.startMs }) { leg ->
+                    val mode = stringResource(estimatedModeLabels[leg.mode] ?: R.string.travel_unknown)
+                    Text("${historyTimes(leg.startMs, leg.endMs, zone)} · $mode")
+                }
+                if (estimate.truncated) item {
+                    Text(stringResource(R.string.server_location_travel_estimate_truncated))
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.map_done)) } },
+    )
+}
 
 private fun HistoryItem.times(zone: ZoneId) = historyTimes(displayStart, displayEnd, zone)
 

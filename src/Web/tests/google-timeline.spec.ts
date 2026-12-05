@@ -97,10 +97,19 @@ test("the day map makes two unnamed stops, their trip and a measurement gap sele
   );
   await expect(stops.last()).toContainText(/Aankomst tussen .*10:38.*10:40/);
   const trip = report.getByRole("button", {
-    name: new RegExp(labels.locationPhoneTrip),
+    name: new RegExp(labels.locationEstimatedModes.CYCLING),
   });
   await trip.click();
   await expect(trip).toHaveAttribute("aria-pressed", "true");
+  await report
+    .getByText(labels.locationTravelEstimate, { exact: true })
+    .click();
+  await expect(
+    report
+      .locator("details")
+      .filter({ hasText: labels.locationTravelEstimate })
+      .getByRole("listitem"),
+  ).toContainText(labels.locationEstimatedModes.CYCLING);
   await report.getByRole("button", { name: labels.locationEditMode }).click();
   await report.getByLabel(labels.locationTravelMode).selectOption("IN_TRAIN");
   await report
@@ -110,6 +119,12 @@ test("the day map makes two unnamed stops, their trip and a measurement gap sele
     name: /Trein.*Handmatig gecorrigeerd/,
   });
   await expect(correctedTrip).toHaveAttribute("aria-pressed", "true");
+  await expect(
+    report
+      .locator("details")
+      .filter({ hasText: labels.locationTravelEstimate })
+      .getByRole("listitem"),
+  ).toContainText(labels.locationEstimatedModes.CYCLING);
   await stops.last().click();
   await expect(stops.last()).toHaveAttribute("aria-pressed", "true");
   await expect(correctedTrip).toHaveAttribute("aria-pressed", "false");

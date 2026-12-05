@@ -210,6 +210,10 @@
     <string name="server_location_phone">Android-telefoon</string>
     <string name="server_location_gap">Meetgat</string>
     <string name="server_location_phone_estimate">Schatting uit Android-metingen</string>
+    <string name="server_location_travel_estimate">Vervoersschatting</string>
+    <string name="server_location_travel_mixed">Verplaatsing met meerdere vervoerswijzen</string>
+    <string name="server_location_travel_vehicle">Gemotoriseerd vervoer</string>
+    <string name="server_location_travel_estimate_truncated">Dit overzicht toont de eerste 64 deeltrajecten.</string>
     <string name="server_location_observed_window">%1$d min tussen eerste en laatste meting</string>
     <string name="server_location_arrival">Aankomst tussen %1$s</string>
     <string name="server_location_departure">Vertrek tussen %1$s</string>

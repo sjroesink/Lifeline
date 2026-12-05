@@ -31,6 +31,7 @@ export type LocationItem = {
   tripId?: string;
   tripMode?: components["schemas"]["TripMode"] | null;
   sourceMode?: string | null;
+  travelEstimate?: components["schemas"]["LocationTravelEstimate"];
   sourceStart?: number;
   sourceEnd?: number;
   sourcePosition?: Coordinate;
@@ -41,6 +42,11 @@ export type LocationItem = {
 const modes = new Map(Object.entries(labels.googleTravelModes));
 export const correctionModes = Object.entries(labels.locationModeOptions);
 const correctedModes = new Map(correctionModes);
+const estimatedModes = new Map(Object.entries(labels.locationEstimatedModes));
+
+export function estimatedModeLabel(mode: string | null | undefined) {
+  return estimatedModes.get(mode ?? "") ?? labels.locationEstimatedModeUnknown;
+}
 
 function coordinate(
   latitude: string | number | null | undefined,
@@ -205,6 +211,12 @@ export function locationItems(report: LocationDay) {
     } as const;
     const kind = activity.kind;
     if (kind !== "stop" && kind !== "trip" && kind !== "gap") continue;
+    const travelEstimate = activity.travelEstimate ?? undefined;
+    const estimatedTitle = travelEstimate?.mode
+      ? estimatedModeLabel(travelEstimate.mode)
+      : travelEstimate?.mixed
+        ? labels.locationEstimatedModesMixed
+        : undefined;
     const corrected = coordinate(
       activity.visitName?.position?.latitude,
       activity.visitName?.position?.longitude,
@@ -215,6 +227,7 @@ export function locationItems(report: LocationDay) {
         activity.visitName?.name ??
         activity.reusedName ??
         correctedModes.get(activity.tripMode?.mode ?? "") ??
+        estimatedTitle ??
         display[kind].title,
       id: activity.id,
       visitId: kind === "stop" ? activity.id : undefined,
@@ -228,6 +241,8 @@ export function locationItems(report: LocationDay) {
       end: Number(activity.visitName?.departureMs ?? activity.endMs),
       tripId: kind === "trip" ? activity.id : undefined,
       tripMode: activity.tripMode,
+      sourceMode: travelEstimate?.mode,
+      travelEstimate,
       sourceStart: Number(activity.startMs),
       sourceEnd: Number(activity.endMs),
       shapes: corrected ? [[corrected]] : path.length ? [path] : [],

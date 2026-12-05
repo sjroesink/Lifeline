@@ -31,6 +31,7 @@ var keyPath = Directory.CreateTempSubdirectory("life-check-");
 try
 {
     GoogleTimelineDeviceChecks.Run();
+    RouteTrackChecks.CheckTravelEvidence();
     await using var db = NpgsqlDataSource.Create(connection);
     await Database.Initialize(db);
     await using var sql = await db.OpenConnectionAsync();
