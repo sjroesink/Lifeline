@@ -62,6 +62,7 @@ class RouteMapActivity : ComponentActivity() {
         var epochDay by rememberSaveable { mutableLongStateOf(LocalDate.now(zone).toEpochDay()) }
         val day = LocalDate.ofEpochDay(epochDay)
         var settings by rememberSaveable { mutableStateOf(false) }
+        var server by rememberSaveable { mutableStateOf(false) }
         var trackOnly by rememberSaveable { mutableStateOf(false) }
         var linkFailed by remember { mutableStateOf(false) }
         val places by remember { history.places() }.collectAsState(initial = emptyList())
@@ -85,7 +86,8 @@ class RouteMapActivity : ComponentActivity() {
             containerColor = MaterialTheme.colorScheme.background,
             topBar = {
                 TopAppBar(
-                    title = { Text(stringResource(R.string.routes), style = MaterialTheme.typography.titleLarge) },
+                    title = { Text(stringResource(if (server) R.string.server_location_title else R.string.routes),
+                        style = MaterialTheme.typography.titleLarge) },
                     navigationIcon = {
                         IconButton(onClick = { finish() }) {
                             Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = stringResource(R.string.map_back))
@@ -103,6 +105,14 @@ class RouteMapActivity : ComponentActivity() {
             },
         ) { padding ->
             Column(Modifier.fillMaxSize().padding(padding)) {
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+                    listOf(R.string.server_location_device_tab, R.string.server_location_server_tab).forEachIndexed { index, label ->
+                        SegmentedButton(selected = server == (index == 1), onClick = {
+                            server = index == 1
+                            picking = false
+                        }, shape = SegmentedButtonDefaults.itemShape(index, 2)) { Text(stringResource(label)) }
+                    }
+                }
                 key(epochDay, zone) {
                     val start = day.atStartOfDay(zone).toInstant().toEpochMilli()
                     val end = day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
@@ -132,7 +142,7 @@ class RouteMapActivity : ComponentActivity() {
                             }
                         }
 
-                        FilledTonalButton(
+                        if (!server) FilledTonalButton(
                             onClick = { visits = !visits; picking = false },
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                         ) {
@@ -143,7 +153,11 @@ class RouteMapActivity : ComponentActivity() {
                         }
                     }
 
-                    if (visits) {
+                    if (server) {
+                        ServerLocationMap(day, lifecycle, region, trackOnly) {
+                            openLink("https://www.openstreetmap.org/copyright")
+                        }
+                    } else if (visits) {
                         PlacePanel(
                             history = history,
                             places = places,

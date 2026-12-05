@@ -1078,6 +1078,8 @@
   "googleConfirm": "Locatiegeschiedenis importeren",
   "googleOpenFirstDay": "Bekijk de eerste dag in het bestand",
   "locationTimeline": "Locatietijdlijn",
+  "phoneLocationAccess": "Locatiegeschiedenis laten lezen",
+  "phoneLocationAccessHelp": "Geef een telefoon alleen toegang als je daarop de hele locatietijdlijn wilt kunnen bekijken, inclusief import en routes van andere apparaten.",
   "locationDayFailed": "De locatiegegevens van deze dag konden niet worden geladen.",
   "locationDayTruncated": "Een deel van de locatiegegevens van deze dag valt buiten dit overzicht.",
   "locationMap": "Kaart met bezochte plekken en routes",

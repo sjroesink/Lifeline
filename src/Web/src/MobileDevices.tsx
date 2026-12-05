@@ -85,6 +85,7 @@ export function MobileDevices() {
       )}
     </div>}
     <button disabled={busy} onClick={() => void act(load)}>{labels.refreshPhones}</button>
+    {devices.length > 0 && <p>{labels.phoneLocationAccessHelp}</p>}
     {devices.map(device => <p key={device.id}>{device.label}{" "}
       <button disabled={busy} onClick={() => void act(async () => {
         const result = await ownerApi.DELETE("/api/v1/mobile-devices/{id}", {
@@ -92,7 +93,21 @@ export function MobileDevices() {
         });
         if (!result.response.ok) throw new Error("Device revocation failed.");
         await load();
-      })}>{labels.revokePhone}</button></p>)}
+      })}>{labels.revokePhone}</button>
+      <label className="check">
+        <input type="checkbox" checked={!!device.locationHistoryAccess} disabled={busy}
+          onChange={event => {
+            const enabled = event.target.checked;
+            void act(async () => {
+              const result = await ownerApi.PUT("/api/v1/mobile-devices/{id}/location-history", {
+                params: { path: { id: device.id }, header: writeHeaders }, body: { enabled },
+              });
+              if (!result.response.ok) throw new Error("Device location access update failed.");
+              await load();
+            });
+          }} />{labels.phoneLocationAccess}
+      </label>
+    </p>)}
     {failed && <p role="alert">{labels.phoneManagementFailed}</p>}
   </section>;
 }

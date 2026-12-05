@@ -22,6 +22,19 @@ test("the owner pairs and revokes a phone from settings", async ({ page, request
     data: { requestId: crypto.randomUUID(), installationKey: crypto.randomUUID().replaceAll("-", "").repeat(2), points: [sample] },
   });
   expect(uploaded.ok()).toBeTruthy();
+  const historyUrl = "/api/mobile/v1/location-history/day?day=2012-09-10";
+  const history = () => request.get(historyUrl, { headers: { Authorization: "Bearer " + token } });
+  expect((await history()).status()).toBe(403);
+  await section.getByRole("button", { name: labels.refreshPhones }).click();
+  const locationAccess = section.locator("p").filter({ hasText: "Test Android" })
+    .getByRole("checkbox", { name: labels.phoneLocationAccess });
+  await expect(locationAccess).not.toBeChecked();
+  await locationAccess.click();
+  await expect(locationAccess).toBeChecked();
+  expect((await (await history()).json()).phone).toHaveLength(1);
+  await locationAccess.click();
+  await expect(locationAccess).not.toBeChecked();
+  expect((await history()).status()).toBe(403);
   const screenBatch = { requestId: crypto.randomUUID(), installationKey: crypto.randomUUID().replaceAll("-", "").repeat(2),
     intervals: [{ id: crypto.randomUUID(), startMs: sampleTime, endMs: sampleTime + 60000, interactive: true }] };
   const screenUpload = () => request.post("/api/mobile/v1/screen/batch", {

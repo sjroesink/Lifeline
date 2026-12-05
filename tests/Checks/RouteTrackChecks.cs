@@ -7,7 +7,7 @@ using Life;
 
 static class RouteTrackChecks
 {
-    public static async Task Run(HttpClient owner, HttpClient phone)
+    public static async Task Run(HttpClient owner, HttpClient phone, Guid deviceId)
     {
         const string api = "/api/mobile/v1/routes/batch";
         const string full = "?from=2026-03-28&to=2026-03-30";
@@ -50,6 +50,25 @@ static class RouteTrackChecks
         var timeline = (await owner.GetFromJsonAsync<LocationTimelineDay>(mapDay))!;
         Check(timeline.LocalBasemap && timeline.Phone.Select(p => p.Id).SequenceEqual([start.Id,end.Id])
             && timeline.Phone.All(p => p.GapBefore && p.Mock), "The location day respects the DST boundaries and separates long gaps and mock fixes.");
+        const string mobileDay = "/api/mobile/v1/location-history/day?day=2026-03-29";
+        var permission = $"mobile-devices/{deviceId}/location-history";
+        Check((await owner.GetAsync(mobileDay)).StatusCode == HttpStatusCode.Unauthorized
+            && (await phone.GetAsync(mobileDay)).StatusCode == HttpStatusCode.Forbidden,
+            "Location history requires an explicit read grant in addition to mobile pairing.");
+        using (var attempt = new HttpRequestMessage(HttpMethod.Put, permission) { Content = JsonContent.Create(new LocationHistoryAccess(true)) })
+            Check((await phone.SendAsync(attempt)).StatusCode == HttpStatusCode.Unauthorized,
+                "A paired phone cannot grant itself access to personal location history.");
+        (await owner.PutAsJsonAsync(permission, new LocationHistoryAccess(true))).EnsureSuccessStatusCode();
+        using (var mobileResponse = await phone.GetAsync(mobileDay))
+        {
+            var shared = (await mobileResponse.Content.ReadFromJsonAsync<LocationTimelineDay>())!;
+            Check(mobileResponse.Headers.CacheControl?.NoStore == true && !shared.LocalBasemap
+                && shared.Zone == timeline.Zone && shared.Phone.SequenceEqual(timeline.Phone),
+                "An enabled phone reads the same private time and location data as the web timeline.");
+        }
+        (await owner.PutAsJsonAsync(permission, new LocationHistoryAccess(false))).EnsureSuccessStatusCode();
+        Check((await phone.GetAsync(mobileDay)).StatusCode == HttpStatusCode.Forbidden,
+            "Revoking a phone's location access blocks further reads immediately.");
         var period = new RoutePeriod(new(2026,3,29), new(2026,3,29));
         async Task Erase() => (await owner.PostAsJsonAsync("routes/erase", period)).EnsureSuccessStatusCode();
         await Task.WhenAll(Send(batch), Erase());

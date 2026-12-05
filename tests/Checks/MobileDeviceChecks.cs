@@ -40,7 +40,7 @@ static class MobileDeviceChecks
         Expect((await phone.PostAsJsonAsync(upload, entry)).StatusCode == HttpStatusCode.Unauthorized,
             "Phone uploads require a device credential.");
         phone.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", device.Token);
-        await RouteTrackChecks.Run(owner, phone);
+        await RouteTrackChecks.Run(owner, phone, device.Id);
         await ScreenTimeChecks.Run(owner, phone, sql);
         const string customKey = "mobile_test_rating";
         foreach (var version in new[] { 1, 2 })

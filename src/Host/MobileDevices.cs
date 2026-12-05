@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Dapper;
 using Microsoft.AspNetCore.Mvc;
 using Npgsql;
@@ -11,7 +12,9 @@ sealed record DeviceLabel(string Label);
 sealed record PairingCode(string Code, DateTime ExpiresAt);
 sealed record DeviceCode(string Code);
 sealed record DeviceCredential(Guid Id, string Token);
-sealed record PairedDevice(Guid Id, string Label, DateTime PairedAt);
+sealed record PairedDevice(Guid Id, string Label, DateTime PairedAt, bool LocationHistoryAccess);
+sealed record MobileDeviceAccess(Guid Id, bool LocationHistoryAccess);
+sealed record LocationHistoryAccess([property: JsonRequired] bool Enabled);
 sealed record MobileCorrection(EntryInput Original, int ExpectedVersion, DateTimeOffset ObservedAt, JsonElement Values);
 sealed record MobileErasure(EntryInput Original, int ExpectedVersion);
 
@@ -33,9 +36,10 @@ static class MobileDevices
         {
             await using var c = await db.OpenConnectionAsync();
             return (await c.QueryAsync<PairedDevice>(
-                "SELECT id, label, paired_at AS PairedAt FROM mobile_devices ORDER BY paired_at, id")).ToList();
+                "SELECT id,label,paired_at AS PairedAt,location_history_access AS LocationHistoryAccess FROM mobile_devices ORDER BY paired_at,id")).ToList();
         });
         management.MapPost("/pairing", CreateCode).Produces<PairingCode>().Produces(400);
+        management.MapPut("/{id:guid}/location-history", SetLocationAccess).Produces(204).Produces(404);
         management.MapDelete("/{id:guid}", async (Guid id, NpgsqlDataSource db) =>
         {
             await using var c = await db.OpenConnectionAsync();
@@ -45,12 +49,22 @@ static class MobileDevices
 
         var mobile = app.MapGroup("/api/mobile/v1");
         RouteTracks.Map(owner, mobile);
+        LocationTimeline.MapMobile(mobile);
         ScreenTime.Map(owner, mobile);
         mobile.MapPost("/pair", Redeem).RequireRateLimiting("device-pairing");
         mobile.MapGet("/entry-types", Definitions);
         mobile.MapPost("/entries", Upload).WithMetadata(new RequestSizeLimitAttribute(65536));
         mobile.MapPost("/entries/correct", Correct).WithMetadata(new RequestSizeLimitAttribute(135168));
         mobile.MapPost("/entries/erase", Erase).WithMetadata(new RequestSizeLimitAttribute(65536));
+    }
+
+    static async Task<IResult> SetLocationAccess(Guid id, LocationHistoryAccess input, NpgsqlDataSource db, CancellationToken ct)
+    {
+        await using var c = await db.OpenConnectionAsync(ct);
+        var changed = await c.ExecuteAsync(new CommandDefinition(
+            "UPDATE mobile_devices SET location_history_access=@enabled WHERE id=@id",
+            new { id, enabled = input.Enabled }, cancellationToken: ct));
+        return changed == 1 ? Results.NoContent() : Results.NotFound();
     }
 
     static async Task<IResult> CreateCode(DeviceLabel input, NpgsqlDataSource db)
@@ -86,13 +100,17 @@ static class MobileDevices
         return Results.Ok(new DeviceCredential(id, token));
     }
 
-    internal static async Task<Guid?> PairedId(HttpContext context, NpgsqlConnection c, NpgsqlTransaction tx)
+    internal static async Task<Guid?> PairedId(HttpContext context, NpgsqlConnection c, NpgsqlTransaction tx) =>
+        (await Access(context, c, tx))?.Id;
+
+    internal static async Task<MobileDeviceAccess?> Access(HttpContext context, NpgsqlConnection c, NpgsqlTransaction tx)
     {
         var bearer = context.Request.Headers.Authorization.ToString();
         if (bearer.Length != 71 || !bearer.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
             return null;
-        return await c.QuerySingleOrDefaultAsync<Guid?>(
-            "SELECT id FROM mobile_devices WHERE token_hash=@hash FOR SHARE", new { hash = Hash(bearer[7..]) }, tx);
+        return await c.QuerySingleOrDefaultAsync<MobileDeviceAccess>(
+            "SELECT id,location_history_access AS LocationHistoryAccess FROM mobile_devices WHERE token_hash=@hash FOR SHARE",
+            new { hash = Hash(bearer[7..]) }, tx);
     }
 
     static async Task<IResult> Definitions(HttpContext context, NpgsqlDataSource db)

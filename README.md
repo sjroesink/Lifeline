@@ -353,6 +353,12 @@ Open **Tijdlijn** and select a day. **Locatietijdlijn** combines imported visits
 
 The built-in Natural Earth world map uses bundled data. To add streets, place names and buildings, place a Protomaps vector PMTiles file at `/maps/basemap.pmtiles` inside the app container, for example by mounting an app-data folder at `/maps` read-only. Native installations can set `BASEMAP_FILE` to an absolute file path. Choose a regional extract covering the places you want to examine in detail. Lifeline serves requested byte ranges from its own origin behind the owner session. It requests map tiles, scripts and fonts locally. Keep replaceable map files outside the private key directory and its encrypted backup. [Protomaps basemap downloads](https://docs.protomaps.com/basemaps/downloads) · [Natural Earth](https://www.naturalearthdata.com/about/terms-of-use/)
 
+### View the shared location timeline on Android
+
+In the web app, open **Beheer → Gekoppelde telefoons** and enable **Locatiegeschiedenis laten lezen** for the paired phone. This gives that phone read access to imported Google visits and routes and synchronized tracks from all phones. You can turn it off independently of pairing and uploads. The permission is disabled for new and existing devices until you enable it.
+
+In the Android app, open **Dagboek → Routes → Routekaart openen → Lifeline-server** and choose a day. The map and list show the same server history and time zone as the web app. Tap a row to fit its shapes or tap a shape to see its time. Android draws the data over its installed Mapsforge region, when available. It keeps the server report in memory while the screen is active. **Vernieuwen** rechecks access and reloads the day. **Dit toestel** opens the offline route history and local place visits.
+
 ### Signed Android releases
 
 The installable package is `ink.roes.lifeline`. Android asks you to confirm installation when opening its APK on your phone. The preview package `ink.roes.lifeline.debug` has its own journal and pairing. A production update uses the same package and signing certificate as the previous production version. [Android app signing](https://developer.android.com/studio/publish/app-signing)

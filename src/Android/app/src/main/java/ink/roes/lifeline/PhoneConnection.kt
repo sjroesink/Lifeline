@@ -92,6 +92,8 @@ internal object MobileApi {
     fun definitions(origin: String, token: String) = request(origin, "entry-types", null, token, 2 * 1024 * 1024)
     fun routeBatch(origin: String, token: String, payload: JSONObject) = request(origin, "routes/batch", payload, token, 16384)
     fun screenBatch(origin: String, token: String, payload: JSONObject) = request(origin, "screen/batch", payload, token, 16384)
+    fun locationDay(origin: String, token: String, day: java.time.LocalDate) =
+        request(origin, "location-history/day?day=$day", null, token, 12 * 1024 * 1024)
     fun exclusions(origin: String, token: String, after: java.util.UUID?) =
         request(origin, "routes/exclusions" + (after?.let { "?after=$it" } ?: ""), null, token, 32768)
 

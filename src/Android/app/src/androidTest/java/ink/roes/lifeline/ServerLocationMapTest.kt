@@ -1,0 +1,155 @@
+package ink.roes.lifeline
+
+import android.os.Bundle
+import android.os.SystemClock
+import android.util.Base64
+import android.view.View
+import android.view.ViewGroup
+import android.view.accessibility.AccessibilityNodeInfo
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import java.io.ByteArrayInputStream
+import java.security.KeyStore
+import java.security.cert.CertificateFactory
+import java.time.LocalDate
+import javax.net.ssl.HttpsURLConnection
+import javax.net.ssl.SSLContext
+import javax.net.ssl.TrustManagerFactory
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.mapsforge.map.layer.GroupLayer
+import org.mapsforge.map.layer.overlay.FixedPixelCircle
+import org.mapsforge.map.layer.overlay.Polyline
+
+@RunWith(AndroidJUnit4::class)
+class ServerLocationMapTest {
+    @Test
+    fun dayKeepsTimeEvidenceAndDoesNotConnectTripEndpoints() {
+        val day = LocalDate.parse("2024-10-27")
+        val report = ServerLocationDay.read(day, JSONObject("""
+            {"day":"2024-10-27","zone":"Europe/Amsterdam","google":[
+              {"id":"a","kind":"trip","startMs":1729988000000,"endMs":1729988120000,
+               "latitude":52,"longitude":5,"endLatitude":52.01,"endLongitude":5.01},
+              {"id":"b","kind":"trip","startMs":1729988200000,"endMs":1729988300000,
+               "category":"IN_TRAIN","routeEvidence":{"waypoints":[
+                {"position":{"latitude":52,"longitude":5},"gapBefore":true},
+                {"position":{"latitude":52.025,"longitude":5.02}}]}},
+              {"id":"c","kind":"position","startMs":1729988400000,"endMs":1729988400000,"latitude":52,"longitude":5}
+            ],"phone":[
+              {"deviceId":"d","sessionId":"route","observedAt":1729988000001,"latitude":52,"longitude":5},
+              {"deviceId":"d","sessionId":"route","observedAt":1729988000002,"latitude":52.05,"longitude":5,"gapBefore":true},
+              {"deviceId":"d","sessionId":"route","observedAt":1729988000003,"latitude":52.1,"longitude":5,"mock":true}
+            ]}
+        """))
+        assertEquals("Europe/Amsterdam", report.zone.id)
+        assertEquals(listOf(1, 1), report.intervals.single { it.id == "trip-a" }.paths.map { it.size })
+        val inferred = report.intervals.single { it.id == "trip-b" }
+        assertTrue(inferred.untimed)
+        assertEquals(2, inferred.paths.single().size)
+        assertEquals(listOf(1, 1), report.intervals.single { it.kind == HistoryKind.PHONE }.paths.map { it.size })
+        assertEquals(1, report.intervals.count { it.kind == HistoryKind.SIMULATION })
+        assertEquals(HistoryKind.POSITION, report.positions.single().kind)
+    }
+
+    @Test
+    fun optionalServerGrantControlsWhatTheNativeMapCanRead() {
+        val args = InstrumentationRegistry.getArguments()
+        val code = args.getString("locationPairingCode")
+        assumeTrue("Requires a disposable Lifeline server and emulator.", code != null)
+        val port = requireNotNull(args.getString("serverPort")).toInt()
+        require(port in 1024..65535)
+        val day = LocalDate.parse(requireNotNull(args.getString("serverDay")))
+        val instrument = InstrumentationRegistry.getInstrumentation()
+        val app = instrument.targetContext
+        val phone = PhoneConnection(app)
+        val certificate = CertificateFactory.getInstance("X.509").generateCertificate(ByteArrayInputStream(
+            Base64.decode(requireNotNull(args.getString("certificate")), Base64.DEFAULT)))
+        val store = KeyStore.getInstance(KeyStore.getDefaultType()).apply { load(null); setCertificateEntry("test-host", certificate) }
+        val trust = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).apply { init(store) }
+        val tls = SSLContext.getInstance("TLS").apply { init(null, trust.trustManagers, null) }
+        val original = HttpsURLConnection.getDefaultSSLSocketFactory()
+
+        fun signal(phase: String) = instrument.sendStatus(3, Bundle().apply { putString("locationTimelinePhase", phase) })
+        fun find(text: String): AccessibilityNodeInfo? {
+            val root = instrument.uiAutomation.rootInActiveWindow ?: return null
+            val nodes = ArrayDeque<AccessibilityNodeInfo>().apply { add(root) }
+            while (nodes.isNotEmpty()) {
+                val node = nodes.removeFirst()
+                if (node.isVisibleToUser && (node.text?.contains(text) == true || node.contentDescription?.contains(text) == true)) return node
+                for (index in 0 until node.childCount) node.getChild(index)?.let(nodes::add)
+            }
+            return null
+        }
+        fun waitFor(text: String): AccessibilityNodeInfo {
+            val timeout = SystemClock.uptimeMillis() + 15_000
+            do {
+                find(text)?.let { return it }
+                SystemClock.sleep(100)
+            } while (SystemClock.uptimeMillis() < timeout)
+            throw AssertionError("Expected the fixture location UI element: $text")
+        }
+        fun click(text: String) {
+            val node = waitFor(text)
+            val button = generateSequence(node) { it.parent }.firstOrNull { it.isClickable } ?: node
+            assertTrue(button.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+        }
+        fun mapView(view: View): RouteMapView? {
+            if (view is RouteMapView) return view
+            if (view is ViewGroup) for (index in 0 until view.childCount) mapView(view.getChildAt(index))?.let { return it }
+            return null
+        }
+
+        try {
+            HttpsURLConnection.setDefaultSSLSocketFactory(tls.socketFactory)
+            phone.pair("https://localhost:$port", requireNotNull(code))
+            runBlocking { assertEquals(ServerLocationState.Forbidden, loadServerLocationDay(phone, day)) }
+            ActivityScenario.launch(RouteMapActivity::class.java).use { scenario ->
+                signal("started")
+                click(app.getString(R.string.server_location_server_tab))
+                waitFor(app.getString(R.string.server_location_forbidden))
+                signal("denied")
+                val report = runBlocking {
+                    withTimeout(20_000) {
+                        var result = loadServerLocationDay(phone, day)
+                        while (result == ServerLocationState.Forbidden) {
+                            delay(100)
+                            result = loadServerLocationDay(phone, day)
+                        }
+                        (result as ServerLocationState.Data).report
+                    }
+                }
+                assertEquals("Europe/Amsterdam", report.zone.id)
+                assertTrue(report.intervals.any { it.name == "Fixture meeting point" && it.paths.size == 1 })
+                assertTrue(report.intervals.any { it.kind == HistoryKind.PHONE })
+                click(app.getString(R.string.server_location_reload))
+                waitFor("Fixture meeting point")
+                scenario.onActivity { activity ->
+                    val map = requireNotNull(mapView(activity.window.decorView))
+                    assertTrue(map.isShown && map.height > 0)
+                    val shapes = (map.layerManager.layers.get(map.layerManager.layers.size() - 1) as GroupLayer).layers
+                    assertTrue(shapes.any { it is FixedPixelCircle })
+                    assertTrue(shapes.any { it is Polyline })
+                }
+                click("Fixture meeting point")
+                signal("visible")
+                runBlocking {
+                    withTimeout(20_000) {
+                        while (loadServerLocationDay(phone, day) is ServerLocationState.Data) delay(100)
+                    }
+                }
+                click(app.getString(R.string.server_location_reload))
+                waitFor(app.getString(R.string.server_location_forbidden))
+                assertNull(find("Fixture meeting point"))
+            }
+        } finally {
+            HttpsURLConnection.setDefaultSSLSocketFactory(original)
+        }
+    }
+}

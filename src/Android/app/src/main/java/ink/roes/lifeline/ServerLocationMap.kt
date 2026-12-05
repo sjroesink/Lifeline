@@ -1,0 +1,204 @@
+package ink.roes.lifeline
+
+import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import kotlinx.coroutines.awaitCancellation
+
+@Composable
+internal fun ColumnScope.ServerLocationMap(
+    day: LocalDate,
+    lifecycle: Lifecycle,
+    region: OfflineRegion,
+    trackOnly: Boolean,
+    showCredit: () -> Unit,
+) {
+    val context = LocalContext.current.applicationContext
+    val phone = remember(context) { PhoneConnection(context) }
+    var refresh by remember { mutableIntStateOf(0) }
+    var state by remember(day, refresh) { mutableStateOf<ServerLocationState>(ServerLocationState.Loading) }
+    LaunchedEffect(day, refresh, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            try {
+                state = loadServerLocationDay(phone, day)
+                awaitCancellation()
+            } finally {
+                state = ServerLocationState.Loading
+            }
+        }
+    }
+
+    val current = state
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically) {
+        Text(current.zoneLabel(), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        TextButton(onClick = { refresh++ }, enabled = current != ServerLocationState.Loading) {
+            Text(stringResource(R.string.server_location_reload))
+        }
+    }
+    if (current is ServerLocationState.Data) {
+        ServerLocationContent(current.report, region, trackOnly, showCredit)
+    } else {
+        val message = when (current) {
+            ServerLocationState.Loading -> R.string.server_location_loading
+            ServerLocationState.Unpaired -> R.string.server_location_unpaired
+            ServerLocationState.Forbidden -> R.string.server_location_forbidden
+            ServerLocationState.Unsupported -> R.string.server_location_unsupported
+            ServerLocationState.Unavailable -> R.string.server_location_unavailable
+            else -> error("A report renders in the location view.")
+        }
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            if (current == ServerLocationState.Loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+            Text(stringResource(message), style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+}
+
+@Composable
+private fun ServerLocationState.zoneLabel(): String =
+    if (this is ServerLocationState.Data) report.zone.id else stringResource(R.string.server_location_title)
+
+@Composable
+private fun ColumnScope.ServerLocationContent(report: ServerLocationDay, region: OfflineRegion, trackOnly: Boolean,
+    showCredit: () -> Unit) {
+    var selected by remember(report) { mutableStateOf<String?>(null) }
+    var target by remember(report) { mutableStateOf<String?>(null) }
+    var fit by remember(report) { mutableIntStateOf(0) }
+    val plotted = remember(report) { (report.intervals + report.positions).filter { it.paths.isNotEmpty() } }
+    val selectedItem = plotted.firstOrNull { it.id == selected }
+    val withRegion = region.installed && !trackOnly
+    val mapDescription = stringResource(R.string.server_location_map)
+    var unreadable by remember(withRegion, region.generation) { mutableStateOf(false) }
+
+    if (plotted.isEmpty() && report.intervals.isEmpty()) {
+        Text(stringResource(R.string.server_location_empty), Modifier.padding(16.dp))
+        return
+    }
+
+    if (plotted.isNotEmpty()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically) {
+            val label = when {
+                unreadable -> R.string.map_invalid
+                withRegion -> R.string.map_credit
+                else -> R.string.map_track_only
+            }
+            if (withRegion && !unreadable) {
+                TextButton(onClick = showCredit, modifier = Modifier.weight(1f, fill = false)) {
+                    Text(stringResource(label), style = MaterialTheme.typography.labelSmall)
+                }
+            } else {
+                Text(stringResource(label), modifier = Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelSmall)
+            }
+            TextButton(onClick = { target = null; fit++ }) { Text(stringResource(R.string.server_location_fit)) }
+        }
+        key(withRegion, region.generation) {
+            AndroidView(
+                factory = { context -> RouteMapView(context, region.file.takeIf { withRegion }).also {
+                    unreadable = it.unreadableRegion
+                    it.contentDescription = mapDescription
+                } },
+                modifier = Modifier.weight(1.25f).fillMaxWidth().clipToBounds(),
+                onRelease = { it.destroyAll() },
+                update = { it.displayHistory(plotted, selected, target, fit) { id -> selected = id } },
+            )
+        }
+        if (selectedItem != null) {
+            Text("${selectedItem.title()} · ${selectedItem.times(report.zone)}", Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+        }
+    }
+    if (report.truncated) Text(stringResource(R.string.server_location_truncated), Modifier.padding(horizontal = 16.dp),
+        style = MaterialTheme.typography.bodySmall)
+    if (report.positions.isNotEmpty()) Text(stringResource(R.string.server_location_positions, report.positions.size),
+        Modifier.padding(horizontal = 16.dp, vertical = 3.dp), style = MaterialTheme.typography.bodySmall)
+
+    if (report.intervals.isNotEmpty()) {
+        LazyColumn(Modifier.fillMaxWidth().weight(1f), contentPadding = PaddingValues(12.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            items(report.intervals, key = { it.id }) { item ->
+                val focus: () -> Unit = {
+                    selected = item.id
+                    target = item.id
+                    fit++
+                }
+                val colors = CardDefaults.cardColors(containerColor = if (selected == item.id)
+                    MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
+                if (item.paths.isNotEmpty()) Card(onClick = focus, colors = colors, modifier = Modifier.fillMaxWidth()) {
+                    TimelineItem(item, report.zone)
+                } else Card(colors = colors, modifier = Modifier.fillMaxWidth()) {
+                    TimelineItem(item, report.zone)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TimelineItem(item: HistoryItem, zone: ZoneId) {
+    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Text(item.title(), style = MaterialTheme.typography.titleSmall)
+        Text(item.times(zone), style = MaterialTheme.typography.bodySmall)
+        val phone = item.kind == HistoryKind.PHONE || item.kind == HistoryKind.SIMULATION
+        Text(stringResource(if (phone) R.string.server_location_phone else R.string.server_location_google),
+            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        item.distanceMeters?.let { Text(stringResource(R.string.server_location_distance, it / 1000), style = MaterialTheme.typography.labelSmall) }
+        if (item.untimed) Text(stringResource(R.string.server_location_untimed), style = MaterialTheme.typography.labelSmall)
+    }
+}
+
+@StringRes
+private fun HistoryItem.titleKey(): Int = when (kind) {
+    HistoryKind.VISIT -> R.string.server_location_visit
+    HistoryKind.GOOGLE_PATH -> R.string.server_location_google_path
+    HistoryKind.POSITION -> R.string.server_location_fix
+    HistoryKind.PHONE -> R.string.server_location_phone_route
+    HistoryKind.SIMULATION -> R.string.server_location_simulation
+    HistoryKind.TRIP -> when (category) {
+        "WALKING", "ON_FOOT" -> R.string.travel_walk
+        "CYCLING" -> R.string.travel_cycle
+        "IN_VEHICLE", "IN_PASSENGER_VEHICLE" -> R.string.travel_vehicle
+        "IN_TRAIN" -> R.string.travel_train
+        "IN_BUS" -> R.string.server_location_bus
+        "IN_SUBWAY" -> R.string.server_location_subway
+        "IN_TRAM" -> R.string.server_location_tram
+        "RUNNING" -> R.string.server_location_running
+        "FLYING" -> R.string.server_location_flight
+        else -> R.string.server_location_trip
+    }
+}
+
+@Composable
+private fun HistoryItem.title() = name ?: stringResource(titleKey())
+
+private fun HistoryItem.times(zone: ZoneId): String {
+    val locale = Locale.getDefault()
+    val day = DateTimeFormatter.ofPattern("d MMM", locale).withZone(zone)
+    val clock = DateTimeFormatter.ofPattern("HH:mm O", locale).withZone(zone)
+    val start = Instant.ofEpochMilli(startMs)
+    val end = Instant.ofEpochMilli(endMs)
+    val first = day.format(start)
+    if (start == end) return "$first, ${clock.format(start)}"
+    val last = day.format(end)
+    val precision = if (first == last && clock.format(start) == clock.format(end))
+        DateTimeFormatter.ofPattern("HH:mm:ss O", locale).withZone(zone) else clock
+    val suffix = if (first == last) "" else "$last, "
+    return "$first, ${precision.format(start)} – $suffix${precision.format(end)}"
+}

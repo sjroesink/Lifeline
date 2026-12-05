@@ -1,0 +1,151 @@
+package ink.roes.lifeline
+
+import java.time.LocalDate
+import java.time.ZoneId
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+
+internal data class HistoryCoordinate(val latitude: Double, val longitude: Double)
+internal enum class HistoryKind { VISIT, TRIP, GOOGLE_PATH, POSITION, PHONE, SIMULATION }
+
+internal data class HistoryItem(
+    val id: String,
+    val kind: HistoryKind,
+    val startMs: Long,
+    val endMs: Long,
+    val paths: List<List<HistoryCoordinate>>,
+    val name: String? = null,
+    val category: String? = null,
+    val distanceMeters: Double? = null,
+    val untimed: Boolean = false,
+)
+
+internal data class ServerLocationDay(
+    val zone: ZoneId,
+    val intervals: List<HistoryItem>,
+    val positions: List<HistoryItem>,
+    val truncated: Boolean,
+) {
+    companion object {
+        fun read(day: LocalDate, body: JSONObject): ServerLocationDay {
+            require(day.toString() == body.getString("day"))
+            val zone = ZoneId.of(body.getString("zone"))
+            val intervals = mutableListOf<HistoryItem>()
+            val positions = mutableListOf<HistoryItem>()
+            val tracks = linkedMapOf<String, MutableList<TrackSample>>()
+            val active = mutableMapOf<String, String>()
+
+            fun add(key: String, sample: TrackSample) {
+                val current = active[key] ?: key
+                val previous = tracks[current]
+                val id = if (previous != null && previous.last().kind != sample.kind) "$key-${tracks.size}" else current
+                active[key] = id
+                tracks.getOrPut(id) { mutableListOf() }.add(sample)
+            }
+
+            body.objects("google").forEach { row ->
+                val id = row.text("id") ?: return@forEach
+                val start = row.millis("startMs") ?: return@forEach
+                val end = row.millis("endMs")?.takeIf { it >= start } ?: return@forEach
+                val point = row.coordinate()
+                when (row.text("kind")) {
+                    "visit" -> intervals += HistoryItem("visit-$id", HistoryKind.VISIT, start, end,
+                        listOfNotNull(point?.let(::listOf)), name = row.text("placeName"))
+                    "trip" -> {
+                        val shape = split(row.optJSONObject("routeEvidence")?.objects("waypoints") ?: emptySequence(),
+                            { it.optJSONObject("position")?.coordinate() }, { it.optBoolean("gapBefore") })
+                        val endPoint = row.coordinate("endLatitude", "endLongitude")
+                        intervals += HistoryItem("trip-$id", HistoryKind.TRIP, start, end,
+                            shape + listOfNotNull(point, endPoint).map(::listOf), category = row.text("category"),
+                            distanceMeters = row.optDouble("distanceMeters").takeIf { it.isFinite() && it >= 0 },
+                            untimed = shape.isNotEmpty())
+                    }
+                    "path" -> {
+                        val track = row.text("trackId")
+                        if (track != null && point != null) add("google-$track", TrackSample(
+                            HistoryKind.GOOGLE_PATH, start, point, row.optBoolean("gapBefore")))
+                    }
+                    "position" -> if (point != null) positions += HistoryItem("position-$id", HistoryKind.POSITION,
+                        start, start, listOf(listOf(point)))
+                }
+            }
+
+            body.objects("phone").forEach { row ->
+                val device = row.text("deviceId") ?: return@forEach
+                val session = row.text("sessionId") ?: return@forEach
+                val at = row.millis("observedAt") ?: return@forEach
+                val point = row.coordinate() ?: return@forEach
+                add("phone-$device-$session", TrackSample(
+                    if (row.optBoolean("mock")) HistoryKind.SIMULATION else HistoryKind.PHONE,
+                    at, point, row.optBoolean("gapBefore")))
+            }
+            tracks.forEach { (id, points) ->
+                intervals += HistoryItem(id, points.first().kind, points.minOf { it.at }, points.maxOf { it.at },
+                    split(points.asSequence(), { it.point }, { it.gap }))
+            }
+            return ServerLocationDay(zone, intervals.sortedWith(compareBy(HistoryItem::startMs, HistoryItem::id)),
+                positions, body.optBoolean("truncated"))
+        }
+
+        private data class TrackSample(val kind: HistoryKind, val at: Long, val point: HistoryCoordinate, val gap: Boolean)
+
+        private fun <T> split(items: Sequence<T>, coordinate: (T) -> HistoryCoordinate?, gap: (T) -> Boolean):
+            List<List<HistoryCoordinate>> {
+            val segments = mutableListOf<List<HistoryCoordinate>>()
+            var segment = mutableListOf<HistoryCoordinate>()
+            for (item in items) {
+                val point = coordinate(item)
+                if (point == null || gap(item)) {
+                    if (segment.isNotEmpty()) segments += segment
+                    segment = mutableListOf()
+                }
+                if (point != null) segment += point
+            }
+            if (segment.isNotEmpty()) segments += segment
+            return segments
+        }
+
+        private fun JSONObject.objects(key: String): Sequence<JSONObject> = (optJSONArray(key) ?: JSONArray()).let { rows ->
+            (0 until rows.length()).asSequence().mapNotNull(rows::optJSONObject)
+        }
+        private fun JSONObject.text(key: String) = (opt(key) as? String)?.takeIf(String::isNotBlank)
+        private fun JSONObject.millis(key: String) = optLong(key, -1).takeIf { it in 0..253402300799999L }
+        private fun JSONObject.coordinate(latitude: String = "latitude", longitude: String = "longitude"): HistoryCoordinate? {
+            val lat = optDouble(latitude)
+            val lon = optDouble(longitude)
+            return if (lat in -90.0..90.0 && lon in -180.0..180.0) HistoryCoordinate(lat, lon) else null
+        }
+    }
+}
+
+internal sealed interface ServerLocationState {
+    data class Data(val report: ServerLocationDay) : ServerLocationState
+    data object Loading : ServerLocationState
+    data object Unpaired : ServerLocationState
+    data object Forbidden : ServerLocationState
+    data object Unsupported : ServerLocationState
+    data object Unavailable : ServerLocationState
+}
+
+internal suspend fun loadServerLocationDay(phone: PhoneConnection, day: LocalDate): ServerLocationState = withContext(Dispatchers.IO) {
+    val origin = phone.origin ?: return@withContext ServerLocationState.Unpaired
+    val credential = phone.preferences.getString("credential", null) ?: return@withContext ServerLocationState.Unpaired
+    try {
+        val result = MobileApi.locationDay(origin, phone.readToken(credential), day)
+        if (phone.preferences.getString("credential", null) != credential) return@withContext ServerLocationState.Unpaired
+        when (result.status) {
+            200 -> ServerLocationState.Data(ServerLocationDay.read(day, result.body))
+            401 -> { phone.forgetIfCurrent(credential); ServerLocationState.Unpaired }
+            403 -> ServerLocationState.Forbidden
+            404 -> ServerLocationState.Unsupported
+            else -> ServerLocationState.Unavailable
+        }
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        ServerLocationState.Unavailable
+    }
+}

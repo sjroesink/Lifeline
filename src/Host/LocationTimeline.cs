@@ -20,12 +20,36 @@ internal static class LocationTimeline
         api.MapGet("/location-history/basemap.pmtiles", Basemap).WithBinaryDownload("application/octet-stream").Produces(404);
     }
 
+    internal static void MapMobile(RouteGroupBuilder mobile) => mobile.MapGet("/location-history/day", MobileDay)
+        .ExcludeFromDescription();
+
     static async Task<LocationTimelineDay> Day(DateOnly day, TimeZoneInfo zone, IConfiguration cfg,
         NpgsqlDataSource db, CancellationToken ct)
     {
-        var (start, end) = RouteTracks.Bounds(day, day, zone);
         await using var c = await db.OpenConnectionAsync(ct);
         await using var tx = await c.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
+        var report = await Read(day, zone, BasemapFile(cfg).Exists, c, tx, ct);
+        await tx.CommitAsync(ct);
+        return report;
+    }
+
+    static async Task<IResult> MobileDay(DateOnly day, HttpContext context, TimeZoneInfo zone,
+        NpgsqlDataSource db, CancellationToken ct)
+    {
+        await using var c = await db.OpenConnectionAsync(ct);
+        await using var tx = await c.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
+        var grant = await MobileDevices.Access(context, c, tx);
+        if (grant == null) return Results.Unauthorized();
+        if (!grant.LocationHistoryAccess) return Results.StatusCode(403);
+        var report = await Read(day, zone, false, c, tx, ct);
+        await tx.CommitAsync(ct);
+        return Results.Ok(report);
+    }
+
+    static async Task<LocationTimelineDay> Read(DateOnly day, TimeZoneInfo zone, bool localBasemap,
+        NpgsqlConnection c, NpgsqlTransaction tx, CancellationToken ct)
+    {
+        var (start, end) = RouteTracks.Bounds(day, day, zone);
         var google = await GoogleTimelineImport.ReadDay(day, zone, start, end, c, tx, ct);
         var phones = (await c.QueryAsync<PhoneLocationPoint>(new CommandDefinition("""
             WITH selected AS MATERIALIZED (
@@ -44,13 +68,12 @@ internal static class LocationTimeline
                 )) AS GapBefore,mock
             FROM ordered ORDER BY device_id,session_id,elapsed_nanos,id
             """, new { start, end, limit = MaxPhonePoints + 1 }, tx, cancellationToken: ct))).AsList();
-        await tx.CommitAsync(ct);
         // A cap can drop points out of acquisition order after a clock reversal. Use points only in that case.
         var truncated = phones.Count > MaxPhonePoints;
         IReadOnlyList<PhoneLocationPoint> phone = truncated
             ? phones.Take(MaxPhonePoints).Select(point => point with { GapBefore = true }).ToArray()
             : phones;
-        return new(day, zone.Id, BasemapFile(cfg).Exists, google.Records, phone, google.Truncated || truncated);
+        return new(day, zone.Id, localBasemap, google.Records, phone, google.Truncated || truncated);
     }
 
     static FileInfo BasemapFile(IConfiguration cfg) => new(cfg["BASEMAP_FILE"] is { Length: > 0 } path ? path : "/maps/basemap.pmtiles");

@@ -3873,6 +3873,68 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mobile-devices/{id}/location-history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-Life-Request": "1";
+                };
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["LocationHistoryAccess"];
+                };
+            };
+            responses: {
+                /** @description No Content */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Owner sign-in required. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Request header missing or invalid. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/mobile-devices/pairing": {
         parameters: {
             query?: never;
@@ -5244,6 +5306,9 @@ export interface components {
             total: null | string;
         };
         JsonElement: unknown;
+        LocationHistoryAccess: {
+            enabled: boolean;
+        };
         LocationTimelineDay: {
             /** Format: date */
             day: string;
@@ -5369,6 +5434,7 @@ export interface components {
             /** Format: uuid */
             id: string;
             label: string;
+            locationHistoryAccess: boolean;
             /** Format: date-time */
             pairedAt: string;
         };
