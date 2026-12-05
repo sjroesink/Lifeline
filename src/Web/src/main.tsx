@@ -221,8 +221,10 @@ function App() {
   }
   async function save(entry: Entry) {
     const original = editing?.entry;
+    let correctedVersion: number | undefined;
     if (entry.version) {
       await correctEntry(entry, entry.version);
+      correctedVersion = entry.version;
     } else if (original?.id === entry.id) {
       if (
         !(await revisePending(entry.id, editing?.queueRevision ?? 1, entry))
@@ -234,9 +236,27 @@ function App() {
           removePhoto: original.photo && !entry.photo ? true : undefined,
         };
         await correctEntry(update, version);
+        correctedVersion = version;
       }
     } else {
       await put({ entry, attempted: false });
+    }
+    if (correctedVersion !== undefined) {
+      // The server advances a successful correction's revision by one.
+      const version = correctedVersion + 1;
+      const saved: Entry = {
+        ...entry,
+        version,
+        hasPhoto: !!entry.photo || (!!original?.hasPhoto && !entry.removePhoto),
+        photo: undefined,
+        removePhoto: undefined,
+      };
+      setEntries((previous) => {
+        const current = previous.find((item) => item.id === saved.id);
+        if ((current?.version ?? 0) >= version) return previous;
+        const remaining = previous.filter((item) => item.id !== saved.id);
+        return occursOnDay(saved, day, zone) ? [...remaining, saved] : remaining;
+      });
     }
     setLast(original?.id === entry.id ? null : entry);
     setMessage(

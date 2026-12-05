@@ -106,23 +106,43 @@ test("a symptom end keeps its original wording until replaced and a repeated sym
     ).json();
     return records.find((r: { id: string }) => r.id === id).values.end;
   };
+  let holdTimelineRefresh = false;
+  let releaseTimelineRefresh!: () => void;
+  const timelineRefresh = new Promise<void>((resolve) => {
+    releaseTimelineRefresh = resolve;
+  });
+  await page.route(
+    (url) => url.pathname === "/api/v1/entries" &&
+      url.searchParams.get("includeOngoing") === "true",
+    async (route) => {
+      if (holdTimelineRefresh) await timelineRefresh;
+      await route.continue();
+    },
+  );
   await row.click();
   await expect(field).toContainText(legacyEnd);
   await dialog.getByRole("spinbutton").fill("3");
-  await save.click();
-  await expect(dialog).toHaveCount(0);
-  expect(await storedEnd()).toBe(legacyEnd);
-  await row.click();
-  await field.getByRole("button", { name: labels.replaceStoredTime }).click();
-  await expect(clock).toHaveValue(legacyEnd);
-  await clock.fill("2024-03-31T02:40");
-  await save.click();
-  await expect(field.getByText(labels.skippedClockTime)).toBeVisible();
-  expect(await storedEnd()).toBe(legacyEnd);
-  await clock.fill(legacyEnd);
-  await field.getByLabel(labels.repeatedClockTime).selectOption("+01:00");
-  await save.click();
-  await expect(dialog).toHaveCount(0);
+  holdTimelineRefresh = true;
+  try {
+    await save.click();
+    await expect(dialog).toHaveCount(0);
+    expect(await storedEnd()).toBe(legacyEnd);
+    await row.click();
+    await expect(dialog.getByRole("spinbutton")).toHaveValue("3");
+    await field.getByRole("button", { name: labels.replaceStoredTime }).click();
+    await expect(clock).toHaveValue(legacyEnd);
+    await clock.fill("2024-03-31T02:40");
+    await save.click();
+    await expect(field.getByText(labels.skippedClockTime)).toBeVisible();
+    expect(await storedEnd()).toBe(legacyEnd);
+    await clock.fill(legacyEnd);
+    await field.getByLabel(labels.repeatedClockTime).selectOption("+01:00");
+    await save.click();
+    await expect(dialog).toHaveCount(0);
+  } finally {
+    holdTimelineRefresh = false;
+    releaseTimelineRefresh();
+  }
   expect(await storedEnd()).toBe(day + "T01:40:00Z");
   await row.click();
   await expect(clock).toHaveValue(legacyEnd);
