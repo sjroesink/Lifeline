@@ -81,6 +81,9 @@
 .location-calendar i { display: inline-block; flex: none; width: 0.4rem; height: 0.4rem; border-radius: 50%; }
 .location-calendar .google { background: #7051a9; }
 .location-calendar .phone { background: #176451; }
+.location-calendar .manual { background: #8a671b; }
+.manual-visit-editor { display: grid; gap: .75rem; }
+.manual-visit-actions { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
 .location-calendar .erased { background: #b2431d; }
 .location-calendar-legend { padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 0.4rem 0.7rem; font-size: 0.82rem; }
 .location-search > button { margin: 0.55rem 0; }

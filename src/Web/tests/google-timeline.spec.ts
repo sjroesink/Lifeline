@@ -1,6 +1,82 @@
 import { test, expect } from "./owner";
 import labels from "../src/locales/nl.json" with { type: "json" };
 
+test("the owner adds, finds, edits and erases a missed visit on the map", async ({
+  page,
+}) => {
+  const day = "2001-08-14";
+  const name = "Fixture missed garden visit";
+  await page.goto("/");
+  await page
+    .getByRole("button", { name: labels.timeline, exact: true })
+    .click();
+  await page.getByLabel(labels.timelineDate).fill(day);
+  const report = page.getByRole("region", { name: labels.locationTimeline });
+  await report
+    .getByRole("button", { name: labels.locationAddManualVisit })
+    .click();
+  const editor = report.getByRole("form", {
+    name: labels.locationAddManualVisit,
+  });
+  await editor.getByLabel(labels.locationSearchName).fill(name);
+  await editor.getByLabel(new RegExp(labels.locationArrivalTime)).fill("10:15");
+  await editor
+    .getByLabel(new RegExp(labels.locationDepartureTime))
+    .fill("11:45");
+  await editor
+    .getByRole("button", { name: labels.locationSelectManualPin })
+    .click();
+  await editor.getByRole("button", { name: labels.save, exact: true }).click();
+  const row = report
+    .locator(".location-manual-visit")
+    .getByRole("button", { name: new RegExp(name) });
+  await expect(row).toContainText(labels.locationManualVisit);
+  await expect(row).toContainText("10:15");
+  await expect(row).toHaveAttribute("aria-pressed", "true");
+  await report
+    .getByRole("button", { name: labels.locationCalendar, exact: true })
+    .click();
+  await expect(
+    report.getByRole("button", {
+      name: `14 augustus 2001, ${labels.locationManualVisit}`,
+    }),
+  ).toBeVisible();
+  await report
+    .getByRole("button", { name: labels.locationEditManualVisit })
+    .click();
+  const edit = report.getByRole("form", {
+    name: labels.locationEditManualVisit,
+  });
+  await edit.getByLabel(labels.locationSearchName).fill(name + " updated");
+  await edit.getByRole("button", { name: labels.save, exact: true }).click();
+  await expect(row).toContainText("updated");
+
+  await page.getByLabel(labels.timelineDate).fill("2001-08-15");
+  await report.getByText(labels.locationSearch, { exact: true }).click();
+  await report.getByLabel(labels.locationSearchName).fill(name);
+  await report
+    .getByRole("button", { name: labels.locationSearchSubmit })
+    .click();
+  await report.getByRole("button", { name: new RegExp(name) }).click();
+  await expect(page.getByLabel(labels.timelineDate)).toHaveValue(day);
+  await expect(row).toHaveAttribute("aria-pressed", "true");
+
+  await report
+    .getByRole("button", { name: labels.locationEditManualVisit })
+    .click();
+  await edit
+    .getByRole("button", { name: labels.locationDeleteManualVisit })
+    .click();
+  await expect(
+    edit.getByText(labels.locationConfirmDeleteManualVisit),
+  ).toBeVisible();
+  await edit
+    .getByRole("button", { name: labels.locationDeleteManualVisit })
+    .click();
+  await expect(report.getByText(labels.locationDayEmpty)).toBeVisible();
+  await expect(row).toHaveCount(0);
+});
+
 test("the day map makes two unnamed stops, their trip and a measurement gap selectable where applicable", async ({
   page,
 }) => {

@@ -38,6 +38,7 @@ sealed class Privacy
                             "photo" => "photo",
                             "route" => "route",
                             "screen" => "screen",
+                            ManualLocationVisits.ErasureKind => ManualLocationVisits.ErasureKind,
                             _ => "entry",
                         }
                     )
@@ -77,7 +78,7 @@ sealed class Privacy
             var erasure = JsonSerializer.Deserialize<Erasure>(await File.ReadAllTextAsync(file))
                 ?? throw new InvalidDataException("Invalid erasure marker.");
             if (
-                erasure.Kind is not (null or "photo" or "experiment" or "route" or "screen")
+                erasure.Kind is not (null or "photo" or "experiment" or "route" or "screen" or ManualLocationVisits.ErasureKind)
                 || (erasure.Kind != null && erasure.Day != null)
                 || (erasure.Kind is "route" or "screen" && !(erasure.StartMs < erasure.EndMs))
             )
@@ -101,7 +102,7 @@ sealed class Privacy
         else if (erasure.Kind == "route")
         {
             await RouteTracks.Lock(c, tx);
-            await c.ExecuteAsync("""
+            await c.ExecuteAsync($"""
                 INSERT INTO erased_route_periods VALUES(@Id,@StartMs,@EndMs) ON CONFLICT DO NOTHING;
                 DELETE FROM location_visit_names
                 WHERE int8range(start_ms,greatest(end_ms,start_ms+1),'[)') && int8range(@StartMs,@EndMs,'[)')
@@ -111,7 +112,18 @@ sealed class Privacy
                 WHERE int8range(start_ms,greatest(end_ms,start_ms+1),'[)') && int8range(@StartMs,@EndMs,'[)');
                 DELETE FROM route_points WHERE observed_ms>=@StartMs AND observed_ms<@EndMs;
                 DELETE FROM google_timeline_records
-                WHERE int8range(start_ms,greatest(end_ms,start_ms+1),'[)') && int8range(@StartMs,@EndMs,'[)')
+                WHERE int8range(start_ms,greatest(end_ms,start_ms+1),'[)') && int8range(@StartMs,@EndMs,'[)');
+                WITH erased AS (DELETE FROM {ManualLocationVisits.Table}
+                    WHERE {ManualLocationVisits.Range} && int8range(@StartMs,@EndMs,'[)') RETURNING id)
+                INSERT INTO erased_manual_visits SELECT id FROM erased ON CONFLICT DO NOTHING
+                """, erasure, tx);
+        }
+        else if (erasure.Kind == ManualLocationVisits.ErasureKind)
+        {
+            await RouteTracks.Lock(c, tx);
+            await c.ExecuteAsync($"""
+                INSERT INTO erased_manual_visits VALUES(@Id) ON CONFLICT DO NOTHING;
+                DELETE FROM {ManualLocationVisits.Table} WHERE id=@Id
                 """, erasure, tx);
         }
         else if (erasure.Kind == "photo")

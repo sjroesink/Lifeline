@@ -27,6 +27,7 @@ const weekdays = Array.from({ length: 7 }, (_, index) =>
 const sources = [
   { field: "google", name: labels.locationGoogle },
   { field: "phone", name: labels.locationCalendarPhone },
+  { field: "manual", name: labels.locationManualVisit },
   { field: "erased", name: labels.locationCalendarErased },
 ] as const;
 
@@ -49,9 +50,11 @@ function monthShift(month: string, delta: number) {
 export function LocationCalendar({
   day,
   chooseDay,
+  revision,
 }: {
   day: string;
   chooseDay: (day: string) => void;
+  revision: number;
 }) {
   const [open, setOpen] = useState(false);
   const [month, setMonth] = useState(() => monthOf(day));
@@ -74,7 +77,7 @@ export function LocationCalendar({
         if (!request.signal.aborted) setFailed(true);
       });
     return () => request.abort();
-  }, [open, month, retry]);
+  }, [open, month, retry, revision]);
 
   function showMonth(value: string) {
     if (

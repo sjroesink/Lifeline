@@ -34,6 +34,7 @@ private val lastMonth = LocalDate.of(9998, 12, 1)
 private val googleMark = Color(0xFF7051A9)
 private val phoneMark = Color(0xFF176451)
 private val erasedMark = Color(0xFFB2431D)
+private val manualMark = Color(0xFF8A671B)
 
 @Composable
 internal fun ServerLocationCalendar(
@@ -49,6 +50,7 @@ internal fun ServerLocationCalendar(
     val google = stringResource(R.string.server_location_google)
     val phoneLabel = stringResource(R.string.server_location_calendar_phone)
     val erased = stringResource(R.string.server_location_calendar_erased)
+    val manual = stringResource(R.string.server_location_manual_visit)
     val empty = stringResource(R.string.server_location_calendar_empty)
 
     LaunchedEffect(month, reload, lifecycle) {
@@ -105,6 +107,7 @@ internal fun ServerLocationCalendar(
                                     if (entry?.google == true) add(google to googleMark)
                                     if (entry?.phone == true) add(phoneLabel to phoneMark)
                                     if (entry?.erased == true) add(erased to erasedMark)
+                                    if (entry?.manual == true) add(manual to manualMark)
                                 }
                                 val description = buildList {
                                     add(date.format(dayFormat))
@@ -126,7 +129,9 @@ internal fun ServerLocationCalendar(
                         }
                     }
                 }
-                for ((name, color) in listOf(google to googleMark, phoneLabel to phoneMark, erased to erasedMark)) {
+                for ((name, color) in listOf(
+                    google to googleMark, phoneLabel to phoneMark, erased to erasedMark, manual to manualMark,
+                )) {
                     Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
                         CalendarMark(color)
                         Text(name, style = MaterialTheme.typography.labelSmall)

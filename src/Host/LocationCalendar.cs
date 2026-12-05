@@ -5,7 +5,7 @@ using Npgsql;
 namespace Life;
 
 internal sealed record LocationCalendarMonth(DateOnly Month, string Zone, IReadOnlyList<LocationCalendarDay> Days);
-internal sealed record LocationCalendarDay(int Day, bool Google, bool Phone, bool Erased);
+internal sealed record LocationCalendarDay(int Day, bool Google, bool Phone, bool Erased, bool Manual);
 
 internal static class LocationCalendar
 {
@@ -63,7 +63,9 @@ internal static class LocationCalendar
                             OR (arrival_ms IS NULL AND (name IS NOT NULL OR corrected_latitude IS NOT NULL)
                                 AND {LocationVisitNames.Range} && int8range(d.start_ms,d.end_ms,'[)'))))) AS Phone,
                 EXISTS (SELECT FROM erased_route_periods e
-                    WHERE e.start_ms<d.end_ms AND e.end_ms>d.start_ms AND d.start_ms<d.end_ms) AS Erased
+                    WHERE e.start_ms<d.end_ms AND e.end_ms>d.start_ms AND d.start_ms<d.end_ms) AS Erased,
+                EXISTS (SELECT FROM {ManualLocationVisits.Table}
+                    WHERE {ManualLocationVisits.Range} && int8range(d.start_ms,d.end_ms,'[)')) AS Manual
             FROM unnest(@starts,@ends) WITH ORDINALITY AS d(start_ms,end_ms,day)
             ORDER BY d.day
             """, new { starts = bounds.Select(item => item.Start).ToArray(), ends = bounds.Select(item => item.End).ToArray() },

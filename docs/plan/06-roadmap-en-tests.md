@@ -121,6 +121,8 @@ Na A5 kunnen regelmaat van vertrek- en thuiskomsttijden, wandeltijd op werkdagen
 
 De overstapproef is geslaagd als de eigenaar op beide clients een bekend oud bezoek en een oude rit terugvindt, en na een week met automatische Android-opname een nieuw bezoek en een nieuw traject kan terugvinden, ook na een offline periode. Voor elk voorbeeld zijn locatie, tijden en beschikbare routepunten controleerbaar. Ontbrekende stukken zijn zichtbaar in de preview of op de tijdlijn. Herhaal de import en controleer dat er geen dubbele bezoeken of ritten verschijnen.
 
+**Handmatig aanvullen.** Voeg voor een gemiste stop via **Bezoek toevoegen** in de webtijdlijn een naam, aankomst, optionele vertrektijd en kaartpin toe. De eigenaar kan het bezoek daar bewerken of wissen. Beide clients tonen **Handmatig bezoek** op de kaart, in de chronologische lijst, in de kalender en in de zoekresultaten. Archiefversie 15 bewaart het oorspronkelijke registratiemoment en respecteert individuele en periodegewijze verwijdering bij herstel van een ouder archief.
+
 ### Google-gegevens exporteren en importeren
 
 **Geverifieerde Google-stappen voor Android, 5 december 2026.** Open op de telefoon met de geschiedenis **Instellingen → Locatie → Locatieservices → Tijdlijn**. Kies de exportoptie voor tijdlijngegevens, ga verder en sla het bestand op. De geschiedenis kan per telefoon verschillen. Als de geschiedenis alleen in een Google-back-up staat, beschrijft Google hoe je die eerst in Maps op een Android-toestel terugzet. [Google Maps Help](https://support.google.com/maps/answer/6258979?co=GENIE.Platform%3DAndroid&hl=nl)

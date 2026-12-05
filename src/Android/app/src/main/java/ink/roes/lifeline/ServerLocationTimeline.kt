@@ -41,7 +41,11 @@ internal data class TravelEstimateInfo(val mode: String?, val mixed: Boolean, va
         }
     }
 }
-internal enum class HistoryKind { VISIT, TRIP, GOOGLE_PATH, POSITION, PHONE, SIMULATION, PHONE_STOP, PHONE_TRIP, PHONE_GAP }
+internal enum class HistoryKind {
+    VISIT, TRIP, GOOGLE_PATH, POSITION, PHONE, SIMULATION, PHONE_STOP, PHONE_TRIP, PHONE_GAP, MANUAL_VISIT;
+
+    val isVisit get() = this == VISIT || this == PHONE_STOP || this == MANUAL_VISIT
+}
 
 internal data class HistoryItem(
     val id: String,
@@ -94,6 +98,16 @@ internal data class ServerLocationDay(
                 val id = if (previous != null && previous.last().kind != sample.kind) "$key-${tracks.size}" else current
                 active[key] = id
                 tracks.getOrPut(id) { mutableListOf() }.add(sample)
+            }
+
+            body.objects("manualVisits").forEach { row ->
+                val id = row.text("id") ?: return@forEach
+                val start = row.millis("startMs") ?: return@forEach
+                val end = row.millis("endMs")?.takeIf { it >= start } ?: return@forEach
+                val point = row.coordinate() ?: return@forEach
+                val name = row.text("name") ?: return@forEach
+                intervals += HistoryItem("manual-${id.replace("-", "")}", HistoryKind.MANUAL_VISIT,
+                    start, end, listOf(listOf(point)), name = name)
             }
 
             body.objects("google").forEach { row ->
@@ -213,7 +227,9 @@ internal suspend fun loadServerLocationDay(phone: PhoneConnection, day: LocalDat
         ServerLocationDay.read(day, it)
     }
 
-internal data class LocationCalendarDay(val day: Int, val google: Boolean, val phone: Boolean, val erased: Boolean)
+internal data class LocationCalendarDay(
+    val day: Int, val google: Boolean, val phone: Boolean, val erased: Boolean, val manual: Boolean,
+)
 
 internal suspend fun loadServerLocationMonth(phone: PhoneConnection, month: LocalDate) =
     fetchServerLocation(phone, { origin, token -> MobileApi.locationMonth(origin, token, month) }) { body ->
@@ -223,7 +239,8 @@ internal suspend fun loadServerLocationMonth(phone: PhoneConnection, month: Loca
         List(days.length()) { index ->
             val row = days.getJSONObject(index)
             require(row.getInt("day") == index + 1)
-            LocationCalendarDay(index + 1, row.getBoolean("google"), row.getBoolean("phone"), row.getBoolean("erased"))
+            LocationCalendarDay(index + 1, row.getBoolean("google"), row.getBoolean("phone"),
+                row.getBoolean("erased"), row.optBoolean("manual"))
         }
     }
 

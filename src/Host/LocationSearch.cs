@@ -34,12 +34,12 @@ internal static class LocationSearch
     {
         await using var connection = await db.OpenConnectionAsync(ct);
         await using var tx = await connection.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
-        var result = await Read(query, true, zone, protection, connection, tx, ct);
+        var result = await Read(query, true, true, zone, protection, connection, tx, ct);
         await tx.CommitAsync(ct);
         return result;
     }
 
-    static async Task<IResult> SearchMobile(LocationSearchQuery query, bool? fullHistory, HttpContext context, TimeZoneInfo zone,
+    static async Task<IResult> SearchMobile(LocationSearchQuery query, bool? fullHistory, bool? includeManual, HttpContext context, TimeZoneInfo zone,
         IDataProtectionProvider protection, NpgsqlDataSource db, CancellationToken ct)
     {
         await using var connection = await db.OpenConnectionAsync(ct);
@@ -47,12 +47,12 @@ internal static class LocationSearch
         var grant = await MobileDevices.Access(context, connection, tx);
         if (grant == null) return Results.Unauthorized();
         if (!grant.LocationHistoryAccess) return Results.StatusCode(403);
-        var result = await Read(query, fullHistory == true, zone, protection, connection, tx, ct);
+        var result = await Read(query, fullHistory == true, includeManual == true, zone, protection, connection, tx, ct);
         await tx.CommitAsync(ct);
         return Results.Ok(result);
     }
 
-    static async Task<LocationSearchPage> Read(LocationSearchQuery query, bool fullHistory, TimeZoneInfo zone,
+    static async Task<LocationSearchPage> Read(LocationSearchQuery query, bool fullHistory, bool includeManual, TimeZoneInfo zone,
         IDataProtectionProvider protection, NpgsqlConnection connection, NpgsqlTransaction tx, CancellationToken ct)
     {
         var term = query.Term?.Trim() ?? "";
@@ -89,6 +89,9 @@ internal static class LocationSearch
                 FROM location_visit_names WHERE @includePhoneNames AND point_id IS NOT NULL AND name IS NOT NULL
                     AND (CASE WHEN arrival_ms IS NULL THEN {LocationVisitNames.Range}
                         ELSE {LocationVisitNames.CorrectedRange} END) && int8range(@start,@end,'[)')
+                UNION ALL
+                SELECT 'manual-'||replace(id::text,'-',''),name,start_ms,end_ms
+                FROM {ManualLocationVisits.Table} WHERE @includeManual AND {ManualLocationVisits.Range} && int8range(@start,@end,'[)')
             )
             SELECT id,name,start_ms AS StartMs,end_ms AS EndMs FROM matches
             WHERE strpos(lower(name),lower(@term)) > 0
@@ -97,7 +100,7 @@ internal static class LocationSearch
                     OR (start_ms=@beforeMs AND id COLLATE "C"<@beforeId))
             ORDER BY start_ms DESC,id COLLATE "C" DESC LIMIT @limit
             """, new { term, start, end, beforeMs = position?.StartMs, beforeId = position?.Id,
-                limit = PageSize + 1, query.IncludePhoneNames, searchedFrom }, tx, cancellationToken: ct))).AsList();
+                limit = PageSize + 1, query.IncludePhoneNames, includeManual, searchedFrom }, tx, cancellationToken: ct))).AsList();
         var matches = rows.Concat(phoneRows).OrderByDescending(row => row.StartMs).ThenByDescending(row => row.Id, StringComparer.Ordinal)
             .Take(PageSize).Select(row =>
         {
@@ -186,7 +189,8 @@ internal static class LocationSearch
             {
                 var position = JsonSerializer.Deserialize<Position>(protector.Unprotect(cursor));
                 if (position != null && position.StartMs >= 0 &&
-                    (position.Id == null || IsVisitId(position.Id) || IsPhoneStopId(position.Id) || LocationVisitNames.IsNameId(position.Id)))
+                    (position.Id == null || IsVisitId(position.Id) || IsPhoneStopId(position.Id) ||
+                        LocationVisitNames.IsNameId(position.Id) || ManualLocationVisits.FocusId(position.Id) != null))
                     return position;
             }
             catch (CryptographicException) { }

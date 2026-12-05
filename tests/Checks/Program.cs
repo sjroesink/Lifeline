@@ -628,10 +628,13 @@ try
             """), "preparing batches does not increase consumed ingredient totals");
         await NightCorrectionChecks.Seed(http, sql, garmin);
         await GoogleTimelineDeviceChecks.Seed(http);
+        var manualVisits = new ManualLocationVisitChecks();
+        await manualVisits.Seed(http);
         var archive = await http.GetByteArrayAsync("archive");
         (await http.PostAsJsonAsync("screen/erase", new RoutePeriod(new(2001,2,3),new(2001,2,3)))).EnsureSuccessStatusCode();
         (await http.PostAsJsonAsync("routes/erase", new RoutePeriod(new(2026,3,28),new(2026,3,28)))).EnsureSuccessStatusCode();
         await GoogleTimelineDeviceChecks.Erase(http);
+        await manualVisits.Erase(http);
         await photos.Remove(http);
         using var deletion = new HttpRequestMessage(HttpMethod.Delete, "entries/" + id);
         deletion.Headers.TryAddWithoutValidation("If-Match", "\"2\"");
@@ -654,7 +657,7 @@ try
         );
         // Only this test's newly created, randomly named database is cleared.
         await sql.ExecuteAsync(
-            "TRUNCATE garmin_account,sources,entries,analysis_experiments,route_points,screen_intervals,google_timeline_records CASCADE"
+            "TRUNCATE garmin_account,sources,entries,analysis_experiments,route_points,screen_intervals,google_timeline_records,manual_location_visits CASCADE"
         );
         using var zip = new ByteArrayContent(archive);
         await MealPhotoChecks.RejectCorruptArchive(archive, http, sql);
@@ -665,6 +668,7 @@ try
             throw new Exception("Archive import: " + await imported.Content.ReadAsStringAsync());
         await photos.AfterRestore(http);
         await GoogleTimelineDeviceChecks.VerifyRestored(http);
+        await manualVisits.VerifyRestored(http);
         await NightCorrectionChecks.VerifyRestored(http, sql, garmin);
         (await http.PostAsJsonAsync("deletions", new { id = garmin, day = "2006-08-02" })).EnsureSuccessStatusCode();
         Check(await sql.ExecuteScalarAsync<int>("SELECT count(*) FROM night_corrections WHERE source_id=@garmin AND day='2006-08-02'", new { garmin }) == 0,

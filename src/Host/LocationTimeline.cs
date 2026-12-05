@@ -11,7 +11,8 @@ internal sealed record PhoneLocationPoint(Guid Id, Guid DeviceId, Guid SessionId
 
 internal sealed record LocationTimelineDay(DateOnly Day, string Zone, bool LocalBasemap,
     IReadOnlyList<GoogleTimelineRecord> Google, IReadOnlyList<PhoneLocationPoint> Phone,
-    IReadOnlyList<LocationActivityInterval> PhoneActivity, bool Truncated, bool CanEditVisitNames, bool CanEditLocationCorrections)
+    IReadOnlyList<LocationActivityInterval> PhoneActivity, bool Truncated, bool CanEditVisitNames, bool CanEditLocationCorrections,
+    IReadOnlyList<ManualLocationVisit> ManualVisits)
 {
     public bool CanEditVisitPosition => CanEditLocationCorrections;
     public bool CanReuseVisitNames => CanEditVisitNames;
@@ -32,6 +33,7 @@ internal static class LocationTimeline
         LocationSearch.Map(api);
         LocationVisitNames.Map(api);
         LocationTripModes.Map(api);
+        ManualLocationVisits.Map(api);
     }
 
     internal static void MapMobile(RouteGroupBuilder mobile)
@@ -70,10 +72,12 @@ internal static class LocationTimeline
         bool localBasemap, bool canEditNames, bool canEditCorrections,
         NpgsqlConnection c, NpgsqlTransaction tx, CancellationToken ct)
     {
-        if (visit != null && !LocationSearch.IsVisitId(visit) && !LocationSearch.IsPhoneStopId(visit) && !LocationVisitNames.IsNameId(visit))
+        if (visit != null && !LocationSearch.IsVisitId(visit) && !LocationSearch.IsPhoneStopId(visit) &&
+            !LocationVisitNames.IsNameId(visit) && ManualLocationVisits.FocusId(visit) == null)
             throw new ArgumentException("Invalid visit identifier.");
         var (start, end) = RouteTracks.Bounds(day, day, zone);
         var google = await GoogleTimelineImport.ReadDay(day, zone, start, end, c, tx, ct, visit);
+        var (manualVisits, manualTruncated) = await ManualLocationVisits.ReadDay(start, end, visit, c, tx, ct);
         var (phones, truncated) = await ReadPhones(start, end, c, tx, ct);
         var phone = new List<PhoneLocationPoint>();
         var previousInDay = false;
@@ -96,8 +100,8 @@ internal static class LocationTimeline
                 .Select(row => row with { ReusedName = LocationPlaceNames.Imported(row, places) }).ToArray(),
             phone.Count > MaxPhonePoints ? phone.Take(MaxPhonePoints).Select(point => point with { GapBefore = true }).ToArray() : phone,
             LocationActivity.Infer(truncated ? [] : phones, names, modes, start, end, places),
-            google.Truncated || truncated || placeOverflow,
-            canEditNames, canEditCorrections);
+            google.Truncated || truncated || placeOverflow || manualTruncated,
+            canEditNames, canEditCorrections, manualVisits);
     }
 
     internal static async Task<IReadOnlyList<LocationActivityInterval>> ReadPhoneStops(DateOnly day, TimeZoneInfo zone,

@@ -3546,6 +3546,163 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/location-history/manual-visits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-Life-Request": "1";
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ManualVisitEdit"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ManualLocationVisit"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Owner sign-in required. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Request header missing or invalid. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Gone */
+                410: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/location-history/manual-visits/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: {
+            parameters: {
+                query?: never;
+                header: {
+                    /** @description Quoted revision of the manual visit being erased. */
+                    "If-Match": string;
+                    "X-Life-Request": "1";
+                };
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description No Content */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Owner sign-in required. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Request header missing or invalid. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Precondition Failed */
+                412: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Precondition Required */
+                428: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/location-history/month": {
         parameters: {
             query?: never;
@@ -5881,6 +6038,7 @@ export interface components {
             day: number | string;
             erased: boolean;
             google: boolean;
+            manual: boolean;
             phone: boolean;
         };
         LocationCalendarMonth: {
@@ -5927,6 +6085,7 @@ export interface components {
             google: components["schemas"]["GoogleTimelineRecord"][];
             hasLocationCalendar?: boolean;
             localBasemap: boolean;
+            manualVisits: components["schemas"]["ManualLocationVisit"][];
             phone: components["schemas"]["PhoneLocationPoint"][];
             phoneActivity: components["schemas"]["LocationActivityInterval"][];
             truncated: boolean;
@@ -5949,6 +6108,38 @@ export interface components {
         };
         Login: {
             password: string;
+        };
+        ManualLocationVisit: {
+            /** Format: int64 */
+            endMs: number | string;
+            /** Format: uuid */
+            id: string;
+            /** Format: double */
+            latitude: number | string;
+            /** Format: double */
+            longitude: number | string;
+            name: string;
+            /** Format: date-time */
+            recordedAt: string;
+            /** Format: uuid */
+            revision: string;
+            /** Format: int64 */
+            startMs: number | string;
+        };
+        ManualVisitEdit: {
+            /** Format: int64 */
+            endMs: number | string;
+            /** Format: uuid */
+            id: string;
+            /** Format: double */
+            latitude: number | string;
+            /** Format: double */
+            longitude: number | string;
+            name: string;
+            /** Format: uuid */
+            revision?: null | string;
+            /** Format: int64 */
+            startMs: number | string;
         };
         MealNutritionDay: {
             confirmed: boolean;

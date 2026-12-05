@@ -7,12 +7,15 @@ import { LocationVisitNameEditor } from "./LocationVisitNameEditor";
 import {
   estimatedModeLabel,
   locationItems,
+  manualVisitKey,
   type LocationDay,
+  type ManualVisit,
 } from "./locationHistory";
 import labels from "./locales/nl.json";
 
 const LocationMap = lazy(() => import("./LocationMap"));
 const LocationPositionEditor = lazy(() => import("./LocationPositionEditor"));
+const ManualVisitEditor = lazy(() => import("./ManualVisitEditor"));
 type VisitTarget = { id: string; day: string };
 
 export function LocationTimeline({
@@ -23,6 +26,7 @@ export function LocationTimeline({
   chooseDay: (day: string) => void;
 }) {
   const [target, setTarget] = useState<VisitTarget>();
+  const [manualRevision, setManualRevision] = useState(0);
   function openVisit(match: VisitTarget) {
     setTarget({ ...match });
     chooseDay(match.day);
@@ -35,17 +39,23 @@ export function LocationTimeline({
       <h2>{labels.locationTimeline}</h2>
       <LocationCalendar
         day={day}
+        revision={manualRevision}
         chooseDay={(date) => {
           setTarget(undefined);
           chooseDay(date);
         }}
       />
-      <LocationSearch open={openVisit} />
+      <LocationSearch key={manualRevision} open={openVisit} />
       <LocationDayContent
         key={day}
         day={day}
         target={target?.day === day ? target : undefined}
         openVisit={openVisit}
+        manualChanged={(next) => {
+          if (next) openVisit(next);
+          else setTarget(undefined);
+          setManualRevision((value) => value + 1);
+        }}
       />
     </section>
   );
@@ -55,10 +65,12 @@ function LocationDayContent({
   day,
   target,
   openVisit,
+  manualChanged,
 }: {
   day: string;
   target?: VisitTarget;
   openVisit: (target: VisitTarget) => void;
+  manualChanged: (target?: VisitTarget) => void;
 }) {
   const [report, setReport] = useState<LocationDay>();
   const [error, setError] = useState(false);
@@ -66,6 +78,7 @@ function LocationDayContent({
   const [focus, setFocus] = useState<{ id: string } | null>(null);
   const [refresh, setRefresh] = useState(0);
   const [editingPosition, setEditingPosition] = useState<string | null>(null);
+  const [manualEditor, setManualEditor] = useState<{ visit?: ManualVisit }>();
   const markerSelection = useRef<HTMLDivElement>(null);
   const visit = target?.id;
   useEffect(() => {
@@ -98,7 +111,10 @@ function LocationDayContent({
   const requested =
     target &&
     items.find(
-      (item) => item.visitId === target.id || item.visitName?.id === target.id,
+      (item) =>
+        item.id === target.id ||
+        item.visitId === target.id ||
+        item.visitName?.id === target.id,
     );
   useEffect(() => {
     if (requested) {
@@ -109,11 +125,30 @@ function LocationDayContent({
   }, [target, requested]);
   if (error) return <p role="status">{labels.locationDayFailed}</p>;
   if (report?.day !== day) return null;
-  if (!items.length && !fixes.length)
+  if (manualEditor)
     return (
-      <p role="status">
-        {target ? labels.locationSearchMissing : labels.locationDayEmpty}
-      </p>
+      <Suspense fallback={<p role="status">{labels.locationMapLoading}</p>}>
+        <ManualVisitEditor
+          day={day}
+          zone={report.zone}
+          visit={manualEditor.visit}
+          items={markers}
+          localBasemap={!!report.localBasemap}
+          close={() => setManualEditor(undefined)}
+          saved={(saved, date) => {
+            setManualEditor(undefined);
+            manualChanged({ id: manualVisitKey(saved.id), day: date });
+            if (date === day) setRefresh((value) => value + 1);
+          }}
+          erased={() => {
+            setManualEditor(undefined);
+            setSelected(null);
+            setFocus(null);
+            manualChanged();
+            setRefresh((value) => value + 1);
+          }}
+        />
+      </Suspense>
     );
 
   const date = new Intl.DateTimeFormat("nl-NL", {
@@ -155,8 +190,16 @@ function LocationDayContent({
 
   return (
     <div ref={markerSelection}>
+      {!picking && report.manualVisits && (
+        <button type="button" onClick={() => setManualEditor({})}>
+          {labels.locationAddManualVisit}
+        </button>
+      )}
       {target && !requested && (
         <p role="status">{labels.locationSearchMissing}</p>
+      )}
+      {!target && !items.length && !fixes.length && (
+        <p role="status">{labels.locationDayEmpty}</p>
       )}
       {picking ? (
         <Suspense fallback={<p role="status">{labels.locationMapLoading}</p>}>
@@ -200,6 +243,14 @@ function LocationDayContent({
           </p>
         )}
       </div>
+      {chosen?.manualVisit && (
+        <button
+          type="button"
+          onClick={() => setManualEditor({ visit: chosen.manualVisit })}
+        >
+          {labels.locationEditManualVisit}
+        </button>
+      )}
       {!picking && report.canEditVisitNames && chosen?.visitId && (
         <LocationVisitNameEditor
           key={`name-${chosen.id}`}

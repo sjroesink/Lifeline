@@ -2,9 +2,13 @@ import type { components } from "./owner-api";
 import labels from "./locales/nl.json";
 
 export type LocationDay = components["schemas"]["LocationTimelineDay"];
+export type ManualVisit = components["schemas"]["ManualLocationVisit"];
+export const manualVisitKey = (id: string) =>
+  "manual-" + id.replaceAll("-", "");
 export type Coordinate = [longitude: number, latitude: number];
 export type LocationKind =
   | "visit"
+  | "manual-visit"
   | "google-trip"
   | "google-path"
   | "fix"
@@ -26,6 +30,7 @@ export type LocationItem = {
   arrivalAfter?: number;
   departureBefore?: number;
   visitId?: string;
+  manualVisit?: ManualVisit;
   placeName?: string;
   visitName?: components["schemas"]["VisitName"] | null;
   tripId?: string;
@@ -110,6 +115,20 @@ export function locationItems(report: LocationDay) {
     activeTrack.set(id, key);
   }
 
+  for (const visit of report.manualVisits ?? []) {
+    const position = coordinate(visit.latitude, visit.longitude);
+    if (!position) continue;
+    items.push({
+      id: manualVisitKey(visit.id),
+      kind: "manual-visit",
+      title: visit.name,
+      source: labels.locationManualVisit,
+      start: Number(visit.startMs),
+      end: Number(visit.endMs),
+      shapes: [[position]],
+      manualVisit: visit,
+    });
+  }
   for (const row of report.google ?? []) {
     if (!row.id || row.startMs == null || row.endMs == null) continue;
     const position = coordinate(row.latitude, row.longitude);

@@ -141,7 +141,7 @@ sealed class MealPhotoChecks
         NpgsqlConnection sql
     )
     {
-        for (var version = 13; version >= 1; version--)
+        for (var version = 14; version >= 1; version--)
         {
             var format = version == 1 ? "daglicht-csv-1" : $"lifeline-csv-{version}";
             var supportsPhotos = version >= 3;
@@ -157,6 +157,7 @@ sealed class MealPhotoChecks
                 foreach (var e in zip.Entries.ToArray())
                     if (
                         e.FullName == "manifest.json"
+                        || e.FullName is ("manual_location_visits.csv" or "erased_manual_visits.csv")
                         || (version < 12 && e.FullName == "location_trip_modes.csv")
                         || (version < 11 && e.FullName == "location_visit_names.csv")
                         || (version < 10 && e.FullName == "google_timeline_evidence.csv")
@@ -178,7 +179,7 @@ sealed class MealPhotoChecks
                         )
                     )
                         e.Delete();
-                if (version >= 11)
+                if (version is >= 11 and < 14)
                 {
                     // This fixture appends numeric and boolean columns. Visit names cannot contain line breaks.
                     const string visits = "location_visit_names.csv";
@@ -201,7 +202,9 @@ sealed class MealPhotoChecks
             }
             using var data = new ByteArrayContent(file.ToArray());
             data.Headers.ContentType = new("application/zip");
-            (await http.PostAsync("archive/import", data)).EnsureSuccessStatusCode();
+            using var imported = await http.PostAsync("archive/import", data);
+            if (!imported.IsSuccessStatusCode)
+                throw new Exception($"Archive version {version} failed: {await imported.Content.ReadAsStringAsync()}");
             if (
                 await sql.ExecuteScalarAsync<int>("SELECT count(*) FROM entries") == 0
                 || (await sql.ExecuteScalarAsync<int>("SELECT count(*) FROM meal_photos") > 0) != supportsPhotos
@@ -211,8 +214,8 @@ sealed class MealPhotoChecks
                 );
             if (version >= 11 && !await sql.ExecuteScalarAsync<bool>("""
                 SELECT EXISTS(SELECT FROM location_visit_names WHERE name='Fixture retained alias'
-                    AND (arrival_ms IS NOT NULL)=@hasTimes AND (corrected_latitude IS NOT NULL)=@hasPosition AND NOT reuse_name)
-                """, new { hasTimes = version >= 12, hasPosition = version >= 13 }))
+                    AND (arrival_ms IS NOT NULL)=@hasTimes AND (corrected_latitude IS NOT NULL)=@hasPosition AND reuse_name=@reuse)
+                """, new { hasTimes = version >= 12, hasPosition = version >= 13, reuse = version >= 14 }))
                 throw new Exception("Earlier archive versions must restore their supported visit changes.");
             await sql.ExecuteAsync(
                 "TRUNCATE garmin_account,sources,entries,analysis_experiments,route_points,screen_intervals,google_timeline_records CASCADE"

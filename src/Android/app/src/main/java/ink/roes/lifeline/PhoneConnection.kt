@@ -99,7 +99,7 @@ internal object MobileApi {
     fun locationMonth(origin: String, token: String, month: java.time.LocalDate) =
         request(origin, "location-history/month?month=$month", null, token, 8192)
     fun locationSearch(origin: String, token: String, criteria: JSONObject) =
-        request(origin, "location-history/search?fullHistory=true", criteria, token, 512 * 1024)
+        request(origin, "location-history/search?fullHistory=true&includeManual=true", criteria, token, 512 * 1024)
     fun mapOffer(origin: String, token: String) = request(origin, "offline-map", null, token, 4096)
     fun exclusions(origin: String, token: String, after: java.util.UUID?) =
         request(origin, "routes/exclusions" + (after?.let { "?after=$it" } ?: ""), null, token, 32768)

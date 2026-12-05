@@ -47,6 +47,9 @@ class ServerLocationMapTest {
                 {"position":{"latitude":52,"longitude":5},"gapBefore":true},
                 {"position":{"latitude":52.025,"longitude":5.02}}]}},
               {"id":"c","kind":"position","startMs":1729988400000,"endMs":1729988400000,"latitude":52,"longitude":5}
+            ],"manualVisits":[
+              {"id":"80babdb8-0703-4f69-bee0-8a383546ac71","name":"Fixture manual stop",
+               "startMs":"1729988200000","endMs":"1729988300000","latitude":52.01,"longitude":5.04}
             ],"phone":[
               {"deviceId":"d","sessionId":"route","observedAt":1729988000001,"latitude":52,"longitude":5},
               {"deviceId":"d","sessionId":"route","observedAt":1729988000002,"latitude":52.05,"longitude":5,"gapBefore":true},
@@ -70,6 +73,13 @@ class ServerLocationMapTest {
         assertEquals(1729988610000L, stop.departureBeforeMs)
         assertEquals(HistoryCoordinate(52.0, 5.0), stop.paths.single().single())
         assertTrue(report.intervals.single { it.kind == HistoryKind.PHONE_GAP }.paths.isEmpty())
+        val manual = report.intervals.single { it.kind == HistoryKind.MANUAL_VISIT }
+        assertEquals("manual-80babdb807034f69bee08a383546ac71", manual.id)
+        assertEquals("Fixture manual stop", manual.name)
+        assertEquals(1729988200000L, manual.displayStart)
+        assertEquals(1729988300000L, manual.displayEnd)
+        assertEquals(HistoryCoordinate(52.01, 5.04), manual.displayPaths.single().single())
+        assertNull(manual.visitId)
     }
 
     @Test
@@ -165,6 +175,15 @@ class ServerLocationMapTest {
                 assertEquals("Europe/Amsterdam", report.zone.id)
                 assertTrue(report.intervals.any { it.name == "Fixture meeting point" && it.paths.size == 1 })
                 assertTrue(report.intervals.any { it.kind == HistoryKind.PHONE })
+                if (args.getString("expectManual") == "true") runBlocking {
+                    val manual = report.intervals.single { it.kind == HistoryKind.MANUAL_VISIT }
+                    val found = (loadServerPlaceSearch(phone, "manual garden", null, null, null)
+                        as ServerLocationState.Data).report
+                    assertEquals(manual.id, found.visits.single().id)
+                    val month = (loadServerLocationMonth(phone, day.withDayOfMonth(1))
+                        as ServerLocationState.Data).report
+                    assertTrue(month.single { it.day == day.dayOfMonth }.manual)
+                }
                 if (args.getString("expectActivities") == "true") {
                     assertEquals(2, report.intervals.count { it.kind == HistoryKind.PHONE_STOP && it.paths.size == 1 })
                     assertTrue(report.intervals.any { it.kind == HistoryKind.PHONE_TRIP && it.paths.single().size >= 3 })

@@ -9,7 +9,7 @@ import VectorTileLayer from "ol/layer/VectorTile.js";
 import Point from "ol/geom/Point.js";
 import LineString from "ol/geom/LineString.js";
 import { fromLonLat, toLonLat } from "ol/proj.js";
-import { createEmpty, extend, isEmpty } from "ol/extent.js";
+import { boundingExtent, createEmpty, extend, isEmpty } from "ol/extent.js";
 import { defaults as interactions } from "ol/interaction/defaults.js";
 import { Attribution, ScaleLine, Zoom } from "ol/control.js";
 import { Text, Circle, Fill, Stroke, Style } from "ol/style.js";
@@ -22,6 +22,7 @@ import type { Coordinate, LocationItem, LocationKind } from "./locationHistory";
 import "ol/ol.css";
 
 const colors: Record<LocationKind, string> = {
+  "manual-visit": "#8a671b",
   visit: "#176451",
   "google-trip": "#7051a9",
   "google-path": "#6741a4",
@@ -38,7 +39,8 @@ const regularStyles = styles(false),
 function styles(selected: boolean) {
   return Object.fromEntries(
     Object.entries(colors).map(([kind, color]) => {
-      const stop = kind === "visit" || kind === "phone-stop";
+      const stop =
+        kind === "visit" || kind === "phone-stop" || kind === "manual-visit";
       return [
         kind,
         new Style({
@@ -154,7 +156,11 @@ type Props = {
   selected: string | null;
   focus: { id: string } | null;
   select: (id: string) => void;
-  picker?: { save: (coordinate: Coordinate) => void; busy: boolean };
+  picker?: {
+    save: (coordinate: Coordinate) => void;
+    busy: boolean;
+    label?: string;
+  };
 };
 
 export default function LocationMap({
@@ -204,8 +210,9 @@ export default function LocationMap({
     for (const feature of features)
       extend(extent, feature.getGeometry()!.getExtent());
 
+    const initialCenter = project([anchor, 0], anchor);
     const view = new View({
-      center: project([anchor, 0], anchor),
+      center: initialCenter,
       zoom: 3,
       minZoom: 1,
       maxZoom: 19,
@@ -298,6 +305,32 @@ export default function LocationMap({
                 localStyle(feature as RenderFeature, resolution),
             }),
           );
+          const bounds = [
+            header.minLon,
+            header.minLat,
+            header.maxLon,
+            header.maxLat,
+          ];
+          const center = view.getCenter();
+          if (
+            picking &&
+            isEmpty(extent) &&
+            !map.getView().getInteracting() &&
+            view.getZoom() === 3 &&
+            center?.[0] === initialCenter[0] &&
+            center?.[1] === initialCenter[1] &&
+            bounds.every(Number.isFinite) &&
+            header.minLon < header.maxLon &&
+            header.minLat < header.maxLat
+          ) {
+            view.fit(
+              boundingExtent([
+                fromLonLat([header.minLon, header.minLat]),
+                fromLonLat([header.maxLon, header.maxLat]),
+              ]),
+              { padding: [40, 35, 40, 35], maxZoom: 16 },
+            );
+          }
           setDetail("ready");
         })
         .catch(() => {
@@ -359,7 +392,7 @@ export default function LocationMap({
               picker.save([longitude, latitude]);
             }}
           >
-            {labels.locationSaveMapCenter}
+            {picker.label ?? labels.locationSaveMapCenter}
           </button>
         ) : (
           <button

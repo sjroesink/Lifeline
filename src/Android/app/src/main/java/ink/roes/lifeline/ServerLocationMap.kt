@@ -121,7 +121,7 @@ private fun ColumnScope.ServerLocationContent(report: ServerLocationDay, region:
     visit: String?, phone: PhoneConnection, day: LocalDate, onSaved: (String) -> Unit,
     onCorrection: (String, LocalDate) -> Unit, showCredit: () -> Unit) {
     val initial = visit?.let { id -> report.intervals.firstOrNull {
-        it.visitId == id || it.visitName?.id == id || it.tripId == id || it.tripMode?.id == id
+        it.id == id || it.visitId == id || it.visitName?.id == id || it.tripId == id || it.tripMode?.id == id
     } }
     var selected by remember(report, visit) { mutableStateOf(initial?.id) }
     var target by remember(report, visit) { mutableStateOf(initial?.id?.takeIf { initial.displayPaths.isNotEmpty() }) }
@@ -246,6 +246,7 @@ private fun TimelineItem(item: HistoryItem, zone: ZoneId) {
         val source = when (item.kind) {
             HistoryKind.PHONE, HistoryKind.SIMULATION, HistoryKind.PHONE_GAP -> R.string.server_location_phone
             HistoryKind.PHONE_STOP, HistoryKind.PHONE_TRIP -> R.string.server_location_phone_estimate
+            HistoryKind.MANUAL_VISIT -> R.string.server_location_manual_visit
             else -> R.string.server_location_google
         }
         Text(stringResource(source),
@@ -282,7 +283,7 @@ private fun TimelineItem(item: HistoryItem, zone: ZoneId) {
 
 @StringRes
 private fun HistoryItem.titleKey(): Int = when (kind) {
-    HistoryKind.VISIT, HistoryKind.PHONE_STOP -> R.string.server_location_visit
+    HistoryKind.VISIT, HistoryKind.PHONE_STOP, HistoryKind.MANUAL_VISIT -> R.string.server_location_visit
     HistoryKind.GOOGLE_PATH -> R.string.server_location_google_path
     HistoryKind.POSITION -> R.string.server_location_fix
     HistoryKind.PHONE -> R.string.server_location_phone_route

@@ -113,7 +113,7 @@ internal class RouteMapView(context: Context, region: File?) : MapView(context) 
             val order = items.sortedBy { item ->
                 when {
                     item.id == selected -> 3
-                    item.kind == HistoryKind.VISIT || item.kind == HistoryKind.PHONE_STOP -> 2
+                    item.kind.isVisit -> 2
                     item.kind == HistoryKind.PHONE_TRIP -> 1
                     else -> 0
                 }
@@ -150,6 +150,7 @@ internal class RouteMapView(context: Context, region: File?) : MapView(context) 
         val density = resources.displayMetrics.density
         val color = when (kind) {
             HistoryKind.VISIT, HistoryKind.PHONE_STOP -> 0xFF176451
+            HistoryKind.MANUAL_VISIT -> 0xFF8A671B
             HistoryKind.PHONE, HistoryKind.PHONE_TRIP -> 0xFFAA461D
             HistoryKind.SIMULATION, HistoryKind.PHONE_GAP -> 0xFF68717E
             else -> 0xFF6741A4
@@ -176,7 +177,7 @@ internal class RouteMapView(context: Context, region: File?) : MapView(context) 
             val position = points.single()
             val size = when {
                 highlighted -> 8f
-                item.kind == HistoryKind.VISIT || item.kind == HistoryKind.PHONE_STOP -> 6.5f
+                item.kind.isVisit -> 6.5f
                 item.kind == HistoryKind.POSITION -> 3f
                 else -> 4.5f
             }
