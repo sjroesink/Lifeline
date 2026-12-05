@@ -410,6 +410,8 @@ The built-in Natural Earth world map uses bundled data. To add streets, place na
 
 Choose a build from the Protomaps catalog and extract just the area you need with `pmtiles extract <build-url> basemap.new.pmtiles --bbox=<west,south,east,north> --minzoom=5 --maxzoom=14`. Run `pmtiles verify basemap.new.pmtiles`, then move it into the mounted directory as `basemap.pmtiles`. Outside the regional coverage, the world map still shows the recorded locations. Android can display streets offline after you import a Mapsforge region through **Regiokaart**. [PMTiles CLI](https://docs.protomaps.com/pmtiles/cli) · [Mapsforge regions](https://download.mapsforge.org/maps/v5/)
 
+In the web **Locatietijdlijn**, select **Locatiedag downloaden als GeoJSON** to open the day's retained location data in other mapping software. The download combines Google imports, phone traces and manual visits. Properties keep observation times, available source offsets and the distinction between recorded traces and inferred activities. Trips with only endpoints export as separate points. Clock and measurement gaps stay separate, and the file marks an incomplete day with `truncated`. The browser creates the file from a fresh owner-authorized day report. [GeoJSON specification](https://www.rfc-editor.org/rfc/rfc7946#section-3)
+
 ### View the shared location timeline on Android
 
 In the web app, open **Beheer → Gekoppelde telefoons** and enable **Locatiegeschiedenis laten lezen** for the paired phone. This gives that phone read access to imported Google visits and routes and synchronized tracks from all phones. You can turn it off independently of pairing and uploads. The permission is disabled for new and existing devices until you enable it.

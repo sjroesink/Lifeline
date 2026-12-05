@@ -44,6 +44,7 @@ export type LocationItem = {
   sourcePosition?: Coordinate;
   reusedName?: string;
   canReuseName?: boolean;
+  observations?: { at: number; position: Coordinate; gap: boolean }[];
 };
 
 const modes = new Map(Object.entries(labels.googleTravelModes));
@@ -437,6 +438,7 @@ export function locationItems(report: LocationDay) {
         (point) => point.position,
         (point) => point.gap,
       ),
+      observations: points,
     });
   }
 
