@@ -442,6 +442,18 @@ class ServerLocationMapTest {
                     click(app.getString(R.string.google_import_open_day))
                     waitFor(importedDay.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)))
                     waitFor(name)
+                    if (args.getString("expectRecordedDayNavigation") == "true") {
+                        val older = LocalDate.of(2000, 6, 30)
+                        val format = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)
+                        click(app.getString(R.string.server_location_calendar))
+                        click(app.getString(R.string.server_location_previous_recorded_day, older.format(format)))
+                        waitFor(older.format(format))
+                        waitFor(app.getString(R.string.server_location_map))
+                        click(app.getString(R.string.server_location_calendar))
+                        click(app.getString(R.string.server_location_next_recorded_day, importedDay.format(format)))
+                        waitFor(importedDay.format(format))
+                        waitFor(name)
+                    }
                 }
                 signal("visible")
                 runBlocking {

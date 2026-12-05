@@ -6246,6 +6246,12 @@ export interface components {
             month: string;
             zone: string;
         };
+        LocationDayNavigation: {
+            /** Format: date */
+            next: null | string;
+            /** Format: date */
+            previous: null | string;
+        };
         LocationHistoryAccess: {
             enabled: boolean;
         };
@@ -6287,6 +6293,7 @@ export interface components {
             hasLocationCalendar?: boolean;
             localBasemap: boolean;
             manualVisits: components["schemas"]["ManualLocationVisit"][];
+            navigation?: null | components["schemas"]["LocationDayNavigation"];
             phone: components["schemas"]["PhoneLocationPoint"][];
             phoneActivity: components["schemas"]["LocationActivityInterval"][];
             truncated: boolean;

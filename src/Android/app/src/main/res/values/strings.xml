@@ -229,6 +229,8 @@
     <string name="server_location_calendar">Locatiekalender</string>
     <string name="server_location_calendar_previous">Vorige maand</string>
     <string name="server_location_calendar_next">Volgende maand</string>
+    <string name="server_location_previous_recorded_day">← Vorige met gegevens · %1$s</string>
+    <string name="server_location_next_recorded_day">Volgende met gegevens · %1$s →</string>
     <string name="server_location_calendar_phone">Telefoonmetingen</string>
     <string name="server_location_calendar_erased">Gegevens gewist</string>
     <string name="server_location_calendar_empty">Geen locatiegegevens</string>

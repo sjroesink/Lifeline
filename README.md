@@ -369,6 +369,8 @@ Both clients group days in the timeline time zone. If the Google export timestam
 
 Open **Locatiekalender** in the web timeline or tap the calendar icon on the Android **Lifeline-server** map to find days with location history. The markers identify Google data, phone measurements and erasures in the shared timeline time zone. Tap a date to open its map. The marks indicate available evidence and the day view shows the details.
 
+Use **Vorige met gegevens** or **Volgende met gegevens** to jump directly across dates without data. These buttons are on the web day view and at the top of the Android location calendar. Lifeline uses the shared timeline time zone for Google records, actual phone fixes and visits, including manual visits. A time correction can change which day the buttons open. Erased periods and simulated fixes alone do not add destinations.
+
 On the web, choose **Bezoek toevoegen** on any day to record a missed visit. Enter the place name and arrival time, supply a departure time if known, and choose the pin on the map. Web and Android show **Handmatig bezoek** on the map, in the calendar and in **Plek zoeken**. Select the visit on the web to edit it or erase it. Portable archive version 15 preserves manual visits and their deletions. A later erasure also applies when restoring an older archive.
 
 To add, edit or erase a manual visit from the Android **Lifeline-server** map, enable **Handmatige bezoeken laten toevoegen, bewerken en wissen** for that phone under **Beheer → Gekoppelde telefoons**. The app saves the visit directly to your server over LAN or Tailscale. If saving fails, the open editor retains your changes so you can retry. Disabling access to the location timeline also removes the manual visit grant.

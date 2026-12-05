@@ -92,6 +92,12 @@ test("the Google preview shows gaps and opens the first day with new records", a
   await expect(page.getByRole("region", { name: labels.locationTimeline }).getByRole("button", {
     name: /Fixture newly added place/,
   })).toBeVisible();
+  const navigation = page.getByRole("navigation", { name: labels.locationRecordedDays });
+  await navigation.getByRole("button", { name: /Vorige met gegevens/ }).click();
+  await expect(page.getByLabel(labels.timelineDate)).toHaveValue(first);
+  await expect(page.getByRole("button", { name: /Fixture earlier visit/ })).toBeVisible();
+  await navigation.getByRole("button", { name: /Volgende met gegevens/ }).click();
+  await expect(page.getByLabel(labels.timelineDate)).toHaveValue(fresh);
 });
 
 test("the owner adds, finds, edits and erases a missed visit on the map", async ({

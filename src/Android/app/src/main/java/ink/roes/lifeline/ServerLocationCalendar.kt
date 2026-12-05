@@ -39,6 +39,7 @@ private val manualMark = Color(0xFF8A671B)
 @Composable
 internal fun ServerLocationCalendar(
     phone: PhoneConnection, day: LocalDate, lifecycle: Lifecycle,
+    previousRecordedDay: LocalDate?, nextRecordedDay: LocalDate?,
     onDay: (LocalDate) -> Unit, onDismiss: () -> Unit, onAccessLost: (ServerLocationState<Nothing>) -> Unit,
 ) {
     var month by remember { mutableStateOf(day.withDayOfMonth(1).coerceIn(firstMonth, lastMonth)) }
@@ -75,6 +76,13 @@ internal fun ServerLocationCalendar(
         text = {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                val destinationFormat = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)
+                if (previousRecordedDay != null) OutlinedButton(onClick = { onDay(previousRecordedDay) }) {
+                    Text(stringResource(R.string.server_location_previous_recorded_day, previousRecordedDay.format(destinationFormat)))
+                }
+                if (nextRecordedDay != null) OutlinedButton(onClick = { onDay(nextRecordedDay) }) {
+                    Text(stringResource(R.string.server_location_next_recorded_day, nextRecordedDay.format(destinationFormat)))
+                }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = { month = month.minusMonths(1) }, enabled = month > firstMonth) {
                         Icon(painterResource(R.drawable.ic_chevron_left),

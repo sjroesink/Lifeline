@@ -53,6 +53,10 @@ internal sealed class ManualLocationVisitChecks
         var calendar = await owner.GetFromJsonAsync<JsonElement>("location-history/month?month=2019-10-01");
         if (calendar.GetProperty("days").EnumerateArray().Count(day => day.GetProperty("manual").GetBoolean()) != 2)
             throw new Exception("The month marks both local dates of an overnight manual visit.");
+        var firstDay = await owner.GetFromJsonAsync<LocationTimelineDay>("location-history/day?day=2019-10-26");
+        var secondDay = await owner.GetFromJsonAsync<LocationTimelineDay>("location-history/day?day=2019-10-27");
+        if (firstDay?.Navigation?.Next != new DateOnly(2019, 10, 27) || secondDay?.Navigation?.Previous != new DateOnly(2019, 10, 26))
+            throw new Exception("Day navigation includes both dates of a manual visit spanning midnight and the clock change.");
     }
 
     internal async Task Erase(HttpClient owner)

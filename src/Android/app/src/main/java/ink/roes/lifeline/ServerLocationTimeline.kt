@@ -98,6 +98,8 @@ internal data class ServerLocationDay(
     val canReuseVisitNames: Boolean,
     val hasLocationCalendar: Boolean,
     val canManageManualVisits: Boolean,
+    val previousRecordedDay: LocalDate?,
+    val nextRecordedDay: LocalDate?,
 ) {
     companion object {
         fun read(day: LocalDate, body: JSONObject): ServerLocationDay {
@@ -194,11 +196,14 @@ internal data class ServerLocationDay(
                     travelEstimate = row.optJSONObject("travelEstimate")?.let(TravelEstimateInfo::read),
                     sourceOffsets = row.offsets())
             }
+            val navigation = body.optJSONObject("navigation")
             return ServerLocationDay(zone, intervals.sortedWith(compareBy(HistoryItem::displayStart, HistoryItem::id)),
                 positions, body.optBoolean("truncated"), body.optBoolean("canEditVisitNames"),
                 body.optBoolean("canEditLocationCorrections"), body.optBoolean("canEditVisitPosition"),
                 body.optBoolean("canReuseVisitNames"), body.optBoolean("hasLocationCalendar"),
-                body.optBoolean("canManageManualVisits"))
+                body.optBoolean("canManageManualVisits"),
+                navigation?.text("previous")?.let(LocalDate::parse)?.takeIf { it < day },
+                navigation?.text("next")?.let(LocalDate::parse)?.takeIf { it > day })
         }
 
         private data class TrackSample(val kind: HistoryKind, val at: Long, val point: HistoryCoordinate, val gap: Boolean)

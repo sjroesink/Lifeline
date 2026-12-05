@@ -381,7 +381,8 @@ static class GoogleTimelineDeviceChecks
             if (mismatch.StatusCode != HttpStatusCode.BadRequest)
                 throw new Exception("A place cursor cannot be reused with different filters.");
         var selected = (await api.GetFromJsonAsync<LocationTimelineDay>($"location-history/day?day=2002-01-10&visit={overnightMatch.Id}"))!;
-        if (selected.Google.First().Id != overnightMatch.Id || selected.Google.First().Latitude != 52)
+        if (selected.Google.First().Id != overnightMatch.Id || selected.Google.First().Latitude != 52 ||
+            selected.Navigation != new LocationDayNavigation(new(2002, 1, 9), new(2002, 1, 11)))
             throw new Exception("Opening a search result must prioritize its exact visit and map evidence.");
         (await api.PostAsJsonAsync("routes/erase", new RoutePeriod(day, day))).EnsureSuccessStatusCode();
         if ((await Search(query)).Visits.Count != 0)
@@ -416,6 +417,9 @@ static class GoogleTimelineDeviceChecks
             (await Day(api, "2002-01-12")).Records.Single().StartMs != named.StartMs ||
             movedMatch.Day != new DateOnly(2002, 1, 12) || movedMatch.StartMs != laterArrival)
             throw new Exception("An imported visit moves on the calendar and in search while retaining its source times.");
+        var afterErasure = (await api.GetFromJsonAsync<LocationTimelineDay>("location-history/day?day=2002-01-09"))!;
+        if (afterErasure.Navigation?.Next != new DateOnly(2002, 1, 12))
+            throw new Exception("Location day navigation must skip the erased date and use the new date of a corrected Google visit.");
         if (matches.Count != 2 || matches[0].Day != new DateOnly(2002, 1, 13))
             throw new Exception("Place search finds later visits to the same explicit Google place.");
         await CheckRepeatedGoogleVisit(api, "Fixture retained alias");

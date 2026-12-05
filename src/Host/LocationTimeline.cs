@@ -12,7 +12,7 @@ internal sealed record PhoneLocationPoint(Guid Id, Guid DeviceId, Guid SessionId
 internal sealed record LocationTimelineDay(DateOnly Day, string Zone, bool LocalBasemap,
     IReadOnlyList<GoogleTimelineRecord> Google, IReadOnlyList<PhoneLocationPoint> Phone,
     IReadOnlyList<LocationActivityInterval> PhoneActivity, bool Truncated, bool CanEditVisitNames, bool CanEditLocationCorrections,
-    IReadOnlyList<ManualLocationVisit> ManualVisits, bool CanManageManualVisits = false)
+    IReadOnlyList<ManualLocationVisit> ManualVisits, bool CanManageManualVisits = false, LocationDayNavigation? Navigation = null)
 {
     public bool CanEditVisitPosition => CanEditLocationCorrections;
     public bool CanReuseVisitNames => CanEditVisitNames;
@@ -51,7 +51,7 @@ internal static class LocationTimeline
     {
         await using var c = await db.OpenConnectionAsync(ct);
         await using var tx = await c.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
-        var report = await Read(day, visit, zone, BasemapFile(cfg).Exists, true, true, c, tx, ct);
+        var report = await Read(day, visit, zone, BasemapFile(cfg).Exists, true, true, c, tx, ct, includeNavigation: true);
         await tx.CommitAsync(ct);
         return report with { CanManageManualVisits = true };
     }
@@ -64,14 +64,14 @@ internal static class LocationTimeline
         var grant = await MobileDevices.Access(context, c, tx);
         if (grant == null) return Results.Unauthorized();
         if (!grant.LocationHistoryAccess) return Results.StatusCode(403);
-        var report = await Read(day, visit, zone, false, grant.LocationNameEdit, grant.LocationCorrectionEdit, c, tx, ct);
+        var report = await Read(day, visit, zone, false, grant.LocationNameEdit, grant.LocationCorrectionEdit, c, tx, ct, includeNavigation: true);
         await tx.CommitAsync(ct);
         return Results.Ok(report with { CanManageManualVisits = grant.LocationManualEdit });
     }
 
     internal static async Task<LocationTimelineDay> Read(DateOnly day, string? visit, TimeZoneInfo zone,
         bool localBasemap, bool canEditNames, bool canEditCorrections,
-        NpgsqlConnection c, NpgsqlTransaction tx, CancellationToken ct)
+        NpgsqlConnection c, NpgsqlTransaction tx, CancellationToken ct, bool includeNavigation = false)
     {
         if (visit != null && !LocationSearch.IsVisitId(visit) && !LocationSearch.IsPhoneStopId(visit) &&
             !LocationVisitNames.IsNameId(visit) && ManualLocationVisits.FocusId(visit) == null)
@@ -102,7 +102,8 @@ internal static class LocationTimeline
             phone.Count > MaxPhonePoints ? phone.Take(MaxPhonePoints).Select(point => point with { GapBefore = true }).ToArray() : phone,
             LocationActivity.Infer(truncated ? [] : phones, names, modes, start, end, places),
             google.Truncated || truncated || placeOverflow || manualTruncated,
-            canEditNames, canEditCorrections, manualVisits);
+            canEditNames, canEditCorrections, manualVisits,
+            Navigation: includeNavigation ? await LocationDayNavigation.Read(start, end, zone, c, tx, ct) : null);
     }
 
     internal static async Task<IReadOnlyList<LocationActivityInterval>> ReadPhoneStops(DateOnly day, TimeZoneInfo zone,

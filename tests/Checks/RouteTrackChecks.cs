@@ -76,7 +76,8 @@ static class RouteTrackChecks
         {
             var shared = (await mobileResponse.Content.ReadFromJsonAsync<LocationTimelineDay>())!;
             Check(mobileResponse.Headers.CacheControl?.NoStore == true && !shared.LocalBasemap
-                && shared.Zone == timeline.Zone && shared.Phone.SequenceEqual(timeline.Phone),
+                && shared.Zone == timeline.Zone && shared.Phone.SequenceEqual(timeline.Phone)
+                && shared.Navigation == timeline.Navigation && shared.Navigation is { Previous: null, Next: null },
                 "An enabled phone reads the same private time and location data as the web timeline.");
         }
         var writePermission = $"mobile-devices/{deviceId}/location-name-edit";
@@ -228,6 +229,9 @@ static class RouteTrackChecks
         var month = (await phone.GetFromJsonAsync<LocationCalendarMonth>("/api/mobile/v1/location-history/month?month=2026-04-01"))!;
         if (month.Days[4] is not { Day: 5, Phone: true } || month.Days[5] is not { Day: 6, Phone: true })
             throw new Exception("The calendar finds both retained GPS evidence and a visit moved onto a day without a GPS fix.");
+        var neighboring = (await phone.GetFromJsonAsync<LocationTimelineDay>("/api/mobile/v1/" + reportPath + day))!.Navigation;
+        if (neighboring != new LocationDayNavigation(new(2026, 4, 4), new(2026, 4, 6)))
+            throw new Exception("Mobile navigation finds recorded points and a corrected visit on a day without a GPS fix.");
         var modeEdit = new TripModeEdit(new(2026, 4, 5), trip.Id, "IN_TRAIN", null);
         using (var invalid = await phone.PostAsJsonAsync(mobileMode, modeEdit with { Mode = "other" }))
             if (invalid.StatusCode != HttpStatusCode.BadRequest)

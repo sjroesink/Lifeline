@@ -17,6 +17,10 @@ import labels from "./locales/nl.json";
 const LocationMap = lazy(() => import("./LocationMap"));
 const LocationPositionEditor = lazy(() => import("./LocationPositionEditor"));
 const ManualVisitEditor = lazy(() => import("./ManualVisitEditor"));
+const navigationDate = new Intl.DateTimeFormat("nl-NL", {
+  dateStyle: "medium",
+  timeZone: "UTC",
+});
 type VisitTarget = { id: string; day: string };
 
 export function LocationTimeline({
@@ -32,26 +36,24 @@ export function LocationTimeline({
     setTarget({ ...match });
     chooseDay(match.day);
   }
+  function openDay(date: string) {
+    setTarget(undefined);
+    chooseDay(date);
+  }
   return (
     <section
       className="panel location-timeline"
       aria-label={labels.locationTimeline}
     >
       <h2>{labels.locationTimeline}</h2>
-      <LocationCalendar
-        day={day}
-        revision={manualRevision}
-        chooseDay={(date) => {
-          setTarget(undefined);
-          chooseDay(date);
-        }}
-      />
+      <LocationCalendar day={day} revision={manualRevision} chooseDay={openDay} />
       <LocationSearch key={manualRevision} open={openVisit} />
       <LocationDayContent
         key={day}
         day={day}
         target={target?.day === day ? target : undefined}
         openVisit={openVisit}
+        chooseDay={openDay}
         manualChanged={(next) => {
           if (next) openVisit(next);
           else setTarget(undefined);
@@ -66,11 +68,13 @@ function LocationDayContent({
   day,
   target,
   openVisit,
+  chooseDay,
   manualChanged,
 }: {
   day: string;
   target?: VisitTarget;
   openVisit: (target: VisitTarget) => void;
+  chooseDay: (day: string) => void;
   manualChanged: (target?: VisitTarget) => void;
 }) {
   const [report, setReport] = useState<LocationDay>();
@@ -182,6 +186,7 @@ function LocationDayContent({
     !!chosen?.visitId &&
     report.canEditVisitPosition &&
     editingPosition === chosen.id;
+  const { previous, next } = report.navigation ?? {};
   function displayTime(start: number, end: number) {
     const first = date.format(start),
       last = date.format(end);
@@ -196,6 +201,29 @@ function LocationDayContent({
 
   return (
     <div ref={markerSelection}>
+      {!picking && (previous || next) && (
+        <nav
+          className="location-day-navigation"
+          aria-label={labels.locationRecordedDays}
+        >
+          {previous && (
+            <button type="button" onClick={() => chooseDay(previous)}>
+              {labels.locationPreviousRecordedDay.replace(
+                "{date}",
+                navigationDate.format(new Date(`${previous}T00:00:00Z`)),
+              )}
+            </button>
+          )}
+          {next && (
+            <button type="button" onClick={() => chooseDay(next)}>
+              {labels.locationNextRecordedDay.replace(
+                "{date}",
+                navigationDate.format(new Date(`${next}T00:00:00Z`)),
+              )}
+            </button>
+          )}
+        </nav>
+      )}
       {!picking && report.manualVisits && (
         <button type="button" onClick={() => setManualEditor({})}>
           {labels.locationAddManualVisit}

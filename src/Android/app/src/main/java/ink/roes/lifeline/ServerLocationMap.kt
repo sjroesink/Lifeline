@@ -97,7 +97,8 @@ internal fun ColumnScope.ServerLocationMap(
             search = false
             state = denied
         })
-        if (calendar) ServerLocationCalendar(phone, day, lifecycle, onDay = { next ->
+        if (calendar) ServerLocationCalendar(phone, day, lifecycle, current.report.previousRecordedDay,
+            current.report.nextRecordedDay, onDay = { next ->
             calendar = false
             editedVisit = null
             if (next == day) refresh++
