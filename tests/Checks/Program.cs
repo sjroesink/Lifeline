@@ -365,6 +365,8 @@ try
         http.DefaultRequestHeaders.Add("X-Life-Request", "1");
         using (var anonymousPlan = await http.PostAsJsonAsync("ai/question-plan", new QuestionPlanRequest("fixture", ["sensor"])))
             Check(anonymousPlan.StatusCode == HttpStatusCode.Unauthorized, "question planning requires the owner session");
+        using (var anonymousCorrelationPlan = await http.PostAsJsonAsync("ai/correlation-plan", new QuestionPlanRequest("fixture", ["sensor", "recovery"])))
+            Check(anonymousCorrelationPlan.StatusCode == HttpStatusCode.Unauthorized, "correlation planning requires the owner session");
         Check((await http.GetAsync("openapi/v1.json")).StatusCode == HttpStatusCode.Unauthorized,
             "owner API contract requires a signed-in session");
         (await http.PostAsJsonAsync("login", new { password })).EnsureSuccessStatusCode();

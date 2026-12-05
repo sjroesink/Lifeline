@@ -4,27 +4,15 @@ import type { components } from "./owner-api";
 import labels from "./locales/nl.json";
 import type { ClockWindow } from "./questionClock";
 import { ShareReport } from "./ReportApproval";
+import { measurementSearchTerms, questionWords, rankQuestionChoices } from "./questionChoices";
 
 type Summary = components["schemas"]["SeriesPeriodSummary"];
 type Operation = keyof typeof labels.seriesOperations;
 const operations = Object.keys(labels.seriesOperations) as Operation[];
-const words = (value: string) => value.normalize("NFKD").replace(/\p{M}/gu, "")
-  .toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
 
 export function seriesOperations(query: string) {
-  const phrase = " " + words(query).join(" ") + " ";
+  const phrase = " " + questionWords(query).join(" ") + " ";
   return operations.filter(op => labels.seriesOperationWords[op].some(word => phrase.includes(" " + word + " ")));
-}
-
-function rankedSeries(series: SeriesDescriptor[], query: string) {
-  const terms = new Set(words(query).filter(w => !labels.questionStopWords.includes(w) && w.length > 1));
-  const synonyms: Record<string, string> = labels.seriesMetricWords;
-  const units: Record<string, string> = labels.seriesUnitWords;
-  return series.map(s => {
-    const names = new Set(words([seriesLabel(s), s.metric, synonyms[s.metric], units[s.unit]].join(" ")));
-    const score = [...terms].filter(term => names.has(term)).length;
-    return { s, key: seriesKey(s), label: seriesLabel(s), score };
-  }).sort((a, b) => b.score - a.score || a.label.localeCompare(b.label, "nl") || a.key.localeCompare(b.key));
 }
 
 type Period = { from: string; to: string; days: number; zone: string; clock: ClockWindow; caption: string };
@@ -60,7 +48,7 @@ export function SeriesQuestion({ query, modelQuestion, inferred, ...period }: Pe
 function QuestionForm({ series, query, modelQuestion, inferred, plannerAvailable, from, to, days, zone, clock, caption }: Period & {
   series: SeriesDescriptor[]; query: string; modelQuestion: string; inferred: Operation[]; plannerAvailable: boolean;
 }) {
-  const choices = rankedSeries(series, query);
+  const choices = rankQuestionChoices(series.map(s => ({ s, key: seriesKey(s), label: seriesLabel(s), searchTerms: measurementSearchTerms(s) })), query);
   const top = choices[0];
   const [selected, setSelected] = useState(top?.score > 0 && top.score !== choices[1]?.score ? top.key : "");
   const [op, setOp] = useState<Operation | "">(inferred.length === 1 ? inferred[0] : "");

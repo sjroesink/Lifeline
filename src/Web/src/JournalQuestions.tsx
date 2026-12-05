@@ -274,7 +274,7 @@ export function JournalQuestions({
       {selection === "nutrition" && <MealNutrition end={day} days={days} query={period.search} onDay={onDay} />}
       {selection === "training" && <TrainingRecovery day={day} days={days} />}
       {selection === "correlation" && (
-        <CorrelationExplorer day={day} days={days} />
+        <CorrelationExplorer day={day} days={days} modelQuestion={clock.valid && !clock.caption ? query.trim() : ""} />
       )}
       {selection === "temperature" && (
         <BedroomTemperature day={day} days={days} />

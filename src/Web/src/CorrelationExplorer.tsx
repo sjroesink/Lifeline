@@ -1,6 +1,8 @@
-import { useEffect, useState } from "react";
-import { api, seriesKey, seriesLabel, type SeriesDescriptor } from "./data";
+import { useEffect, useRef, useState } from "react";
+import { api, dayShift, ownerApi, requireData, seriesKey, seriesLabel, type SeriesDescriptor } from "./data";
 import labels from "./locales/nl.json";
+import { measurementSearchTerms, rankQuestionChoices } from "./questionChoices";
+import type { components } from "./owner-api";
 
 const names = {
   sleep: labels.sleepDuration,
@@ -10,6 +12,8 @@ const names = {
 };
 const units = { sleep: "min", hrv: "ms", rest: "bpm", score: labels.scoreUnit };
 type Metric = keyof typeof names;
+type AxisOption = { key: string; label: string; axis: string; searchTerms: string; request: components["schemas"]["CorrelationAxis"] };
+const lags = Array.from({ length: 8 }, (_, index) => index);
 type Cell = {
   x: Metric;
   y: Metric;
@@ -53,24 +57,28 @@ function useReport<T>(path: string, body?: string) {
 export function CorrelationExplorer({
   day,
   days,
+  modelQuestion,
 }: {
   day: string;
   days: number;
+  modelQuestion: string;
 }) {
   const [lag, setLag] = useState(0);
   const [[x, y], select] = useState<[string, string]>(["sleep", "hrv"]);
   const catalog = useReport<SeriesDescriptor[]>("/series");
-  const options = [
+  const options: AxisOption[] = [
     ...(Object.keys(names) as Metric[]).map((metric) => ({
       key: metric,
       label: names[metric],
       axis: names[metric] + " (" + units[metric] + ")",
+      searchTerms: [names[metric], ...labels.baselineMetricTerms[metric]].join(" "),
       request: { recovery: metric },
     })),
     ...(catalog?.value ?? []).map((s) => ({
       key: seriesKey(s),
       label: seriesLabel(s),
       axis: s.metric + (s.unit ? " (" + s.unit + ")" : ""),
+      searchTerms: measurementSearchTerms(s),
       request: {
         source: s.source,
         dataset: s.dataset,
@@ -102,13 +110,15 @@ export function CorrelationExplorer({
     <section>
       <h3>{labels.correlationMatrix}</h3>
       <p>{labels.correlationDirection}</p>
+      {modelQuestion && catalog?.value && <CorrelationSuggestion question={modelQuestion} options={options} day={day} days={days}
+        apply={({ first, second, lag }) => { select([first.key, second.key]); setLag(lag); }} />}
       <label>
         {labels.lagDays}
         <select
           value={lag}
           onChange={(event) => setLag(Number(event.target.value))}
         >
-          {Array.from({ length: 8 }, (_, i) => (
+          {lags.map(i => (
             <option key={i} value={i}>
               {i}
             </option>
@@ -223,6 +233,68 @@ export function CorrelationExplorer({
       )}
     </section>
   );
+}
+
+type SuggestedCorrelation = { first: AxisOption; second: AxisOption; lag: number };
+
+function CorrelationSuggestion({ question, options, day, days, apply }: {
+  question: string; options: AxisOption[]; day: string; days: number; apply: (plan: SuggestedCorrelation) => void;
+}) {
+  const [available, setAvailable] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const [proposal, setProposal] = useState<SuggestedCorrelation>();
+  const request = useRef<AbortController | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    ownerApi.GET("/api/v1/ai/question-plan", { signal: controller.signal }).then(({ data }) => {
+      if (!controller.signal.aborted) setAvailable(data?.available === true);
+    }).catch(() => { if (!controller.signal.aborted) setAvailable(false); });
+    return () => { controller.abort(); request.current?.abort(); };
+  }, []);
+  if (!available) return null;
+
+  async function propose() {
+    const candidates = rankQuestionChoices(options, question).slice(0, 24);
+    const controller = new AbortController();
+    request.current = controller;
+    setBusy(true); setMessage(""); setProposal(undefined);
+    try {
+      const { first, second, lag } = requireData(await ownerApi.POST("/api/v1/ai/correlation-plan", {
+        params: { header: { "X-Life-Request": "1" } },
+        body: { question, candidates: candidates.map(choice => choice.label.slice(0, 140)) },
+        signal: controller.signal,
+      }));
+      if (controller.signal.aborted) return;
+      if (typeof first === "number" && typeof second === "number" && typeof lag === "number"
+        && first !== second && candidates[first] && candidates[second] && lags.includes(lag)) {
+        setProposal({ first: candidates[first], second: candidates[second], lag });
+      } else {
+        setMessage(labels.correlationPlannerUnclear);
+      }
+    } catch {
+      if (!controller.signal.aborted) setMessage(labels.seriesPlannerError);
+    } finally {
+      if (!controller.signal.aborted) setBusy(false);
+    }
+  }
+
+  return <div>
+    <p>{labels.seriesPlannerPrivacy}</p>
+    <button type="button" disabled={busy || question.length > 800} onClick={propose}>{labels.correlationPlannerAction}</button>
+    {busy && <p role="status">{labels.correlationPlannerWorking}</p>}
+    {message && <p role="status">{message}</p>}
+    {proposal && <div aria-live="polite">
+      <h4>{labels.correlationPlannerReview}</h4>
+      <dl>
+        <div><dt>{labels.firstMetric}</dt><dd>{proposal.first.label}</dd></div>
+        <div><dt>{labels.secondMetric}</dt><dd>{proposal.second.label}</dd></div>
+        <div><dt>{labels.lagDays}</dt><dd>{proposal.lag}</dd></div>
+        <div><dt>{labels.questionPeriod}</dt><dd>{dayShift(day, 1 - days)} – {day}</dd></div>
+      </dl>
+      <button type="button" onClick={() => { apply(proposal); setProposal(undefined); }}>{labels.correlationPlannerApply}</button>
+    </div>}
+  </div>;
 }
 
 function Scatter({ points, x, y }: { points: Point[]; x: string; y: string }) {

@@ -6,6 +6,7 @@ namespace Life;
 
 static class Correlations
 {
+    internal const int MaximumLag = 7;
     const string Method = "spearman-calendar-v2";
 
     record Pair(DateOnly XDay, DateOnly YDay, double X, double Y);
@@ -137,7 +138,7 @@ static class Correlations
 
     static void ValidateRange(int days, int lag)
     {
-        if (days is < 7 or > 366 || lag is < 0 or > 7)
+        if (days is < 7 or > 366 || lag is < 0 or > MaximumLag)
             throw new ArgumentException("Select 7 to 366 days and a lag between 0 and 7 days.");
     }
 

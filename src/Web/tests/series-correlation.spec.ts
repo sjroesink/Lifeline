@@ -56,3 +56,45 @@ test("a chosen source stays selected when the lag changes and the matrix restore
   await expect(x).toHaveValue("hrv");
   await expect(y).toHaveValue("rest");
 });
+
+test("Ollama proposes ordered axes and a delay without running the proposed correlation before review", async ({ page }) => {
+  const sensor = {
+    source: "00000000-0000-4000-8000-000000000033", label: "Temperatuur testkamer", metric: "environment",
+    dataset: "history", unit: "°C", first: "2024-01-01", last: "2024-11-30",
+  };
+  const sensorLabel = "Temperatuur testkamer · environment · °C · history";
+  await page.route("**/api/v1/series", route => route.fulfill({ json: [sensor] }));
+  await page.route("**/api/v1/ai/question-plan", route => route.fulfill({ json: { available: true } }));
+  const sent: { question: string; candidates: string[] }[] = [];
+  await page.route("**/api/v1/ai/correlation-plan", route => {
+    const body = route.request().postDataJSON();
+    sent.push(body);
+    return route.fulfill({ json: { first: body.candidates.indexOf(sensorLabel), second: body.candidates.indexOf(labels.nightHrv), lag: 2 } });
+  });
+  const calculated: { x: { source?: string } }[] = [];
+  await page.route("**/api/v1/analyses/series-correlation", route => {
+    calculated.push(route.request().postDataJSON());
+    return route.continue();
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: labels.insights, exact: true }).click();
+  const question = "Hoe hangt de temperatuur in de testkamer samen met HRV twee dagen later in oktober 2024?";
+  await page.getByRole("searchbox", { name: labels.findQuestion }).fill(question);
+  await page.getByRole("button", { name: labels.correlationQuestion }).click();
+  const suggest = page.getByRole("button", { name: labels.correlationPlannerAction });
+  await expect(suggest).toBeEnabled();
+  expect(sent).toHaveLength(0);
+  await suggest.click();
+  await expect(page.getByRole("heading", { name: labels.correlationPlannerReview })).toBeVisible();
+  expect(sent).toEqual([{ question, candidates: expect.arrayContaining([sensorLabel, labels.nightHrv]) }]);
+  expect(sent[0].candidates).not.toContain(sensor.source);
+  expect(calculated.filter(call => call.x.source === sensor.source)).toHaveLength(0);
+  const response = page.waitForResponse(item => item.url().endsWith("/analyses/series-correlation")
+    && item.request().postDataJSON().x.source === sensor.source);
+  await page.getByRole("button", { name: labels.correlationPlannerApply }).click();
+  const applied = await response;
+  expect(applied.ok()).toBe(true);
+  expect(applied.request().postDataJSON()).toEqual({ x: { source: sensor.source, dataset: "history", metric: "environment", unit: "°C" },
+    y: { recovery: "hrv" }, end: "2024-10-31", days: 31, lag: 2 });
+  await expect(page.getByRole("heading", { name: sensorLabel + " → " + labels.nightHrv })).toBeVisible();
+});

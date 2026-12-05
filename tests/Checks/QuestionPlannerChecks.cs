@@ -72,7 +72,56 @@ static class QuestionPlannerChecks
             if (response.StatusCode != HttpStatusCode.BadGateway)
                 throw new Exception("Invalid model proposals must be rejected.");
         }
+        const string correlationEndpoint = "ai/correlation-plan";
+        var correlationQuestion = new QuestionPlanRequest("Hangen de temperatuur en de HRV twee dagen later samen?", ["Nachtelijke HRV", "Temperatuur testkamer"]);
+        model.Output = """{"first":0,"second":1,"firstQuote":"temperatuur","secondQuote":"HRV"}""";
+        using (var response = await http.PostAsJsonAsync(correlationEndpoint, correlationQuestion))
+        {
+            var proposal = await response.Content.ReadFromJsonAsync<CorrelationQuestionPlan>();
+            using var prompt = JsonDocument.Parse(model.Requests.Last().GetProperty("messages")[1].GetProperty("content").GetString()!);
+            if (proposal != new CorrelationQuestionPlan(1, 0, 2)
+                || !prompt.RootElement.EnumerateObject().Select(property => property.Name).SequenceEqual(["question", "candidates"]))
+                throw new Exception("Correlation proposals must preserve direction without sharing any measurements.");
+        }
+        model.Output = """{"first":0,"second":1,"firstQuote":"HRV","secondQuote":"temperatuur"}""";
+        using (var response = await http.PostAsJsonAsync(correlationEndpoint, correlationQuestion with { Question = "Hangt HRV samen met de temperatuur van de vorige dag?" }))
+            if (await response.Content.ReadFromJsonAsync<CorrelationQuestionPlan>() != new CorrelationQuestionPlan(1, 0, 1))
+                throw new Exception("A preceding-day phrase must reorder axes for the calendar-day report.");
+        using (var response = await http.PostAsJsonAsync(correlationEndpoint, correlationQuestion with { Question = "Hangen temperatuur en twee dagen later HRV samen?" }))
+            if (await response.Content.ReadFromJsonAsync<CorrelationQuestionPlan>() != new CorrelationQuestionPlan(1, 0, 2))
+                throw new Exception("A delay before the related measurement must attach to that measurement.");
+        using (var response = await http.PostAsJsonAsync(correlationEndpoint, correlationQuestion with { Candidates = ["Test", "test"] }))
+            if (await response.Content.ReadFromJsonAsync<CorrelationQuestionPlan>() != new CorrelationQuestionPlan(null, null, null))
+                throw new Exception("An indistinguishable correlation axis must remain unselected.");
+        model.Output = """{"first":-1,"second":-1,"firstQuote":"","secondQuote":""}""";
+        using (var response = await http.PostAsJsonAsync(correlationEndpoint, correlationQuestion))
+            if (await response.Content.ReadFromJsonAsync<CorrelationQuestionPlan>() != new CorrelationQuestionPlan(null, null, null))
+                throw new Exception("Unsupported correlation questions must remain unselected.");
+        foreach (var invalid in new[] { """{"first":1,"second":1,"firstQuote":"temperatuur","secondQuote":"HRV"}""",
+            """{"first":1,"second":2,"firstQuote":"temperatuur","secondQuote":"HRV"}""",
+            """{"first":-1,"second":0,"firstQuote":"temperatuur","secondQuote":"HRV"}""",
+            """{"first":1,"second":0,"firstQuote":"temperatuur","secondQuote":"HRV","rho":1}""" })
+        {
+            model.Output = invalid;
+            using var response = await http.PostAsJsonAsync(correlationEndpoint, correlationQuestion);
+            if (response.StatusCode != HttpStatusCode.BadGateway)
+                throw new Exception("Invalid correlation proposals must be rejected before calculation.");
+        }
+        model.Output = """{"first":1,"second":0,"firstQuote":"Fictieve sensor","secondQuote":"HRV"}""";
+        using (var unquoted = await http.PostAsJsonAsync(correlationEndpoint, correlationQuestion))
+            if (await unquoted.Content.ReadFromJsonAsync<CorrelationQuestionPlan>() != new CorrelationQuestionPlan(null, null, null))
+                throw new Exception("An invented source quote must not select a correlation.");
+        model.Output = """{"first":1,"second":0,"firstQuote":"Temperatuur testkamer","secondQuote":"Nachtelijke HRV"}""";
+        using (var echoed = await http.PostAsJsonAsync(correlationEndpoint, correlationQuestion))
+            if (await echoed.Content.ReadFromJsonAsync<CorrelationQuestionPlan>() != new CorrelationQuestionPlan(1, 0, 2))
+                throw new Exception("Echoed labels must resolve to distinctive terms in the original question.");
         int calls = model.Requests.Count;
+        foreach (var unsupported in new[] { "Veroorzaakt temperatuur een hogere HRV?", "Hangen temperatuur en HRV tien dagen later samen?", "Hoe hangen temperatuur en HRV een week later samen?" })
+        {
+            using var response = await http.PostAsJsonAsync(correlationEndpoint, correlationQuestion with { Question = unsupported });
+            if (await response.Content.ReadFromJsonAsync<CorrelationQuestionPlan>() != new CorrelationQuestionPlan(null, null, null))
+                throw new Exception("Unsupported correlation wording must be rejected before inference.");
+        }
         using (var oversized = await http.PostAsJsonAsync(endpoint, input with { Candidates = Enumerable.Repeat("Fixture", 25).ToArray() }))
             if (oversized.StatusCode != HttpStatusCode.BadRequest)
                 throw new Exception("The question planner accepted an oversized catalogue.");
