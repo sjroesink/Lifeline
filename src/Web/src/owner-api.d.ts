@@ -3407,6 +3407,7 @@ export interface paths {
             parameters: {
                 query: {
                     day: string;
+                    visit?: string;
                 };
                 header?: never;
                 path?: never;
@@ -3539,6 +3540,68 @@ export interface paths {
         };
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/location-history/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-Life-Request": "1";
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["LocationSearchQuery"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LocationSearchPage"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Owner sign-in required. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Request header missing or invalid. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
         delete?: never;
         options?: never;
         head?: never;
@@ -5329,6 +5392,29 @@ export interface components {
         };
         LocationHistoryAccess: {
             enabled: boolean;
+        };
+        LocationSearchMatch: {
+            /** Format: date */
+            day: string;
+            /** Format: int64 */
+            endMs: number | string;
+            id: string;
+            name: string;
+            /** Format: int64 */
+            startMs: number | string;
+        };
+        LocationSearchPage: {
+            nextCursor: null | string;
+            visits: components["schemas"]["LocationSearchMatch"][];
+            zone: string;
+        };
+        LocationSearchQuery: {
+            cursor?: null | string;
+            /** Format: date */
+            from?: null | string;
+            term: string;
+            /** Format: date */
+            to?: null | string;
         };
         LocationTimelineDay: {
             /** Format: date */

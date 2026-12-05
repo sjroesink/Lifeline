@@ -133,6 +133,55 @@ static class GoogleTimelineDeviceChecks
         Console.WriteLine("OK Google Android import streams bytes, previews without writes, rejects incomplete input and deduplicates concurrent confirmation");
 
         await SeedTakeout(api);
+        await CheckPlaceSearch(api);
+    }
+
+    static async Task CheckPlaceSearch(HttpClient api)
+    {
+        const string path = "location-history/search";
+        var day = new DateOnly(2002, 1, 10);
+        var lower = new DateTimeOffset(2002, 1, 9, 23, 0, 0, TimeSpan.Zero);
+        var overnight = lower.AddMinutes(-4);
+        static object Visit(DateTimeOffset start, DateTimeOffset end, string name) => new
+        {
+            startTime = start.ToString("O"), endTime = end.ToString("O"),
+            visit = new { topCandidate = new { name, placeLocation = new { latLng = "52°, 5°" } } },
+        };
+        var fixtures = Enumerable.Range(1, 26).Select(index =>
+        {
+            var start = lower.AddMinutes(index * 3);
+            return Visit(start, start.AddMinutes(2), $"Fixture %_ Court {index}");
+        }).Append(Visit(overnight, lower.AddMinutes(1), "Fixture %_ Court overnight"))
+          .Append(Visit(lower.AddHours(3), lower.AddHours(4), "Fixture other Court"))
+          .Append(Visit(lower.AddDays(1), lower.AddDays(1).AddMinutes(2), "Fixture %_ Court next day"));
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(new { semanticSegments = fixtures });
+        var preview = await Upload(api, "preview", bytes);
+        await Upload(api, "import", bytes, preview.Digest);
+        async Task<LocationSearchPage> Search(LocationSearchQuery query)
+        {
+            using var response = await api.PostAsJsonAsync(path, query);
+            response.EnsureSuccessStatusCode();
+            return (await response.Content.ReadFromJsonAsync<LocationSearchPage>())!;
+        }
+
+        var query = new LocationSearchQuery("%_ cOuRt", day, day);
+        var first = await Search(query);
+        var rest = await Search(query with { Cursor = first.NextCursor });
+        if (first.Visits.Count != 25 || first.NextCursor == null || rest.Visits.Count != 2 || rest.NextCursor != null ||
+            first.Visits.Concat(rest.Visits).Select(row => row.Id).Distinct().Count() != 27 ||
+            rest.Visits[^1] is not { Name: "Fixture %_ Court overnight" } overnightMatch ||
+            overnightMatch.Day != day || overnightMatch.StartMs != overnight.ToUnixTimeMilliseconds())
+            throw new Exception("Place search must match a literal name, page without overlap and open an overnight visit within the selected range.");
+        using (var mismatch = await api.PostAsJsonAsync(path, query with { Term = "other", Cursor = first.NextCursor }))
+            if (mismatch.StatusCode != HttpStatusCode.BadRequest)
+                throw new Exception("A place cursor cannot be reused with different filters.");
+        var selected = (await api.GetFromJsonAsync<LocationTimelineDay>($"location-history/day?day=2002-01-10&visit={overnightMatch.Id}"))!;
+        if (selected.Google.First().Id != overnightMatch.Id || selected.Google.First().Latitude != 52)
+            throw new Exception("Opening a search result must prioritize its exact visit and map evidence.");
+        (await api.PostAsJsonAsync("routes/erase", new RoutePeriod(day, day))).EnsureSuccessStatusCode();
+        if ((await Search(query)).Visits.Count != 0)
+            throw new Exception("Erased visits cannot remain discoverable by place name.");
+        Console.WriteLine("OK private place search matches literal names, pages by visit and opens a calendar day across midnight");
     }
 
     static async Task SeedTakeout(HttpClient api)

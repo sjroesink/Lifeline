@@ -55,6 +55,11 @@ static class RouteTrackChecks
         Check((await owner.GetAsync(mobileDay)).StatusCode == HttpStatusCode.Unauthorized
             && (await phone.GetAsync(mobileDay)).StatusCode == HttpStatusCode.Forbidden,
             "Location history requires an explicit read grant in addition to mobile pairing.");
+        const string search = "/api/mobile/v1/location-history/search";
+        var searchQuery = new LocationSearchQuery("Fixture");
+        Check((await owner.PostAsJsonAsync(search, searchQuery)).StatusCode == HttpStatusCode.Unauthorized
+            && (await phone.PostAsJsonAsync(search, searchQuery)).StatusCode == HttpStatusCode.Forbidden,
+            "The same location read grant controls place search.");
         using (var attempt = new HttpRequestMessage(HttpMethod.Put, permission) { Content = JsonContent.Create(new LocationHistoryAccess(true)) })
             Check((await phone.SendAsync(attempt)).StatusCode == HttpStatusCode.Unauthorized,
                 "A paired phone cannot grant itself access to personal location history.");
@@ -70,6 +75,8 @@ static class RouteTrackChecks
         (await owner.PutAsJsonAsync(permission, new LocationHistoryAccess(false))).EnsureSuccessStatusCode();
         Check((await phone.GetAsync(mobileDay)).StatusCode == HttpStatusCode.Forbidden,
             "Revoking a phone's location access blocks further reads immediately.");
+        Check((await phone.PostAsJsonAsync(search, searchQuery)).StatusCode == HttpStatusCode.Forbidden,
+            "Revoked devices cannot find location information through search.");
         var period = new RoutePeriod(new(2026,3,29), new(2026,3,29));
         async Task Erase() => (await owner.PostAsJsonAsync("routes/erase", period)).EnsureSuccessStatusCode();
         await Task.WhenAll(Send(batch), Erase());

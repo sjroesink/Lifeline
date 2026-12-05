@@ -245,6 +245,26 @@ test("the owner imports Google Timeline and selects it alongside a synced phone 
     "true",
   );
   await expect(phoneRoute).toHaveAttribute("aria-pressed", "false");
+  await page.getByLabel(labels.timelineDate).fill("2003-10-27");
+  await expect(report.getByText(labels.locationDayEmpty)).toBeVisible();
+  await report.getByText(labels.locationSearch, { exact: true }).click();
+  await report.getByLabel(labels.locationSearchName).fill("RAILWAY station");
+  await report.getByLabel(labels.locationSearchFrom).fill("2003-10-25");
+  await report.getByLabel(labels.locationSearchTo).fill("2003-10-26");
+  await report
+    .getByRole("button", { name: labels.locationSearchSubmit, exact: true })
+    .click();
+  await report
+    .locator(".location-search")
+    .getByRole("button", { name: new RegExp(locationName) })
+    .click();
+  await expect(page.getByLabel(labels.timelineDate)).toHaveValue(day);
+  await expect(
+    report.locator(
+      "div.location-item-body[aria-current=true], button.location-item-body[aria-pressed=true]",
+    ),
+  ).toContainText(locationName);
+  await expect(map.locator("canvas").first()).toBeVisible();
   expect(outgoing).toEqual([]);
   panel = await openImport();
   await expect(

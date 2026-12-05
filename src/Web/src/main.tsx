@@ -668,7 +668,7 @@ function App() {
                 →
               </button>
             </div>
-            <LocationTimeline key={day} day={day} />
+            <LocationTimeline day={day} chooseDay={pickDay} />
             <section className="panel">
               <div className="section-head">
                 <h2>{labels.nightAndEnvironment}</h2>

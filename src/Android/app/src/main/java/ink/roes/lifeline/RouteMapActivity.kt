@@ -63,6 +63,7 @@ class RouteMapActivity : ComponentActivity() {
         val day = LocalDate.ofEpochDay(epochDay)
         var settings by rememberSaveable { mutableStateOf(false) }
         var server by rememberSaveable { mutableStateOf(false) }
+        var targetPlace by remember { mutableStateOf<PlaceSearchMatch?>(null) }
         var trackOnly by rememberSaveable { mutableStateOf(false) }
         var linkFailed by remember { mutableStateOf(false) }
         val places by remember { history.places() }.collectAsState(initial = emptyList())
@@ -154,7 +155,8 @@ class RouteMapActivity : ComponentActivity() {
                     }
 
                     if (server) {
-                        ServerLocationMap(day, lifecycle, region, trackOnly) {
+                        ServerLocationMap(day, lifecycle, region, trackOnly, targetPlace?.takeIf { it.day == day },
+                            openPlace = { targetPlace = it; epochDay = it.day.toEpochDay() }) {
                             openLink("https://www.openstreetmap.org/copyright")
                         }
                     } else if (visits) {

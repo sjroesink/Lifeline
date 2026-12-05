@@ -1,0 +1,139 @@
+package ink.roes.lifeline
+
+import android.app.DatePickerDialog
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.dp
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+import kotlinx.coroutines.launch
+
+private data class PlaceCriteria(val term: String, val from: LocalDate?, val to: LocalDate?)
+
+@Composable
+internal fun ServerPlaceSearch(phone: PhoneConnection, day: LocalDate, onOpen: (PlaceSearchMatch) -> Unit,
+    onDismiss: () -> Unit, onAccessLost: (ServerLocationState<Nothing>) -> Unit) {
+    val context = LocalContext.current
+    val focus = LocalFocusManager.current
+    val scope = rememberCoroutineScope()
+    var term by remember { mutableStateOf("") }
+    var from by remember { mutableStateOf<LocalDate?>(null) }
+    var to by remember { mutableStateOf<LocalDate?>(null) }
+    var submitted by remember { mutableStateOf<PlaceCriteria?>(null) }
+    var result by remember { mutableStateOf<PlaceSearchPage?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableIntStateOf(0) }
+    val date = remember { DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM) }
+    val clock = remember(result?.zone) {
+        DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT).withZone(result?.zone ?: ZoneId.systemDefault())
+    }
+
+    fun search(criteria: PlaceCriteria, cursor: String? = null) {
+        if (busy) return
+        focus.clearFocus()
+        if (criteria.from != null && criteria.to != null && criteria.from > criteria.to) {
+            error = R.string.server_location_search_dates_invalid
+            return
+        }
+        busy = true
+        error = 0
+        if (cursor == null) {
+            submitted = criteria
+            result = null
+        }
+        scope.launch {
+            when (val page = loadServerPlaceSearch(phone, criteria.term, criteria.from, criteria.to, cursor)) {
+                is ServerLocationState.Data -> result = page.report.copy(
+                    visits = result?.visits.orEmpty() + page.report.visits,
+                )
+                ServerLocationState.Unpaired -> onAccessLost(ServerLocationState.Unpaired)
+                ServerLocationState.Forbidden -> onAccessLost(ServerLocationState.Forbidden)
+                ServerLocationState.Unsupported -> error = R.string.server_location_unsupported
+                else -> error = R.string.server_location_search_failed
+            }
+            busy = false
+        }
+    }
+
+    fun submit() {
+        if (term.isNotBlank()) search(PlaceCriteria(term.trim(), from, to))
+    }
+
+    fun selectDate(current: LocalDate?, update: (LocalDate) -> Unit) {
+        val start = current ?: day
+        DatePickerDialog(context, { _, year, month, dayOfMonth -> update(LocalDate.of(year, month + 1, dayOfMonth)) },
+            start.year, start.monthValue - 1, start.dayOfMonth).show()
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.server_location_search)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedTextField(
+                    value = term, onValueChange = { term = it.take(160) }, modifier = Modifier.fillMaxWidth(),
+                    label = { Text(stringResource(R.string.server_location_search_name)) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { submit() }),
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { selectDate(from) { from = it } }, modifier = Modifier.weight(1f)) {
+                        Text(from?.format(date) ?: stringResource(R.string.server_location_search_from))
+                    }
+                    OutlinedButton(onClick = { selectDate(to) { to = it } }, modifier = Modifier.weight(1f)) {
+                        Text(to?.format(date) ?: stringResource(R.string.server_location_search_to))
+                    }
+                }
+                if (from != null || to != null) {
+                    TextButton(onClick = { from = null; to = null }) {
+                        Text(stringResource(R.string.server_location_search_dates_clear))
+                    }
+                }
+                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                if (error != 0) Text(stringResource(error), color = MaterialTheme.colorScheme.error)
+                result?.let { matches ->
+                    if (matches.visits.isEmpty()) Text(stringResource(R.string.server_location_search_empty))
+                    else LazyColumn(Modifier.fillMaxWidth().heightIn(max = 200.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        items(matches.visits, key = { it.id }) { match ->
+                            OutlinedCard(onClick = { onOpen(match) }, modifier = Modifier.fillMaxWidth()) {
+                                Column(Modifier.padding(10.dp)) {
+                                    Text(match.name, style = MaterialTheme.typography.titleSmall)
+                                    Text(clock.format(Instant.ofEpochMilli(match.startMs)),
+                                        style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                        }
+                        val cursor = matches.nextCursor
+                        val criteria = submitted
+                        if (cursor != null && criteria != null) item {
+                            TextButton(onClick = { search(criteria, cursor) }, enabled = !busy) {
+                                Text(stringResource(R.string.server_location_search_more))
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = ::submit, enabled = term.isNotBlank() && !busy) {
+                Text(stringResource(R.string.server_location_search_submit))
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
+    )
+}

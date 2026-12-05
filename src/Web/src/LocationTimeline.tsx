@@ -1,30 +1,71 @@
-import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { ownerApi, requireData } from "./data";
+import { LocationSearch, type PlaceMatch } from "./LocationSearch";
 import { locationItems, type LocationDay } from "./locationHistory";
 import labels from "./locales/nl.json";
 
 const LocationMap = lazy(() => import("./LocationMap"));
 
-export function LocationTimeline({ day }: { day: string }) {
+export function LocationTimeline({
+  day,
+  chooseDay,
+}: {
+  day: string;
+  chooseDay: (day: string) => void;
+}) {
+  const [target, setTarget] = useState<PlaceMatch>();
+  return (
+    <section
+      className="panel location-timeline"
+      aria-label={labels.locationTimeline}
+    >
+      <h2>{labels.locationTimeline}</h2>
+      <LocationSearch
+        open={(match) => {
+          setTarget({ ...match });
+          chooseDay(match.day);
+        }}
+      />
+      <LocationDayContent
+        key={day}
+        day={day}
+        target={target?.day === day ? target : undefined}
+      />
+    </section>
+  );
+}
+
+function LocationDayContent({
+  day,
+  target,
+}: {
+  day: string;
+  target?: PlaceMatch;
+}) {
   const [report, setReport] = useState<LocationDay>();
   const [error, setError] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
   const [focus, setFocus] = useState<{ id: string } | null>(null);
+  const markerSelection = useRef<HTMLDivElement>(null);
+  const visit = target?.id;
   useEffect(() => {
     const request = new AbortController();
     ownerApi
       .GET("/api/v1/location-history/day", {
-        params: { query: { day } },
+        params: { query: { day, visit } },
         signal: request.signal,
       })
       .then((result) => {
-        if (!request.signal.aborted) setReport(requireData(result));
+        if (!request.signal.aborted) {
+          setReport(requireData(result));
+          setError(false);
+        }
       })
       .catch(() => {
         if (!request.signal.aborted && navigator.onLine) setError(true);
       });
     return () => request.abort();
-  }, [day]);
+  }, [day, visit]);
 
   const { items, fixes } = useMemo(
     () => (report ? locationItems(report) : { items: [], fixes: [] }),
@@ -34,8 +75,23 @@ export function LocationTimeline({ day }: { day: string }) {
     () => [...items.filter((item) => item.shapes.length), ...fixes],
     [items, fixes],
   );
+  const requested =
+    target && items.find((item) => item.id === `google-${target.id}`);
+  useEffect(() => {
+    if (requested) {
+      setSelected(requested.id);
+      if (requested.shapes.length) setFocus({ id: requested.id });
+      markerSelection.current?.scrollIntoView({ block: "nearest" });
+    }
+  }, [target, requested]);
   if (error) return <p role="status">{labels.locationDayFailed}</p>;
-  if (report?.day !== day || (!items.length && !fixes.length)) return null;
+  if (report?.day !== day) return null;
+  if (!items.length && !fixes.length)
+    return (
+      <p role="status">
+        {target ? labels.locationSearchMissing : labels.locationDayEmpty}
+      </p>
+    );
 
   const date = new Intl.DateTimeFormat("nl-NL", {
     timeZone: report.zone,
@@ -53,7 +109,7 @@ export function LocationTimeline({ day }: { day: string }) {
     ...clockOptions,
     second: "2-digit",
   });
-  const chosen = markers.find((item) => item.id === selected);
+  const chosen = [...items, ...fixes].find((item) => item.id === selected);
   const pin =
     chosen?.shapes.length === 1 && chosen.shapes[0].length === 1
       ? chosen.shapes[0][0]
@@ -71,11 +127,10 @@ export function LocationTimeline({ day }: { day: string }) {
   }
 
   return (
-    <section
-      className="panel location-timeline"
-      aria-label={labels.locationTimeline}
-    >
-      <h2>{labels.locationTimeline}</h2>
+    <div ref={markerSelection}>
+      {target && !requested && (
+        <p role="status">{labels.locationSearchMissing}</p>
+      )}
       {markers.length > 0 && (
         <>
           <Suspense fallback={<p role="status">{labels.locationMapLoading}</p>}>
@@ -87,22 +142,22 @@ export function LocationTimeline({ day }: { day: string }) {
               select={setSelected}
             />
           </Suspense>
-          <div className="location-selection" aria-live="polite">
-            {chosen && (
-              <p>
-                <strong>{chosen.title}</strong> ·{" "}
-                {displayTime(chosen.start, chosen.end)} · {chosen.source}
-                {pin && (
-                  <small>
-                    {" "}
-                    · {pin[1].toFixed(5)}, {pin[0].toFixed(5)}
-                  </small>
-                )}
-              </p>
-            )}
-          </div>
         </>
       )}
+      <div className="location-selection" aria-live="polite">
+        {chosen && (
+          <p>
+            <strong>{chosen.title}</strong> ·{" "}
+            {displayTime(chosen.start, chosen.end)} · {chosen.source}
+            {pin && (
+              <small>
+                {" "}
+                · {pin[1].toFixed(5)}, {pin[0].toFixed(5)}
+              </small>
+            )}
+          </p>
+        )}
+      </div>
       {fixes.length > 0 && (
         <p className="location-fixes">
           {labels.locationFixCount.replace("{count}", String(fixes.length))}
@@ -172,13 +227,18 @@ export function LocationTimeline({ day }: { day: string }) {
                     {content}
                   </button>
                 ) : (
-                  <div className="location-item-body">{content}</div>
+                  <div
+                    className="location-item-body"
+                    aria-current={selected === item.id || undefined}
+                  >
+                    {content}
+                  </div>
                 )}
               </li>
             );
           })}
         </ol>
       )}
-    </section>
+    </div>
   );
 }

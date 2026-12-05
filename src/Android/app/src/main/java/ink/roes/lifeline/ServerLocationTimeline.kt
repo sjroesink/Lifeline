@@ -139,23 +139,49 @@ internal data class ServerLocationDay(
     }
 }
 
-internal sealed interface ServerLocationState {
-    data class Data(val report: ServerLocationDay) : ServerLocationState
-    data object Loading : ServerLocationState
-    data object Unpaired : ServerLocationState
-    data object Forbidden : ServerLocationState
-    data object Unsupported : ServerLocationState
-    data object Unavailable : ServerLocationState
+internal sealed interface ServerLocationState<out T> {
+    data class Data<T>(val report: T) : ServerLocationState<T>
+    data object Loading : ServerLocationState<Nothing>
+    data object Unpaired : ServerLocationState<Nothing>
+    data object Forbidden : ServerLocationState<Nothing>
+    data object Unsupported : ServerLocationState<Nothing>
+    data object Unavailable : ServerLocationState<Nothing>
 }
 
-internal suspend fun loadServerLocationDay(phone: PhoneConnection, day: LocalDate): ServerLocationState = withContext(Dispatchers.IO) {
+internal suspend fun loadServerLocationDay(phone: PhoneConnection, day: LocalDate, visit: String? = null) =
+    fetchServerLocation(phone, { origin, token -> MobileApi.locationDay(origin, token, day, visit) }) {
+        ServerLocationDay.read(day, it)
+    }
+
+internal data class PlaceSearchMatch(val id: String, val name: String, val day: LocalDate, val startMs: Long)
+internal data class PlaceSearchPage(val zone: ZoneId, val visits: List<PlaceSearchMatch>, val nextCursor: String?) {
+    companion object {
+        fun read(body: JSONObject): PlaceSearchPage {
+            val visits = body.getJSONArray("visits")
+            return PlaceSearchPage(ZoneId.of(body.getString("zone")), List(visits.length()) { index ->
+                val match = visits.getJSONObject(index)
+                PlaceSearchMatch(match.getString("id"), match.getString("name"), LocalDate.parse(match.getString("day")),
+                    match.getLong("startMs"))
+            }, if (body.isNull("nextCursor")) null else body.getString("nextCursor"))
+        }
+    }
+}
+
+internal suspend fun loadServerPlaceSearch(phone: PhoneConnection, term: String, from: LocalDate?, to: LocalDate?, cursor: String?) =
+    fetchServerLocation(phone, { origin, token ->
+        val criteria = JSONObject().put("term", term).put("from", from?.toString()).put("to", to?.toString()).put("cursor", cursor)
+        MobileApi.locationSearch(origin, token, criteria)
+    }, PlaceSearchPage::read)
+
+private suspend fun <T> fetchServerLocation(phone: PhoneConnection, request: (String, String) -> MobileApi.Reply,
+    parse: (JSONObject) -> T): ServerLocationState<T> = withContext(Dispatchers.IO) {
     val origin = phone.origin ?: return@withContext ServerLocationState.Unpaired
     val credential = phone.preferences.getString("credential", null) ?: return@withContext ServerLocationState.Unpaired
     try {
-        val result = MobileApi.locationDay(origin, phone.readToken(credential), day)
+        val result = request(origin, phone.readToken(credential))
         if (phone.preferences.getString("credential", null) != credential) return@withContext ServerLocationState.Unpaired
         when (result.status) {
-            200 -> ServerLocationState.Data(ServerLocationDay.read(day, result.body))
+            200 -> ServerLocationState.Data(parse(result.body))
             401 -> { phone.forgetIfCurrent(credential); ServerLocationState.Unpaired }
             403 -> ServerLocationState.Forbidden
             404 -> ServerLocationState.Unsupported

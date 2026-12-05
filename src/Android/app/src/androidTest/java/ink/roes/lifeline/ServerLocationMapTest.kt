@@ -75,6 +75,7 @@ class ServerLocationMapTest {
         val port = requireNotNull(args.getString("serverPort")).toInt()
         require(port in 1024..65535)
         val day = LocalDate.parse(requireNotNull(args.getString("serverDay")))
+        val expectSearch = args.getString("expectSearch") == "true"
         val instrument = InstrumentationRegistry.getInstrumentation()
         val app = instrument.targetContext
         val phone = PhoneConnection(app)
@@ -86,15 +87,18 @@ class ServerLocationMapTest {
         val original = HttpsURLConnection.getDefaultSSLSocketFactory()
 
         fun signal(phase: String) = instrument.sendStatus(3, Bundle().apply { putString("locationTimelinePhase", phase) })
-        fun find(text: String): AccessibilityNodeInfo? {
+        fun findNode(predicate: (AccessibilityNodeInfo) -> Boolean): AccessibilityNodeInfo? {
             val root = instrument.uiAutomation.rootInActiveWindow ?: return null
             val nodes = ArrayDeque<AccessibilityNodeInfo>().apply { add(root) }
             while (nodes.isNotEmpty()) {
                 val node = nodes.removeFirst()
-                if (node.isVisibleToUser && (node.text?.contains(text) == true || node.contentDescription?.contains(text) == true)) return node
+                if (node.isVisibleToUser && predicate(node)) return node
                 for (index in 0 until node.childCount) node.getChild(index)?.let(nodes::add)
             }
             return null
+        }
+        fun find(text: String) = findNode { node ->
+            node.text?.contains(text) == true || node.contentDescription?.contains(text) == true
         }
         fun waitFor(text: String): AccessibilityNodeInfo {
             val timeout = SystemClock.uptimeMillis() + 15_000
@@ -119,6 +123,9 @@ class ServerLocationMapTest {
             HttpsURLConnection.setDefaultSSLSocketFactory(tls.socketFactory)
             phone.pair("https://localhost:$port", requireNotNull(code))
             runBlocking { assertEquals(ServerLocationState.Forbidden, loadServerLocationDay(phone, day)) }
+            if (expectSearch) runBlocking {
+                assertEquals(ServerLocationState.Forbidden, loadServerPlaceSearch(phone, "pavilion", null, null, null))
+            }
             ActivityScenario.launch(RouteMapActivity::class.java).use { scenario ->
                 signal("started")
                 click(app.getString(R.string.server_location_server_tab))
@@ -154,6 +161,20 @@ class ServerLocationMapTest {
                         assertTrue(shapes.count { it is FixedPixelCircle } >= 3)
                 }
                 click("Fixture meeting point")
+                if (expectSearch) {
+                    click(app.getString(R.string.server_location_search))
+                    waitFor(app.getString(R.string.server_location_search_name))
+                    val searchField = requireNotNull(findNode { it.className == "android.widget.EditText" })
+                    assertTrue(searchField.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply {
+                        putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "RIVERSIDE pavilion")
+                    }))
+                    click(app.getString(R.string.server_location_search_submit))
+                    click("Fixture riverside pavilion")
+                    waitFor("Fixture riverside pavilion ·")
+                    scenario.onActivity { activity ->
+                        assertTrue(requireNotNull(mapView(activity.window.decorView)).isShown)
+                    }
+                }
                 signal("visible")
                 runBlocking {
                     withTimeout(20_000) {
@@ -163,6 +184,9 @@ class ServerLocationMapTest {
                 click(app.getString(R.string.server_location_reload))
                 waitFor(app.getString(R.string.server_location_forbidden))
                 assertNull(find("Fixture meeting point"))
+                if (expectSearch) runBlocking {
+                    assertEquals(ServerLocationState.Forbidden, loadServerPlaceSearch(phone, "pavilion", null, null, null))
+                }
             }
         } finally {
             HttpsURLConnection.setDefaultSSLSocketFactory(original)

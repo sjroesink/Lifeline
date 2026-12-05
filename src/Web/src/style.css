@@ -40,6 +40,11 @@
 .location-map-canvas .ol-attribution { max-width: 90%; }
 .location-selection { min-height: 0.3rem; }
 .location-selection p { margin: 0.25rem 0 0.75rem; }
+.location-search > summary { cursor: pointer; font-weight: 600; }
+.location-search-fields { display: flex; flex-wrap: wrap; align-items: end; gap: 0.6rem; margin: 0.65rem 0; }
+.location-search-fields label { display: grid; flex: 1 1 8rem; gap: 0.2rem; }
+.location-search-fields input { min-width: 0; width: 100%; }
+.location-search > button { margin: 0.55rem 0; }
 .location-fixes { color: var(--muted); font-size: 0.85rem; margin-top: 0.4rem; }
 .location-items { display: grid; gap: 0.4rem; margin: 0; padding: 0; list-style: none; }
 .location-item { --item-accent: #176451; }
@@ -56,7 +61,7 @@
   border-inline-start: 4px solid var(--item-accent);
   border-radius: 8px;
 }
-.location-item-body[aria-pressed="true"] { background: #eef0e5; border-color: var(--item-accent); }
+.location-item-body[aria-pressed="true"], .location-item-body[aria-current="true"] { background: #eef0e5; border-color: var(--item-accent); }
 .location-item-head { display: flex; flex-wrap: wrap; column-gap: 0.65rem; align-items: baseline; }
 .location-item-body small { color: var(--muted); }
 * {

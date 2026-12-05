@@ -151,6 +151,17 @@
     <string name="server_location_truncated">Een deel van de locatiegegevens van deze dag valt buiten dit overzicht.</string>
     <string name="server_location_map">Kaart met bezochte plekken en routes</string>
     <string name="server_location_fit">Toon alle locaties</string>
+    <string name="server_location_search">Plek zoeken</string>
+    <string name="server_location_search_name">Plaatsnaam</string>
+    <string name="server_location_search_submit">Zoeken</string>
+    <string name="server_location_search_from">Vanaf datum</string>
+    <string name="server_location_search_to">Tot en met datum</string>
+    <string name="server_location_search_dates_clear">Datums wissen</string>
+    <string name="server_location_search_more">Meer bezoeken</string>
+    <string name="server_location_search_empty">Geen bezoeken gevonden.</string>
+    <string name="server_location_search_missing">Dit bezoek is niet meer beschikbaar op de gekozen dag.</string>
+    <string name="server_location_search_dates_invalid">Kies een einddatum op of na de begindatum.</string>
+    <string name="server_location_search_failed">De zoekopdracht kon niet worden uitgevoerd.</string>
     <string name="server_location_visit">Bezoek · naam onbekend</string>
     <string name="server_location_google_path">Routespoor uit Google</string>
     <string name="server_location_fix">Losse locatiemeting</string>

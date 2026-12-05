@@ -21,22 +21,26 @@ internal static class LocationTimeline
     {
         api.MapGet("/location-history/day", Day);
         api.MapGet("/location-history/basemap.pmtiles", Basemap).WithBinaryDownload("application/octet-stream").Produces(404);
+        LocationSearch.Map(api);
     }
 
-    internal static void MapMobile(RouteGroupBuilder mobile) => mobile.MapGet("/location-history/day", MobileDay)
-        .ExcludeFromDescription();
+    internal static void MapMobile(RouteGroupBuilder mobile)
+    {
+        mobile.MapGet("/location-history/day", MobileDay).ExcludeFromDescription();
+        LocationSearch.MapMobile(mobile);
+    }
 
-    static async Task<LocationTimelineDay> Day(DateOnly day, TimeZoneInfo zone, IConfiguration cfg,
+    static async Task<LocationTimelineDay> Day(DateOnly day, string? visit, TimeZoneInfo zone, IConfiguration cfg,
         NpgsqlDataSource db, CancellationToken ct)
     {
         await using var c = await db.OpenConnectionAsync(ct);
         await using var tx = await c.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
-        var report = await Read(day, zone, BasemapFile(cfg).Exists, c, tx, ct);
+        var report = await Read(day, visit, zone, BasemapFile(cfg).Exists, c, tx, ct);
         await tx.CommitAsync(ct);
         return report;
     }
 
-    static async Task<IResult> MobileDay(DateOnly day, HttpContext context, TimeZoneInfo zone,
+    static async Task<IResult> MobileDay(DateOnly day, string? visit, HttpContext context, TimeZoneInfo zone,
         NpgsqlDataSource db, CancellationToken ct)
     {
         await using var c = await db.OpenConnectionAsync(ct);
@@ -44,16 +48,18 @@ internal static class LocationTimeline
         var grant = await MobileDevices.Access(context, c, tx);
         if (grant == null) return Results.Unauthorized();
         if (!grant.LocationHistoryAccess) return Results.StatusCode(403);
-        var report = await Read(day, zone, false, c, tx, ct);
+        var report = await Read(day, visit, zone, false, c, tx, ct);
         await tx.CommitAsync(ct);
         return Results.Ok(report);
     }
 
-    static async Task<LocationTimelineDay> Read(DateOnly day, TimeZoneInfo zone, bool localBasemap,
+    static async Task<LocationTimelineDay> Read(DateOnly day, string? visit, TimeZoneInfo zone, bool localBasemap,
         NpgsqlConnection c, NpgsqlTransaction tx, CancellationToken ct)
     {
+        if (visit != null && !LocationSearch.IsVisitId(visit))
+            throw new ArgumentException("Invalid visit identifier.");
         var (start, end) = RouteTracks.Bounds(day, day, zone);
-        var google = await GoogleTimelineImport.ReadDay(day, zone, start, end, c, tx, ct);
+        var google = await GoogleTimelineImport.ReadDay(day, zone, start, end, c, tx, ct, visit);
         var phones = (await c.QueryAsync<PhoneLocationPoint>(new CommandDefinition("""
             WITH in_day AS MATERIALIZED (
                 SELECT * FROM route_points WHERE observed_ms>=@start AND observed_ms<@end

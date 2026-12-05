@@ -4,6 +4,7 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -11,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
@@ -28,16 +30,19 @@ internal fun ColumnScope.ServerLocationMap(
     lifecycle: Lifecycle,
     region: OfflineRegion,
     trackOnly: Boolean,
+    place: PlaceSearchMatch?,
+    openPlace: (PlaceSearchMatch) -> Unit,
     showCredit: () -> Unit,
 ) {
     val context = LocalContext.current.applicationContext
     val phone = remember(context) { PhoneConnection(context) }
     var refresh by remember { mutableIntStateOf(0) }
-    var state by remember(day, refresh) { mutableStateOf<ServerLocationState>(ServerLocationState.Loading) }
-    LaunchedEffect(day, refresh, lifecycle) {
+    var search by remember { mutableStateOf(false) }
+    var state by remember(day, place, refresh) { mutableStateOf<ServerLocationState<ServerLocationDay>>(ServerLocationState.Loading) }
+    LaunchedEffect(day, place, refresh, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             try {
-                state = loadServerLocationDay(phone, day)
+                state = loadServerLocationDay(phone, day, place?.id)
                 awaitCancellation()
             } finally {
                 state = ServerLocationState.Loading
@@ -48,13 +53,24 @@ internal fun ColumnScope.ServerLocationMap(
     val current = state
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically) {
-        Text(current.zoneLabel(), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(current.zoneLabel(), modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (current is ServerLocationState.Data) TextButton(onClick = { search = true }) {
+            Text(stringResource(R.string.server_location_search))
+        }
         TextButton(onClick = { refresh++ }, enabled = current != ServerLocationState.Loading) {
             Text(stringResource(R.string.server_location_reload))
         }
     }
     if (current is ServerLocationState.Data) {
-        ServerLocationContent(current.report, region, trackOnly, showCredit)
+        ServerLocationContent(current.report, region, trackOnly, place?.id, showCredit)
+        if (search) ServerPlaceSearch(phone, day, onOpen = { match ->
+            search = false
+            if (place == match) refresh++ else openPlace(match)
+        }, onDismiss = { search = false }, onAccessLost = { denied ->
+            search = false
+            state = denied
+        })
     } else {
         val message = when (current) {
             ServerLocationState.Loading -> R.string.server_location_loading
@@ -72,22 +88,25 @@ internal fun ColumnScope.ServerLocationMap(
 }
 
 @Composable
-private fun ServerLocationState.zoneLabel(): String =
+private fun ServerLocationState<ServerLocationDay>.zoneLabel(): String =
     if (this is ServerLocationState.Data) report.zone.id else stringResource(R.string.server_location_title)
 
 @Composable
 private fun ColumnScope.ServerLocationContent(report: ServerLocationDay, region: OfflineRegion, trackOnly: Boolean,
-    showCredit: () -> Unit) {
-    var selected by remember(report) { mutableStateOf<String?>(null) }
-    var target by remember(report) { mutableStateOf<String?>(null) }
+    visit: String?, showCredit: () -> Unit) {
+    val initial = visit?.let { id -> report.intervals.firstOrNull { it.id == "visit-$id" } }
+    var selected by remember(report, visit) { mutableStateOf(initial?.id) }
+    var target by remember(report, visit) { mutableStateOf(initial?.id?.takeIf { initial.paths.isNotEmpty() }) }
     var fit by remember(report) { mutableIntStateOf(0) }
     val plotted = remember(report) { (report.intervals + report.positions).filter { it.paths.isNotEmpty() } }
-    val selectedItem = plotted.firstOrNull { it.id == selected }
+    val selectedItem = (report.intervals + report.positions).firstOrNull { it.id == selected }
     val withRegion = region.installed && !trackOnly
     val mapDescription = stringResource(R.string.server_location_map)
     var unreadable by remember(withRegion, region.generation) { mutableStateOf(false) }
 
-    if (plotted.isEmpty() && report.intervals.isEmpty()) {
+    if (visit != null && initial == null) {
+        Text(stringResource(R.string.server_location_search_missing), Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
+    } else if (plotted.isEmpty() && report.intervals.isEmpty()) {
         Text(stringResource(R.string.server_location_empty), Modifier.padding(16.dp))
         return
     }
@@ -120,10 +139,10 @@ private fun ColumnScope.ServerLocationContent(report: ServerLocationDay, region:
                 update = { it.displayHistory(plotted, selected, target, fit) { id -> selected = id } },
             )
         }
-        if (selectedItem != null) {
-            Text("${selectedItem.title()} · ${selectedItem.times(report.zone)}", Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
-        }
+    }
+    if (selectedItem != null) {
+        Text("${selectedItem.title()} · ${selectedItem.times(report.zone)}", Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
     }
     if (report.truncated) Text(stringResource(R.string.server_location_truncated), Modifier.padding(horizontal = 16.dp),
         style = MaterialTheme.typography.bodySmall)
@@ -131,7 +150,11 @@ private fun ColumnScope.ServerLocationContent(report: ServerLocationDay, region:
         Modifier.padding(horizontal = 16.dp, vertical = 3.dp), style = MaterialTheme.typography.bodySmall)
 
     if (report.intervals.isNotEmpty()) {
-        LazyColumn(Modifier.fillMaxWidth().weight(1f), contentPadding = PaddingValues(12.dp),
+        val list = rememberLazyListState()
+        LaunchedEffect(initial) {
+            if (initial != null) list.scrollToItem(report.intervals.indexOf(initial))
+        }
+        LazyColumn(Modifier.fillMaxWidth().weight(1f), state = list, contentPadding = PaddingValues(12.dp),
             verticalArrangement = Arrangement.spacedBy(7.dp)) {
             items(report.intervals, key = { it.id }) { item ->
                 val focus: () -> Unit = {
