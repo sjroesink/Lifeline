@@ -68,6 +68,49 @@ for id in "$photo_keep" "$photo_remove"; do
     "${request[@]}" -d @- "$base/entries" > /dev/null
 done
 photo_hash=$("${request[@]}" "$base/entries/$photo_keep/photo" | sha256sum)
+
+cat > "$scratch/timeline.json" <<'JSON'
+{
+  "semanticSegments": [
+    {"startTime":"2025-01-02T10:00:00Z","endTime":"2025-01-02T11:00:00Z",
+     "visit":{"topCandidate":{"name":"Fixture erased visit","placeLocation":{"latLng":"43.73°, 7.42°"}}}},
+    {"startTime":"2025-01-03T10:00:00Z","endTime":"2025-01-03T11:00:00Z",
+     "visit":{"topCandidate":{"name":"Fixture retained visit","placeLocation":{"latLng":"43.74°, 7.43°"}}}},
+    {"startTime":"2025-01-03T11:00:00Z","endTime":"2025-01-03T12:00:00Z",
+     "activity":{"start":{"latLng":"43.74°, 7.43°"},"end":{"latLng":"43.75°, 7.44°"},"topCandidate":{"type":"IN_BUS"}}}
+  ]
+}
+JSON
+google="$base/location-history/google"
+digest=$("${request[@]}" --data-binary "@$scratch/timeline.json" "$google/preview" |
+  jq -er 'select(.importable == 3).digest')
+"${request[@]}" -H "If-Match: \"$digest\"" --data-binary "@$scratch/timeline.json" "$google/import" > /dev/null
+location_day() { "${request[@]}" "$base/location-history/day?day=$1"; }
+correct_visit() {
+  local day=$1 name=$2 arrival=$3
+  location_day "$day" |
+    jq -ce --arg day "$day" --arg name "$name" --arg arrival "$arrival" '
+      .google[] | select(.placeName == $name) |
+      ($arrival | fromdateiso8601) as $at |
+      {day:$day,visitId:.id,arrivalMs:($at*1000),departureMs:(($at+3600)*1000)}' |
+    "${request[@]}" -d @- "$base/location-history/visit-time" > /dev/null
+}
+correct_visit 2025-01-02 'Fixture erased visit' '2025-01-03T09:00:00Z'
+correct_visit 2025-01-03 'Fixture retained visit' '2025-01-03T10:05:00Z'
+location_day 2025-01-03 |
+  jq -ce '.google[] | select(.kind == "trip") | {day:"2025-01-03",tripId:.id,mode:"IN_TRAIN"}' |
+  "${request[@]}" -d @- "$base/location-history/trip-mode" > /dev/null
+location_day 2025-01-03 | jq -e 'any(.google[]; .placeName == "Fixture erased visit" and .visitName.arrivalMs != null)'
+retained_locations() {
+  location_day 2025-01-03 |
+    jq -ceS '[.google[] | select(
+      (.placeName == "Fixture retained visit" and .visitName.arrivalMs == (.startMs + 300000)
+        and .visitName.departureMs == (.endMs + 300000))
+      or (.kind == "trip" and .category == "IN_BUS" and .tripMode.mode == "IN_TRAIN")
+    )] | select(length == 2)'
+}
+original_locations=$(retained_locations)
+
 if RESTIC_REPOSITORY="$scratch/missing" sh deploy/backup.sh; then
   echo 'A missing restic repository must fail the backup.' >&2; exit 1
 fi
@@ -119,6 +162,9 @@ ready 5081
 [[ $(sql -c "SELECT count(*) FROM screen_intervals WHERE start_ms=1735819200000") == 0 ]]
 [[ $(sql -c "SELECT count(*) FROM screen_intervals WHERE start_ms=1735905600000") == 1 ]]
 [[ $(sql -c "SELECT count(*) FROM erased_route_periods WHERE 1735819200000>=start_ms AND 1735819200000<end_ms") == 1 ]]
+[[ $(retained_locations) == "$original_locations" ]]
+location_day 2025-01-02 | jq -e '.google | length == 0'
+location_day 2025-01-03 | jq -e 'all(.google[]; .placeName != "Fixture erased visit")'
 [[ $(app_image) == "$original_image" ]]
 [[ $(sleep_summary) == "$original_summary" ]]
 # The original session also verifies that the application restored its encryption keys.
@@ -131,6 +177,7 @@ ready 5081
 [[ $(sql -c "SELECT count(*) FROM meal_photos WHERE entry_id='$photo_remove'") == 0 ]]
 [[ $(sql -c "SELECT count(*) FROM entries WHERE id='$photo_remove'") == 1 ]]
 echo "Encrypted restore verified on empty volumes in $((SECONDS-start)) seconds."
+echo 'Recovered location corrections and applied an erasure to a visit that had moved to another day.'
 echo 'Recovered the exact pre-upgrade image from the snapshot with the deployment tag pointing at its successor.'
 
 # Backups created before image archival contain only the dump and key volume.
