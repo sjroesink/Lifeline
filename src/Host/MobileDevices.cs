@@ -57,6 +57,7 @@ static class MobileDevices
         var mobile = app.MapGroup("/api/mobile/v1");
         RouteTracks.Map(owner, mobile);
         LocationTimeline.MapMobile(mobile);
+        AndroidMapRegion.Map(mobile);
         ScreenTime.Map(owner, mobile);
         mobile.MapPost("/pair", Redeem).RequireRateLimiting("device-pairing");
         mobile.MapGet("/entry-types", Definitions);

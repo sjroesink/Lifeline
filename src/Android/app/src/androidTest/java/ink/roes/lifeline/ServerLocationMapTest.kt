@@ -86,6 +86,7 @@ class ServerLocationMapTest {
         val expectReuse = args.getString("expectReuse") == "true"
         val expectCalendar = args.getString("expectCalendar") == "true"
         val expectLongSearch = args.getString("expectLongSearch") == "true"
+        val expectedOfflineMapHash = args.getString("offlineMapHash")
         val instrument = InstrumentationRegistry.getInstrumentation()
         val app = instrument.targetContext
         val phone = PhoneConnection(app)
@@ -110,8 +111,8 @@ class ServerLocationMapTest {
         fun find(text: String) = findNode { node ->
             node.text?.contains(text) == true || node.contentDescription?.contains(text) == true
         }
-        fun waitFor(text: String): AccessibilityNodeInfo {
-            val timeout = SystemClock.uptimeMillis() + 15_000
+        fun waitFor(text: String, timeoutMillis: Long = 15_000): AccessibilityNodeInfo {
+            val timeout = SystemClock.uptimeMillis() + timeoutMillis
             do {
                 find(text)?.let { return it }
                 SystemClock.sleep(100)
@@ -172,6 +173,26 @@ class ServerLocationMapTest {
                 }
                 click(app.getString(R.string.server_location_reload))
                 waitFor("Fixture meeting point")
+                if (expectedOfflineMapHash != null) {
+                    click(app.getString(R.string.map_region))
+                    waitFor(args.getString("offlineMapName") ?: "Fixture Monaco")
+                    assertNull(find(app.getString(R.string.map_remove)))
+                    click(app.getString(R.string.map_download_server))
+                    waitFor(app.getString(R.string.map_remove), 180_000)
+                    val installed = java.io.File(app.filesDir, "region.map")
+                    val digest = java.security.MessageDigest.getInstance("SHA-256")
+                    installed.inputStream().use { input ->
+                        val buffer = ByteArray(128 * 1024)
+                        while (true) {
+                            val bytes = input.read(buffer)
+                            if (bytes < 0) break
+                            digest.update(buffer, 0, bytes)
+                        }
+                    }
+                    val hash = digest.digest().joinToString("") { "%02x".format(it) }
+                    assertEquals(expectedOfflineMapHash, hash)
+                    click(app.getString(R.string.map_done))
+                }
                 if (expectCalendar) {
                     val format = DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL)
                     val previous = day.minusDays(1)

@@ -281,7 +281,7 @@ internal suspend fun saveServerVisitPosition(phone: PhoneConnection, day: LocalD
         MobileApi.post(origin, "location-history/visit-position", edit, token)
     }, VisitNameInfo::read)
 
-private suspend fun <T> fetchServerLocation(phone: PhoneConnection, request: (String, String) -> MobileApi.Reply,
+internal suspend fun <T> fetchServerLocation(phone: PhoneConnection, request: (String, String) -> MobileApi.Reply,
     parse: (JSONObject) -> T): ServerLocationState<T> = withContext(Dispatchers.IO) {
     val origin = phone.origin ?: return@withContext ServerLocationState.Unpaired
     val credential = phone.preferences.getString("credential", null) ?: return@withContext ServerLocationState.Unpaired

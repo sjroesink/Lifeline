@@ -5,6 +5,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import java.io.IOException
+import java.io.InputStream
 import java.net.URI
 import java.net.URL
 import java.security.KeyStore
@@ -99,17 +100,38 @@ internal object MobileApi {
         request(origin, "location-history/month?month=$month", null, token, 8192)
     fun locationSearch(origin: String, token: String, criteria: JSONObject) =
         request(origin, "location-history/search?fullHistory=true", criteria, token, 512 * 1024)
+    fun mapOffer(origin: String, token: String) = request(origin, "offline-map", null, token, 4096)
     fun exclusions(origin: String, token: String, after: java.util.UUID?) =
         request(origin, "routes/exclusions" + (after?.let { "?after=$it" } ?: ""), null, token, 32768)
 
-    private fun request(origin: String, path: String, data: JSONObject?, token: String?, limit: Int): Reply {
-        val connection = URL("$origin/api/mobile/v1/$path").openConnection() as HttpsURLConnection
+    suspend fun downloadMap(origin: String, token: String, offer: OfflineMapOffer, read: suspend (InputStream) -> Unit): Int {
+        val connection = connect(origin, "offline-map.map", token)
         try {
-            connection.instanceFollowRedirects = false
-            connection.useCaches = false
-            connection.connectTimeout = 10000
-            connection.readTimeout = 20000
-            if (token != null) connection.setRequestProperty("Authorization", "Bearer $token")
+            connection.setRequestProperty("If-Match", "\"${offer.sha256}\"")
+            connection.setRequestProperty("Accept-Encoding", "identity")
+            val status = connection.responseCode
+            if (status == 200) {
+                if (connection.contentLengthLong != offer.sizeBytes) throw IOException("The map has an unexpected length.")
+                connection.inputStream.use { read(it) }
+            }
+            return status
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun connect(origin: String, path: String, token: String?): HttpsURLConnection =
+        (URL("$origin/api/mobile/v1/$path").openConnection() as HttpsURLConnection).apply {
+            instanceFollowRedirects = false
+            useCaches = false
+            connectTimeout = 10000
+            readTimeout = 20000
+            if (token != null) setRequestProperty("Authorization", "Bearer $token")
+        }
+
+    private fun request(origin: String, path: String, data: JSONObject?, token: String?, limit: Int): Reply {
+        val connection = connect(origin, path, token)
+        try {
             if (data != null) {
                 connection.requestMethod = "POST"
                 connection.doOutput = true

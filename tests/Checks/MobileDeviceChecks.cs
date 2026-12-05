@@ -1,18 +1,20 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Security.Cryptography;
 using Dapper;
 using Life;
 using Npgsql;
 
 static class MobileDeviceChecks
 {
-    public static async Task Run(HttpClient owner, NpgsqlConnection sql)
+    public static async Task Run(HttpClient owner, NpgsqlConnection sql, string mapDirectory)
     {
         using var phone = new HttpClient(new HttpClientHandler { UseCookies = false }) { BaseAddress = owner.BaseAddress };
         phone.DefaultRequestHeaders.Add("X-Life-Request", "1");
         const string pair = "/api/mobile/v1/pair";
         const string upload = "/api/mobile/v1/entries";
+        const string map = "/api/mobile/v1/offline-map";
         async Task<string> NewCode()
         {
             using var response = await owner.PostAsJsonAsync("mobile-devices/pairing", new DeviceLabel("Test phone"));
@@ -39,7 +41,43 @@ static class MobileDeviceChecks
             values = new { cups = 1, kind = JournalLabels.Get("Caffeinated") } };
         Expect((await phone.PostAsJsonAsync(upload, entry)).StatusCode == HttpStatusCode.Unauthorized,
             "Phone uploads require a device credential.");
+        Expect((await phone.GetAsync(map)).StatusCode == HttpStatusCode.Unauthorized &&
+            (await phone.GetAsync(map + ".map")).StatusCode == HttpStatusCode.Unauthorized,
+            "Offline map metadata and bytes require an active pairing.");
         phone.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", device.Token);
+        Expect((await phone.GetAsync(map)).StatusCode == HttpStatusCode.NotFound,
+            "Pairing succeeds while the operator has supplied no offline map.");
+        var archive = new byte[256];
+        "mapsforge binary OSM"u8.CopyTo(archive);
+        var sha = Convert.ToHexString(SHA256.HashData(archive)).ToLowerInvariant();
+        await File.WriteAllBytesAsync(Path.Combine(mapDirectory, "android-region.map"), archive);
+        await File.WriteAllTextAsync(Path.Combine(mapDirectory, "android-region.json"), """
+            {"name":"Fixture region","sha256":"invalid"}
+            """);
+        Expect((await phone.GetAsync(map)).StatusCode == HttpStatusCode.NotFound,
+            "A malformed offline map manifest is never advertised.");
+        await File.WriteAllTextAsync(Path.Combine(mapDirectory, "android-region.json"),
+            System.Text.Json.JsonSerializer.Serialize(new { name = "Fixture region", sha256 = sha }));
+        using (var response = await phone.GetAsync(map))
+            Expect(response.Headers.CacheControl?.NoStore == true &&
+                await response.Content.ReadFromJsonAsync<AndroidMapRegionInfo>() == new AndroidMapRegionInfo("Fixture region", archive.Length, sha),
+                "A paired phone can describe the map without the location history grant.");
+        Expect((await phone.GetAsync(map + ".map")).StatusCode == HttpStatusCode.PreconditionFailed,
+            "A phone selects the advertised map revision before downloading bytes.");
+        using (var staleMap = new HttpRequestMessage(HttpMethod.Get, map + ".map"))
+        {
+            staleMap.Headers.IfMatch.ParseAdd($"\"{new string('a', 64)}\"");
+            Expect((await phone.SendAsync(staleMap)).StatusCode == HttpStatusCode.PreconditionFailed,
+                "A stale map description cannot download a replacement revision.");
+        }
+        using (var download = new HttpRequestMessage(HttpMethod.Get, map + ".map"))
+        {
+            download.Headers.IfMatch.ParseAdd($"\"{sha}\"");
+            using var response = await phone.SendAsync(download);
+            Expect(response.StatusCode == HttpStatusCode.OK && response.Content.Headers.ContentLength == archive.Length &&
+                response.Headers.CacheControl?.NoStore == true && (await response.Content.ReadAsByteArrayAsync()).SequenceEqual(archive),
+                "The paired phone receives the original size-bound map bytes over its private connection.");
+        }
         await RouteTrackChecks.Run(owner, phone, device.Id);
         await ScreenTimeChecks.Run(owner, phone, sql);
         const string customKey = "mobile_test_rating";
@@ -116,6 +154,9 @@ static class MobileDeviceChecks
         (await owner.DeleteAsync("mobile-devices/" + device.Id)).EnsureSuccessStatusCode();
         Expect((await phone.GetAsync(definitions)).StatusCode == HttpStatusCode.Unauthorized,
             "Revoked devices cannot fetch the journal definitions.");
+        Expect((await phone.GetAsync(map)).StatusCode == HttpStatusCode.Unauthorized &&
+            (await phone.GetAsync(map + ".map")).StatusCode == HttpStatusCode.Unauthorized,
+            "Revoked devices cannot request another offline map.");
         Expect((await phone.PostAsJsonAsync(upload, entry)).StatusCode == HttpStatusCode.Unauthorized,
             "Revoked credentials cannot submit entries.");
         Expect((await phone.PostAsJsonAsync("/api/mobile/v1/screen/batch",

@@ -301,6 +301,8 @@ try
     "PMTiles\x03"u8.CopyTo(mapBytes);
     await File.WriteAllBytesAsync(basemapFile, mapBytes);
     start.Environment["BASEMAP_FILE"] = basemapFile;
+    var androidMapDirectory = Directory.CreateDirectory(Path.Combine(keyPath.FullName, "android-map"));
+    start.Environment["ANDROID_MAP_DIR"] = androidMapDirectory.FullName;
     await using var whisper = await DictationChecks.StartFixture();
     await using var homeFixture = await HomeFieldChecks.StartFixture();
     start.Environment["HA_URL"] = homeFixture.Urls.Single();
@@ -386,7 +388,7 @@ try
             if (Environment.GetEnvironmentVariable("LIFE_TEST_OPENAPI") is { Length: > 0 } destination)
                 await File.WriteAllTextAsync(destination, schema);
         }
-        await MobileDeviceChecks.Run(http, sql);
+        await MobileDeviceChecks.Run(http, sql, androidMapDirectory.FullName);
         var maintenance = await http.GetFromJsonAsync<JsonElement>("maintenance/backup-status");
         Check(maintenance.EnumerateObject().Select(p => p.Name).ToHashSet().SetEquals([
                 "checkedAt", "lastBackupAt", "lastVerifiedRestoreAt", "verifiedSnapshotAt"])

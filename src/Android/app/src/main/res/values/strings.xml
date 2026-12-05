@@ -128,8 +128,14 @@
     <string name="map_track_only">Alleen spoor · geen achtergrondkaart</string>
     <string name="map_credit">© OpenStreetMap contributors</string>
     <string name="map_license">Mapsforge 0.25.0 · LGPL v3</string>
-    <string name="map_import_help">Kies een Mapsforge-bestand (.map) op je telefoon. De app bewaart één regiokaart voor offline gebruik. Een nieuwe kaart vervangt de vorige.</string>
+    <string name="map_import_help">Lifeline bewaart één regiokaart voor offline gebruik. Je kunt die downloaden van je Lifeline-server of een Mapsforge-bestand (.map) kiezen.</string>
     <string name="map_download">Kaart downloaden in browser</string>
+    <string name="map_server_region">%1$s · %2$s</string>
+    <string name="map_download_server">Downloaden van Lifeline</string>
+    <string name="map_download_progress">Kaart downloaden… %1$d%%</string>
+    <string name="map_download_failed">De kaart kon niet worden geïnstalleerd. Controleer de verbinding en vrije opslagruimte.</string>
+    <string name="map_server_no_region">Er staat geen regiokaart op je Lifeline-server.</string>
+    <string name="map_server_check_failed">De regiokaart op je Lifeline-server kon niet worden opgevraagd.</string>
     <string name="map_import">Kaartbestand kiezen</string>
     <string name="map_copying">Kaart wordt gekopieerd en gecontroleerd…</string>
     <string name="map_invalid">De kaart kan niet worden geopend. Controleer het bestand en de vrije opslagruimte.</string>

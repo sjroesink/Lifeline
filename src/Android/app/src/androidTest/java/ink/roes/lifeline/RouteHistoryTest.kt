@@ -4,6 +4,7 @@ import android.location.Location
 import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
@@ -47,6 +48,31 @@ class RouteHistoryTest {
             val original = byteArrayOf(11, 12, 13)
             destination.writeBytes(original)
             assertTrue(runCatching { byteArrayOf(1, 2, 3).inputStream().use { installRegion(it, destination) } }.isFailure)
+            assertArrayEquals(original, destination.readBytes())
+            assertEquals(listOf(destination), directory.listFiles()!!.toList())
+        } finally { directory.deleteRecursively() }
+        Unit
+    }
+
+    @Test
+    fun incorrectOrCancelledMapDownloadsPreserveTheInstalledFile() = runBlocking {
+        val directory = java.nio.file.Files.createTempDirectory(
+            InstrumentationRegistry.getInstrumentation().targetContext.cacheDir.toPath(), "map-download-test").toFile()
+        try {
+            val destination = java.io.File(directory, "region.map")
+            val original = byteArrayOf(11, 12, 13)
+            destination.writeBytes(original)
+            val bytes = ByteArray(256) { it.toByte() }
+            val unexpectedHash = OfflineMapOffer("Fixture", bytes.size.toLong(), "0".repeat(64))
+            for (input in listOf(bytes, bytes.copyOf(255), bytes.copyOf(257))) {
+                val failure = runCatching { input.inputStream().use { installRegion(it, destination, unexpectedHash) } }
+                assertTrue(failure.exceptionOrNull() is java.io.IOException)
+                assertArrayEquals(original, destination.readBytes())
+            }
+            val cancelled = runCatching {
+                bytes.inputStream().use { installRegion(it, destination, unexpectedHash) { throw CancellationException() } }
+            }
+            assertTrue(cancelled.exceptionOrNull() is CancellationException)
             assertArrayEquals(original, destination.readBytes())
             assertEquals(listOf(destination), directory.listFiles()!!.toList())
         } finally { directory.deleteRecursively() }

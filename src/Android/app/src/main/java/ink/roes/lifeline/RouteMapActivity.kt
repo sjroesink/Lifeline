@@ -5,6 +5,7 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.text.format.Formatter
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -200,6 +201,7 @@ class RouteMapActivity : ComponentActivity() {
         }
 
         if (settings) {
+            LaunchedEffect(Unit) { region.checkServer() }
             AlertDialog(
                 onDismissRequest = { settings = false },
                 title = { Text(stringResource(R.string.map_region)) },
@@ -213,6 +215,23 @@ class RouteMapActivity : ComponentActivity() {
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                        when (val offer = region.serverOffer) {
+                            is ServerLocationState.Data -> {
+                                Text(stringResource(R.string.map_server_region, offer.report.name,
+                                    Formatter.formatFileSize(this@RouteMapActivity, offer.report.sizeBytes)))
+                                Button(enabled = !region.busy, onClick = {
+                                    trackOnly = false
+                                    region.download(offer.report)
+                                }, modifier = Modifier.fillMaxWidth()) {
+                                    Text(stringResource(R.string.map_download_server))
+                                }
+                            }
+                            ServerLocationState.Unsupported -> Text(stringResource(R.string.map_server_no_region),
+                                style = MaterialTheme.typography.bodySmall)
+                            ServerLocationState.Unavailable -> Text(stringResource(R.string.map_server_check_failed),
+                                style = MaterialTheme.typography.bodySmall)
+                            else -> Unit
+                        }
                         Button(
                             enabled = !region.busy,
                             onClick = { picker.launch(arrayOf("*/*")) },
@@ -226,9 +245,19 @@ class RouteMapActivity : ComponentActivity() {
                         ) {
                             Text(stringResource(R.string.map_download))
                         }
-                        if (region.busy) Text(stringResource(R.string.map_copying), style = MaterialTheme.typography.bodySmall)
+                        val percent = region.downloadPercent
+                        if (percent != null) {
+                            LinearProgressIndicator(progress = { percent / 100f }, modifier = Modifier.fillMaxWidth())
+                            Text(stringResource(R.string.map_download_progress, percent), style = MaterialTheme.typography.bodySmall)
+                            TextButton(onClick = region::cancelDownload) { Text(stringResource(R.string.cancel)) }
+                        } else if (region.busy) Text(stringResource(R.string.map_copying), style = MaterialTheme.typography.bodySmall)
                         if (region.failed) Text(
                             stringResource(R.string.map_invalid),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                        if (region.downloadFailed) Text(
+                            stringResource(R.string.map_download_failed),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error,
                         )
