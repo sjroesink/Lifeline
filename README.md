@@ -86,6 +86,8 @@ In the source coverage view, select up to 366 past or current calendar days and 
 
 To check your watch against Garmin Connect, open **Beheer → Garmin · slaap en herstel → Toon dekking**. Select a period, open **Vergelijken met Garmin Connect** and choose a calendar date. Compare sleep duration, sleep score, overnight average HRV and resting heart rate. A day with HRV samples can still lack the overnight average. The table shows how many days in the selected period have a usable value for each metric.
 
+Choose **Vergelijk met Garmin API** to compare the selected day's original Lifeline measurements with a fresh query to Garmin. The result distinguishes missing measurements from request failures. The import queue and stored measurements are read-only during this check. Use **Waarden uit Garmin Connect invullen** to compare with the values displayed in Connect itself.
+
 Open the night details on **Vandaag** to see how much time Garmin assigned to each sleep stage, any reported unclassified time and the average breathing rate during sleep. The **SpO₂** dataset exposes separate series for individual samples, hourly averages and sleep averages under **Meetreeksen bekijken**. After an upgrade, the worker revisits historical dates whose stored Garmin responses contained the newly supported measurements.
 
 Under **Tijdlijn → Meetreeksen bekijken**, select a source series and a period of 7, 30 or 365 days. Each plotted day shows the median and range of its numeric readings in the selected unit. The daily table gives record and numeric counts, including days with state changes only. Gaps remain visible. For sensors that report on change, each reported reading has equal weight in the median.

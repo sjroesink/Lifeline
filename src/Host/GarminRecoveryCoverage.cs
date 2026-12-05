@@ -9,7 +9,7 @@ static class GarminRecoveryCoverage
     [JsonNumberHandling(JsonNumberHandling.Strict)]
     internal sealed record MetricHistory(string Metric, DateOnly? FirstDay, DateOnly? LastDay, int MeasuredDays);
 
-    const string Observations = """
+    internal const string Observations = """
         WITH metrics(metric,dataset) AS (VALUES ('sleep','sleep'),('score','sleep'),('hrv','hrv'),('rest','heart')),
         observations AS (
             SELECT day,m.metric,1::bigint AS samples,m.value FROM nights n

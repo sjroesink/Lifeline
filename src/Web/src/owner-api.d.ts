@@ -1791,6 +1791,84 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/connections/{id}/coverage/garmin-recovery/compare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-Life-Request": "1";
+                };
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["GarminRecoveryComparisonRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["GarminRecoveryComparisonReport"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Owner sign-in required. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Request header missing or invalid. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/connections/{id}/coverage/garmin-recovery/history": {
         parameters: {
             query?: never;
@@ -6805,6 +6883,28 @@ export interface components {
         };
         GarminAccountStatus: {
             configured: boolean;
+        };
+        GarminRecoveryComparisonMetric: {
+            apiStatus: string;
+            /** Format: double */
+            fromApi: null | number;
+            metric: string;
+            status: string;
+            /** Format: double */
+            stored: null | number;
+        };
+        GarminRecoveryComparisonReport: {
+            /** Format: date-time */
+            checkedAt: string;
+            /** Format: date */
+            day: string;
+            excluded: boolean;
+            metrics: components["schemas"]["GarminRecoveryComparisonMetric"][];
+            zone: string;
+        };
+        GarminRecoveryComparisonRequest: {
+            /** Format: date */
+            day: string;
         };
         GoogleTimelineConflict: {
             alternatives: components["schemas"]["GoogleTimelineVariant"][];

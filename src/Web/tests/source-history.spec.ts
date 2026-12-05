@@ -77,6 +77,7 @@ test("the owner opens the first retained Garmin reading directly from its lifeti
   const id = "00000000-0000-4000-8000-000000000022";
   const day = "2016-02-29";
   let historyRequests = 0;
+  const liveRequests: string[] = [];
   await page.route("**/api/v1/connections", (route) =>
     route.fulfill({
       json: [
@@ -146,6 +147,21 @@ test("the owner opens the first retained Garmin reading directly from its lifeti
       },
     });
   });
+  await page.route(base + "/garmin-recovery/compare", (route) => {
+    const request = route.request();
+    expect(request.method()).toBe("POST");
+    expect(request.headers()["x-life-request"]).toBe("1");
+    liveRequests.push(request.postDataJSON().day);
+    return route.fulfill({ json: {
+      day, zone: "Europe/Amsterdam", checkedAt: "2024-10-28T12:00:00Z", excluded: false,
+      metrics: [
+        { metric: "sleep", stored: null, fromApi: 21600, apiStatus: "available", status: "onlyApi" },
+        { metric: "score", stored: null, fromApi: null, apiStatus: "empty", status: "bothMissing" },
+        { metric: "hrv", stored: null, fromApi: null, apiStatus: "unavailable", status: "unverified" },
+        { metric: "rest", stored: 61, fromApi: 61, apiStatus: "available", status: "matching" },
+      ],
+    } });
+  });
   await page.goto("/");
   await page
     .getByRole("button", { name: labels.settings, exact: true })
@@ -174,6 +190,13 @@ test("the owner opens the first retained Garmin reading directly from its lifeti
   await expect(selection.getByLabel(labels.periodStart)).toHaveValue(day);
   await expect(selection.getByLabel(labels.periodEnd)).toHaveValue(day);
   expect(historyRequests).toBe(1);
+  expect(liveRequests).toEqual([]);
+  await page.getByRole("button", { name: labels.garminApiCompare, exact: true }).click();
+  const comparison = page.getByRole("table", { name: labels.garminApiCompare });
+  await expect(comparison.getByRole("row", { name: new RegExp(labels.sleepDuration) })).toContainText(labels.garminApiOnlyApi);
+  await expect(comparison.getByRole("row", { name: new RegExp(labels.sleepScore) })).toContainText(labels.garminApiBothMissing);
+  await expect(comparison.getByRole("row", { name: new RegExp(labels.nightHrv) })).toContainText(labels.garminApiUnavailable);
+  expect(liveRequests).toEqual([day]);
 });
 
 test("the owner extends an existing paused source after reviewing the additional days", async ({

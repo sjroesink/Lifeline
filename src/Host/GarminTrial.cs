@@ -7,7 +7,6 @@ namespace Life;
 
 static class GarminTrial
 {
-    const string PersonalApi = "https://personal.connectapi.garmin.com";
     sealed record SavedDay(DateOnly Day, bool Excluded, double? Sleep, double? Score,
         double? Hrv, int HrvCount, double? Rest, int RestCount);
 
@@ -56,7 +55,7 @@ static class GarminTrial
             SELECT s.id,s.kind,@url AS BaseUrl,a.secret,s.entity,s.interval_minutes AS IntervalMinutes,s.failures,
                    NULL::text AS Attribute,NULL::text AS UnitAttribute,NULL::text AS FixedUnit
             FROM sources s CROSS JOIN garmin_account a WHERE s.kind='garmin' AND NOT s.paused
-            """, new { url = PersonalApi }, snapshot)
+            """, new { url = SourceReader.GarminBaseUrl }, snapshot)
             ?? throw new SourceProblem("Select the sleep and recovery dataset and connect a Garmin account first.");
         var days = (await connection.QueryAsync<SavedDay>(
             """
@@ -82,7 +81,6 @@ static class GarminTrial
         {
             if (checkedDays > 0) await Task.Delay(TimeSpan.FromSeconds(2), timeout.Token);
             var fresh = await reader.Fetch(source, day.Day, timeout.Token);
-            var night = fresh.Single(b => b.Dataset == "sleep").Night;
             void Count(string metric, double? saved, int savedCount, double? value)
             {
                 var status = savedCount > 1 ? "ambiguousLocal" : (saved, value) switch {
@@ -93,17 +91,18 @@ static class GarminTrial
                 statuses[status] = statuses.GetValueOrDefault(status) + 1;
                 if (value.HasValue) firstGarminDay.TryAdd(metric, day.Day);
             }
-            Count("sleep", day.Sleep, 1, night?.Seconds);
-            Count("score", day.Score, 1, night?.Score);
-            Count("hrv", day.Hrv, day.HrvCount, fresh.Single(b => b.Dataset == "hrv").Points.SingleOrDefault(p => p.Metric == "hrv.night")?.Value);
-            Count("rest", day.Rest, day.RestCount, fresh.Single(b => b.Dataset == "heart").Points.SingleOrDefault(p => p.Metric == "heart.rest")?.Value);
+            var sleep = fresh.Single(b => b.Dataset == "sleep");
+            Count("sleep", day.Sleep, 1, SourceReader.GarminRecoveryValue(sleep, "sleep"));
+            Count("score", day.Score, 1, SourceReader.GarminRecoveryValue(sleep, "score"));
+            Count("hrv", day.Hrv, day.HrvCount, SourceReader.GarminRecoveryValue(fresh.Single(b => b.Dataset == "hrv"), "hrv"));
+            Count("rest", day.Rest, day.RestCount, SourceReader.GarminRecoveryValue(fresh.Single(b => b.Dataset == "heart"), "rest"));
             checkedDays++;
         }
         DateOnly? earliestActivity = null;
         if (oldest)
         {
             using var client = clients.CreateClient("sources");
-            var data = await reader.Garmin(client, PersonalApi, source.Secret,
+            var data = await reader.Garmin(client, SourceReader.GarminBaseUrl, source.Secret,
                 "/activitylist-service/activities/search/activities?start=0&limit=1&sortBy=startLocal&sortOrder=asc", timeout.Token);
             earliestActivity = FirstActivityDate(data);
             if (earliestActivity.HasValue && await connection.ExecuteScalarAsync<bool>(

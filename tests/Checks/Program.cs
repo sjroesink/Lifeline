@@ -256,6 +256,37 @@ try
         "read-only Garmin trial compares fresh measurements and preserves the local calendar of the earliest activity");
     Check(GarminTrial.FirstActivityDate(JsonSerializer.Deserialize<JsonElement>("[]")) == null,
         "a Garmin account without activities has no inferred start date");
+    var liveReader = new SourceReader(fixture, keys, zone);
+    async Task<GarminRecoveryComparisonReport> CompareRecovery(DateOnly day) => (GarminRecoveryComparisonReport)
+        ((Microsoft.AspNetCore.Http.IValueHttpResult)await GarminRecoveryComparison.Run(garmin, new(day), db,
+            liveReader, fixture, zone, default)).Value!;
+    var tokenRequests = fixture.TokenRequests;
+    var live = await Task.WhenAll(CompareRecovery(today), CompareRecovery(today));
+    var metrics = live[0].Metrics.ToDictionary(metric => metric.Metric);
+    Check(fixture.TokenRequests == tokenRequests + 1 && live.All(report => report.Metrics.SequenceEqual(live[0].Metrics))
+        && metrics["sleep"] == new GarminRecoveryComparisonMetric("sleep", 25200, 25200, "available", "matching")
+        && metrics["score"] == new GarminRecoveryComparisonMetric("score", null, null, "empty", "bothMissing")
+        && metrics["hrv"].Stored == 46 && metrics["rest"].Stored == 53,
+        "live recovery shares a token across concurrent reads and compares each normalized metric independently");
+    fixture.HrvProblem = HttpStatusCode.ServiceUnavailable;
+    metrics = (await CompareRecovery(today)).Metrics.ToDictionary(metric => metric.Metric);
+    Check(metrics["hrv"] == new GarminRecoveryComparisonMetric("hrv", 46, null, "unavailable", "unverified")
+        && metrics["rest"].Status == "matching", "a single provider error preserves the other recovery comparisons");
+    var heartRequests = fixture.HeartRequests;
+    fixture.HrvProblem = HttpStatusCode.TooManyRequests;
+    metrics = (await CompareRecovery(today)).Metrics.ToDictionary(metric => metric.Metric);
+    Check(metrics["hrv"].ApiStatus == "rateLimited" && metrics["rest"].ApiStatus == "rateLimited"
+        && fixture.HeartRequests == heartRequests && beforeTrial == await sql.ExecuteScalarAsync<int>("SELECT count(*) FROM sync_jobs")
+        && pointCount == await sql.ExecuteScalarAsync<int>("SELECT count(*) FROM points"),
+        "a rate limit stops further Garmin requests and leaves imports and stored measurements alone");
+    fixture.HrvProblem = null;
+    var changedSecret = keys.CreateProtector("source-credentials").Protect("rotated-fixture-key");
+    fixture.BeforeHeartResponse = () => sql.ExecuteAsync("UPDATE garmin_account SET secret=@changedSecret", new { changedSecret });
+    var staleComparison = await GarminRecoveryComparison.Run(garmin, new(today), db, liveReader, fixture, zone, default);
+    Check(staleComparison is Microsoft.AspNetCore.Http.IStatusCodeHttpResult { StatusCode: 409 },
+        "provider responses are discarded if the key changes while fetching");
+    fixture.BeforeHeartResponse = null;
+    await sql.ExecuteAsync("UPDATE garmin_account SET secret=@secret", new { secret });
     var omitted = today.AddDays(-19);
     await sql.ExecuteAsync("INSERT INTO excluded_days VALUES(@garmin,@omitted)", new { garmin, omitted });
     fixture.Reject = true;
@@ -265,6 +296,10 @@ try
         && excludedTrial.GetProperty("excludedDays").GetInt32() == 1
         && !excludedTrial.GetProperty("firstGarminDay").EnumerateObject().Any(),
         "an erased Garmin day is excluded before requesting live measurements");
+    var beforeExcluded = fixture.Requests;
+    var excludedLive = await CompareRecovery(omitted);
+    Check(excludedLive.Excluded && excludedLive.Metrics.Length == 0 && beforeExcluded == fixture.Requests,
+        "excluded recovery dates are skipped before calling the provider");
     fixture.Reject = false;
     await sql.ExecuteAsync("DELETE FROM excluded_days WHERE source_id=@garmin AND day=@omitted", new { garmin, omitted });
     await sql.ExecuteAsync("UPDATE sync_jobs SET due_at=now()");
@@ -363,6 +398,8 @@ try
             "CSRF protection"
         );
         http.DefaultRequestHeaders.Add("X-Life-Request", "1");
+        using (var anonymousGarmin = await http.PostAsJsonAsync($"connections/{garmin}/coverage/garmin-recovery/compare", new { day = today }))
+            Check(anonymousGarmin.StatusCode == HttpStatusCode.Unauthorized, "live recovery comparison requires the owner session");
         using (var anonymousPlan = await http.PostAsJsonAsync("ai/question-plan", new QuestionPlanRequest("fixture", ["sensor"])))
             Check(anonymousPlan.StatusCode == HttpStatusCode.Unauthorized, "question planning requires the owner session");
         using (var anonymousCorrelationPlan = await http.PostAsJsonAsync("ai/correlation-plan", new QuestionPlanRequest("fixture", ["sensor", "recovery"])))
@@ -899,18 +936,32 @@ static int FreePort()
 sealed class Fixture(DateOnly day, TimeZoneInfo zone) : HttpMessageHandler, IHttpClientFactory
 {
     public bool Reject;
+    public HttpStatusCode? HrvProblem;
+    public Func<Task>? BeforeHeartResponse;
+    public int Requests;
+    public int TokenRequests;
+    public int HeartRequests;
 
     public HttpClient CreateClient(string name) => new(this, false);
 
-    protected override Task<HttpResponseMessage> SendAsync(
+    protected override async Task<HttpResponseMessage> SendAsync(
         HttpRequestMessage req,
         CancellationToken ct
     )
     {
+        Interlocked.Increment(ref Requests);
         if (Reject)
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Unauthorized));
+            return new(HttpStatusCode.Unauthorized);
         var now = Database.Midnight(day, zone);
         var path = req.RequestUri!.AbsolutePath;
+        if (path.Contains("personalapitoken-service")) Interlocked.Increment(ref TokenRequests);
+        if (path.Contains("dailyHeartRate"))
+        {
+            Interlocked.Increment(ref HeartRequests);
+            if (BeforeHeartResponse is { } beforeResponse) await beforeResponse();
+        }
+        if (HrvProblem is { } problem && path.Contains("hrv-service"))
+            return new(problem);
         object response = path switch
         {
             var p when p.Contains("sleep-service") => new
@@ -955,15 +1006,9 @@ sealed class Fixture(DateOnly day, TimeZoneInfo zone) : HttpMessageHandler, IHtt
             },
             _ => "synthetic-access-token",
         };
-        return Task.FromResult(
-            new HttpResponseMessage(HttpStatusCode.OK)
-            {
-                Content = new StringContent(
-                    JsonSerializer.Serialize(response),
-                    Encoding.UTF8,
-                    "application/json"
-                ),
-            }
-        );
+        return new(HttpStatusCode.OK)
+        {
+            Content = new StringContent(JsonSerializer.Serialize(response), Encoding.UTF8, "application/json"),
+        };
     }
 }

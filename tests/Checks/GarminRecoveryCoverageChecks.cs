@@ -77,6 +77,15 @@ static class GarminRecoveryCoverageChecks
         }
         if (after.Count != 4 || (await api.GetAsync($"connections/{other}/coverage/garmin-recovery/history")).StatusCode != HttpStatusCode.NotFound)
             throw new Exception("Recovery history belongs to the selected Garmin recovery source.");
+        using var excludedComparison = await api.PostAsJsonAsync($"connections/{id}/coverage/garmin-recovery/compare",
+            new { day = "2008-03-31" });
+        using var wrongSourceComparison = await api.PostAsJsonAsync($"connections/{other}/coverage/garmin-recovery/compare",
+            new { day = "2008-03-31" });
+        using var invalidComparison = await api.PostAsJsonAsync($"connections/{id}/coverage/garmin-recovery/compare", new { });
+        var excluded = await excludedComparison.Content.ReadFromJsonAsync<GarminRecoveryComparisonReport>();
+        if (!excludedComparison.IsSuccessStatusCode || excluded is not { Excluded: true, Metrics.Length: 0 }
+            || wrongSourceComparison.StatusCode != HttpStatusCode.NotFound || invalidComparison.StatusCode != HttpStatusCode.BadRequest)
+            throw new Exception("Live recovery comparison requires a selected day and the matching Garmin source and respects erasure.");
         if (
             days.Count != 6
             || report

@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { api, ownerApi, requireData } from "./data";
+import { useEffect, useRef, useState } from "react";
+import { api, ownerApi, requireData, writeHeaders } from "./data";
 import type { components } from "./owner-api";
 import labels from "./locales/nl.json";
 
@@ -38,6 +38,94 @@ type Report = {
   }[];
 };
 type References = Record<string, Partial<Record<Metric, string>>>;
+
+const comparisonNames: Record<string, string> = {
+  matching: labels.garminApiMatching,
+  different: labels.garminApiDifferent,
+  onlyStored: labels.garminApiOnlyStored,
+  onlyApi: labels.garminApiOnlyApi,
+  bothMissing: labels.garminApiBothMissing,
+  ambiguousStored: labels.recoveryAmbiguous,
+  unverified: labels.garminApiUnverified,
+};
+const apiProblems: Record<string, string> = {
+  unavailable: labels.garminApiUnavailable,
+  authentication: labels.garminApiAuthentication,
+  credentialUnavailable: labels.garminApiCredentialUnavailable,
+  rateLimited: labels.garminApiRateLimited,
+};
+
+function GarminApiComparison({ source, day }: { source: string; day: string }) {
+  const [report, setReport] = useState<components["schemas"]["GarminRecoveryComparisonReport"]>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const active = useRef<AbortController | null>(null);
+  useEffect(() => () => active.current?.abort(), []);
+
+  async function compare() {
+    const request = new AbortController();
+    active.current = request;
+    setBusy(true);
+    setReport(undefined);
+    setError("");
+    try {
+      const result = await ownerApi.POST("/api/v1/connections/{id}/coverage/garmin-recovery/compare", {
+        params: { path: { id: source }, header: writeHeaders }, body: { day }, signal: request.signal,
+      });
+      if (request.signal.aborted) return;
+      if (result.response.status === 409) setError(labels.garminApiChanged);
+      else setReport(requireData(result));
+    } catch {
+      if (!request.signal.aborted) setError(labels.garminApiFailed);
+    } finally {
+      if (!request.signal.aborted) setBusy(false);
+    }
+  }
+
+  function value(metric: Metric, reading: number | null) {
+    return reading === null ? "—" : `${reading.toLocaleString("nl-NL", { maximumFractionDigits: 12 })} ${measures[metric].rawUnit}`;
+  }
+
+  return (
+    <section aria-label={labels.garminApiCompare}>
+      <button type="button" disabled={busy} onClick={() => void compare()}>{labels.garminApiCompare}</button>
+      {busy && <p role="status">{labels.garminApiLoading}</p>}
+      {error && <p role="alert">{error}</p>}
+      {report?.excluded && <p>{labels.recoveryExcluded}</p>}
+      {report && !report.excluded && (
+        <>
+          <p>{labels.garminApiChecked} {new Date(report.checkedAt).toLocaleString("nl-NL", { timeZone: report.zone })}</p>
+          <div className="series-days">
+            <table className="analysis-table">
+              <caption>{labels.garminApiCompare}</caption>
+              <thead>
+                <tr>
+                  {[labels.metric, labels.garminApiStored, labels.garminApiSource, labels.garminApiResult].map((label) => (
+                    <th key={label} scope="col">{label}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {metrics.map((metric) => {
+                  const row = report.metrics.find((item) => item.metric === metric);
+                  if (!row) return null;
+                  return (
+                    <tr key={metric}>
+                      <th scope="row">{measures[metric].label}</th>
+                      <td>{value(metric, row.stored)}</td>
+                      <td>{apiProblems[row.apiStatus] ?? value(metric, row.fromApi)}</td>
+                      <td>{comparisonNames[row.status] ?? labels.garminApiUnverified}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
 
 export function GarminHistory({
   source,
@@ -283,6 +371,9 @@ export function GarminRecoveryCheck({ source, from, to, nextRun }: {
               })}
             </tbody>
           </table>
+          {selected.metrics.sleep.status !== "excluded" && report.source === source && (
+            <GarminApiComparison key={source + "/" + selected.day} source={source} day={selected.day} />
+          )}
           {selected.metrics.sleep.status !== "excluded" && (
             <details>
               <summary>{labels.enterConnectValues}</summary>

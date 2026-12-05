@@ -14,12 +14,14 @@ record Night(DateTime? Start, DateTime? End, int? Seconds, double? Score);
 
 record Batch(string Dataset, JsonElement Raw, List<Point> Points, Night? Night = null);
 record HomeProbeBatch(string Status, IReadOnlyList<Point> Points);
+enum GarminRecoveryDataset { Sleep, Hrv, Heart }
 
-sealed class SourceProblem(string message, bool auth = false, TimeSpan? delay = null)
+sealed class SourceProblem(string message, bool auth = false, TimeSpan? delay = null, HttpStatusCode? status = null)
     : Exception(message)
 {
     public bool Authentication { get; } = auth;
     public TimeSpan? RetryDelay { get; } = delay;
+    public HttpStatusCode? Status { get; } = status;
 }
 
 sealed class SourceReader(
@@ -28,9 +30,10 @@ sealed class SourceReader(
     TimeZoneInfo zone
 )
 {
-    string? cachedToken,
-        cachedSecret;
-    DateTime tokenUntil;
+    internal const string GarminBaseUrl = "https://personal.connectapi.garmin.com";
+    sealed record GarminToken(string BaseUrl, string Secret, string Value, DateTime Until);
+    GarminToken? garminToken;
+    readonly SemaphoreSlim tokenGate = new(1, 1);
 
     public async Task<List<Batch>> Fetch(SourceRow source, DateOnly day, CancellationToken ct,
         IReadOnlyList<HomeEntityPeriod>? earlierEntities = null)
@@ -53,21 +56,46 @@ sealed class SourceReader(
             }
             return batches;
         }
-        var date = day.ToString("yyyy-MM-dd");
-        Task<JsonElement> Get(string path) => Garmin(client, source.BaseUrl, source.Secret, path, ct);
         if (source.Kind == "garmin-extra")
         {
+            var date = day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            Task<JsonElement> Get(string path) => Garmin(client, source.BaseUrl, source.Secret, path, ct);
             return [await GarminExtra.Read(source.Entity, date, midnight, Get)];
         }
         return
         [
-            ParseSleep(await Get("/sleep-service/sleep/dailySleep?date=" + date), midnight),
-            ParseHrv(await Get("/hrv-service/hrv/" + date), midnight),
-            ParseHeart(
-                await Get("/wellness-service/wellness/dailyHeartRate?date=" + date),
-                midnight
-            ),
+            await FetchGarminRecovery(client, source, day, GarminRecoveryDataset.Sleep, ct),
+            await FetchGarminRecovery(client, source, day, GarminRecoveryDataset.Hrv, ct),
+            await FetchGarminRecovery(client, source, day, GarminRecoveryDataset.Heart, ct),
         ];
+    }
+
+    internal async Task<Batch> FetchGarminRecovery(HttpClient client, SourceRow source, DateOnly day,
+        GarminRecoveryDataset dataset, CancellationToken ct)
+    {
+        var date = day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        var midnight = Database.Midnight(day, zone);
+        Task<JsonElement> Get(string path) => Garmin(client, source.BaseUrl, source.Secret, path, ct);
+        return dataset switch
+        {
+            GarminRecoveryDataset.Sleep => ParseSleep(await Get("/sleep-service/sleep/dailySleep?date=" + date), midnight),
+            GarminRecoveryDataset.Hrv => ParseHrv(await Get("/hrv-service/hrv/" + date), midnight),
+            GarminRecoveryDataset.Heart => ParseHeart(await Get("/wellness-service/wellness/dailyHeartRate?date=" + date), midnight),
+            _ => throw new ArgumentOutOfRangeException(nameof(dataset)),
+        };
+    }
+
+    internal static double? GarminRecoveryValue(Batch batch, string metric)
+    {
+        double? value = metric switch
+        {
+            "sleep" => batch.Night?.Seconds,
+            "score" => batch.Night?.Score,
+            "hrv" => batch.Points.SingleOrDefault(p => p.Metric == "hrv.night")?.Value,
+            "rest" => batch.Points.SingleOrDefault(p => p.Metric == "heart.rest")?.Value,
+            _ => throw new ArgumentOutOfRangeException(nameof(metric)),
+        };
+        return value is double number && double.IsFinite(number) ? number : null;
     }
 
     record HomeWindow(SourceRow Source, DateTime Start, DateTime End);
@@ -146,36 +174,38 @@ sealed class SourceReader(
 
     internal async Task<JsonElement> Garmin(HttpClient client, string baseUrl, string protectedKey, string path, CancellationToken ct)
     {
-        for (int attempt = 0; ; attempt++)
+        var token = await GetGarminToken(client, baseUrl, protectedKey, null, ct);
+        try
         {
-            if (
-                cachedSecret != protectedKey
-                || DateTime.UtcNow >= tokenUntil
-                || cachedToken == null
-            )
-            {
-                using var request = new HttpRequestMessage(
-                    HttpMethod.Post,
-                    baseUrl
-                        + "/personalapitoken-service/personal-api/personal-api-key/token"
-                );
-                var key = keys.CreateProtector("source-credentials").Unprotect(protectedKey);
-                request.Headers.Authorization = new AuthenticationHeaderValue("ApiKey", key);
-                using var reply = await client.SendAsync(request, ct);
-                Check(reply);
-                cachedToken = (await reply.Content.ReadAsStringAsync(ct)).Trim().Trim('"');
-                cachedSecret = protectedKey;
-                tokenUntil = DateTime.UtcNow.AddHours(23);
-            }
-            try
-            {
-                return await Read(client, baseUrl + path, cachedToken, ct);
-            }
-            catch (SourceProblem p) when (p.Authentication && attempt == 0)
-            {
-                cachedToken = null;
-            }
+            return await Read(client, baseUrl + path, token.Value, ct);
         }
+        catch (SourceProblem problem) when (problem.Authentication)
+        {
+            token = await GetGarminToken(client, baseUrl, protectedKey, token, ct);
+            return await Read(client, baseUrl + path, token.Value, ct);
+        }
+    }
+
+    async Task<GarminToken> GetGarminToken(HttpClient client, string baseUrl, string protectedKey, GarminToken? rejected, CancellationToken ct)
+    {
+        await tokenGate.WaitAsync(ct);
+        try
+        {
+            if (garminToken is { } cached && cached.BaseUrl == baseUrl && cached.Secret == protectedKey &&
+                cached.Until > DateTime.UtcNow && !ReferenceEquals(cached, rejected))
+                return cached;
+            if (rejected != null && ReferenceEquals(garminToken, rejected)) garminToken = null;
+
+            var key = keys.CreateProtector("source-credentials").Unprotect(protectedKey);
+            using var request = new HttpRequestMessage(HttpMethod.Post, baseUrl + "/personalapitoken-service/personal-api/personal-api-key/token");
+            request.Headers.Authorization = new AuthenticationHeaderValue("ApiKey", key);
+            using var reply = await client.SendAsync(request, ct);
+            Check(reply);
+            var token = (await reply.Content.ReadAsStringAsync(ct)).Trim().Trim('"');
+            garminToken = new(baseUrl, protectedKey, token, DateTime.UtcNow.AddHours(23));
+            return garminToken;
+        }
+        finally { tokenGate.Release(); }
     }
 
     static void Check(HttpResponseMessage reply)
@@ -183,12 +213,13 @@ sealed class SourceReader(
         if (reply.IsSuccessStatusCode)
             return;
         if (reply.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
-            throw new SourceProblem("Credential rejected. Reconnect the source.", true);
+            throw new SourceProblem("Credential rejected. Reconnect the source.", true, status: reply.StatusCode);
         var retry = reply.Headers.RetryAfter;
         throw new SourceProblem(
             "Source returned HTTP " + (int)reply.StatusCode,
             false,
-            retry?.Delta ?? (retry?.Date - DateTimeOffset.UtcNow)
+            retry?.Delta ?? (retry?.Date - DateTimeOffset.UtcNow),
+            reply.StatusCode
         );
     }
 
