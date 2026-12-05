@@ -8,7 +8,7 @@ using Npgsql;
 namespace Life;
 
 internal sealed record LocationSearchQuery(string Term, DateOnly? From = null, DateOnly? To = null,
-    string? Cursor = null);
+    string? Cursor = null, bool IncludePhoneNames = false);
 internal sealed record LocationSearchMatch(string Id, string Name, DateOnly Day, long StartMs, long EndMs);
 internal sealed record LocationSearchPage(string Zone, IReadOnlyList<LocationSearchMatch> Visits, string? NextCursor);
 
@@ -55,18 +55,26 @@ internal static class LocationSearch
         var to = query.To ?? new DateOnly(9998, 12, 31);
         var (start, end) = RouteTracks.Bounds(from, to, zone);
 
-        var scope = JsonSerializer.Serialize(new { term, from, to, zone.Id });
+        var scope = JsonSerializer.Serialize(new { term, from, to, zone.Id, query.IncludePhoneNames });
         var protector = protection.CreateProtector("location-search-v1", scope);
         var position = query.Cursor == null ? null : Decode(protector, query.Cursor);
         var rows = (await connection.QueryAsync<Row>(new CommandDefinition($"""
-            SELECT id,place_name AS Name,start_ms AS StartMs,end_ms AS EndMs
-            FROM google_timeline_records
-            WHERE kind='visit' AND strpos(lower(place_name),lower(@term)) > 0
-                AND {GoogleTimelineImport.Range} && int8range(@start,@end,'[)')
+            WITH matches AS (
+                SELECT g.id,coalesce(n.name,g.place_name) AS name,g.start_ms,g.end_ms
+                FROM (SELECT * FROM google_timeline_records
+                    WHERE kind='visit' AND {GoogleTimelineImport.Range} && int8range(@start,@end,'[)')) g
+                LEFT JOIN location_visit_names n ON n.google_id=g.id
+                UNION ALL
+                SELECT 'named-'||replace(id::text,'-',''),name,start_ms,end_ms
+                FROM location_visit_names WHERE @includePhoneNames AND point_id IS NOT NULL AND name IS NOT NULL
+                    AND {LocationVisitNames.Range} && int8range(@start,@end,'[)')
+            )
+            SELECT id,name,start_ms AS StartMs,end_ms AS EndMs FROM matches
+            WHERE strpos(lower(name),lower(@term)) > 0
                 AND (CAST(@beforeMs AS bigint) IS NULL OR (start_ms,id) < (@beforeMs,@beforeId))
             ORDER BY start_ms DESC,id DESC LIMIT @limit
             """, new { term, start, end, beforeMs = position?.StartMs, beforeId = position?.Id,
-                limit = PageSize + 1 }, tx, cancellationToken: ct))).AsList();
+                limit = PageSize + 1, query.IncludePhoneNames }, tx, cancellationToken: ct))).AsList();
         var matches = rows.Take(PageSize).Select(row =>
         {
             var insideRange = DateTimeOffset.FromUnixTimeMilliseconds(Math.Max(row.StartMs, start));
@@ -86,7 +94,7 @@ internal static class LocationSearch
             try
             {
                 var position = JsonSerializer.Deserialize<Position>(protector.Unprotect(cursor));
-                if (position != null && position.StartMs >= 0 && IsVisitId(position.Id))
+                if (position != null && position.StartMs >= 0 && (IsVisitId(position.Id) || LocationVisitNames.IsNameId(position.Id)))
                     return position;
             }
             catch (CryptographicException) { }

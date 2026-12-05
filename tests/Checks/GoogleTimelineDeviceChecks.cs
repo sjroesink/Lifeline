@@ -134,6 +134,7 @@ static class GoogleTimelineDeviceChecks
 
         await SeedTakeout(api);
         await CheckPlaceSearch(api);
+        await NameVisit(api, await Day(api, ErasedDay), "Fixture private erased visit");
     }
 
     static async Task CheckPlaceSearch(HttpClient api)
@@ -181,6 +182,8 @@ static class GoogleTimelineDeviceChecks
         (await api.PostAsJsonAsync("routes/erase", new RoutePeriod(day, day))).EnsureSuccessStatusCode();
         if ((await Search(query)).Visits.Count != 0)
             throw new Exception("Erased visits cannot remain discoverable by place name.");
+        var retained = await Day(api, "2002-01-11");
+        await NameVisit(api, retained, "Fixture retained alias");
         Console.WriteLine("OK private place search matches literal names, pages by visit and opens a calendar day across midnight");
     }
 
@@ -253,6 +256,27 @@ static class GoogleTimelineDeviceChecks
             throw new Exception("Portable restore must keep Google history while applying newer location erasures.");
         await CheckTakeoutDay(api);
         Console.WriteLine("OK portable archive restores retained Google locations and honors newer location erasure");
+        var restoredNames = await Day(api, "2002-01-11");
+        if (restoredNames.Records.Single().VisitName is not { Name: "Fixture retained alias" } alias)
+            throw new Exception("Portable restore must retain a visit's own name and edit revision.");
+        (await api.PostAsJsonAsync("location-history/visit-name", new VisitNameEdit(restoredNames.Day,
+            restoredNames.Records.Single().Id, null, alias.Revision))).EnsureSuccessStatusCode();
+        if ((await Day(api, "2002-01-11")).Records.Single().PlaceName != "Fixture %_ Court next day")
+            throw new Exception("Resetting a name must recover the imported source name without modifying it.");
+        using var search = await api.PostAsJsonAsync("location-history/search", new LocationSearchQuery("Fixture private erased visit"));
+        search.EnsureSuccessStatusCode();
+        if ((await search.Content.ReadFromJsonAsync<LocationSearchPage>())!.Visits.Count != 0)
+            throw new Exception("A restored archive must not expose a custom name from an erased day.");
+        var phone = (await api.GetFromJsonAsync<LocationTimelineDay>("location-history/day?day=2026-04-04"))!;
+        if (!phone.PhoneActivity.Any(row => row.Kind == "stop" && row.VisitName?.Name == "Fixture retained phone name"))
+            throw new Exception("Portable restore must retain a phone stop name with its original observation.");
+    }
+
+    static async Task NameVisit(HttpClient api, GoogleTimelineDay day, string name)
+    {
+        var visit = day.Records.Single(row => row.Kind == "visit");
+        (await api.PostAsJsonAsync("location-history/visit-name", new VisitNameEdit(day.Day, visit.Id, name, null)))
+            .EnsureSuccessStatusCode();
     }
 
     static byte[] Archive(params (string Path, string Content)[] files)

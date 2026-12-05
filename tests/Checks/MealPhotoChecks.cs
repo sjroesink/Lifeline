@@ -141,7 +141,7 @@ sealed class MealPhotoChecks
         NpgsqlConnection sql
     )
     {
-        foreach (var format in new[] { "lifeline-csv-9", "lifeline-csv-8", "lifeline-csv-7", "lifeline-csv-6", "lifeline-csv-5", "lifeline-csv-4", "lifeline-csv-3", "lifeline-csv-2", "daglicht-csv-1" })
+        foreach (var format in new[] { "lifeline-csv-10", "lifeline-csv-9", "lifeline-csv-8", "lifeline-csv-7", "lifeline-csv-6", "lifeline-csv-5", "lifeline-csv-4", "lifeline-csv-3", "lifeline-csv-2", "daglicht-csv-1" })
         {
             var supportsPhotos = format is not ("daglicht-csv-1" or "lifeline-csv-2");
             using var file = new MemoryStream();
@@ -155,12 +155,13 @@ sealed class MealPhotoChecks
                 manifestData["format"] = format;
                 foreach (var e in zip.Entries.ToArray())
                     if (
-                        e.FullName is "manifest.json" or "google_timeline_evidence.csv"
-                        || (format != "lifeline-csv-9" && e.FullName == "google_timeline_records.csv")
-                        || (format is not ("lifeline-csv-8" or "lifeline-csv-9") && e.FullName == "night_corrections.csv")
-                        || (format is not ("lifeline-csv-7" or "lifeline-csv-8" or "lifeline-csv-9") && e.FullName == "home_entity_periods.csv")
-                        || (format is not ("lifeline-csv-6" or "lifeline-csv-7" or "lifeline-csv-8" or "lifeline-csv-9") && e.FullName == "home_attributes.csv")
-                        || (format is not ("lifeline-csv-5" or "lifeline-csv-6" or "lifeline-csv-7" or "lifeline-csv-8" or "lifeline-csv-9") && e.FullName is ("erased_screen_periods.csv" or "screen_intervals.csv"))
+                        e.FullName is "manifest.json" or "location_visit_names.csv"
+                        || (format != "lifeline-csv-10" && e.FullName == "google_timeline_evidence.csv")
+                        || (format is not ("lifeline-csv-9" or "lifeline-csv-10") && e.FullName == "google_timeline_records.csv")
+                        || (format is not ("lifeline-csv-8" or "lifeline-csv-9" or "lifeline-csv-10") && e.FullName == "night_corrections.csv")
+                        || (format is not ("lifeline-csv-7" or "lifeline-csv-8" or "lifeline-csv-9" or "lifeline-csv-10") && e.FullName == "home_entity_periods.csv")
+                        || (format is not ("lifeline-csv-6" or "lifeline-csv-7" or "lifeline-csv-8" or "lifeline-csv-9" or "lifeline-csv-10") && e.FullName == "home_attributes.csv")
+                        || (format is not ("lifeline-csv-5" or "lifeline-csv-6" or "lifeline-csv-7" or "lifeline-csv-8" or "lifeline-csv-9" or "lifeline-csv-10") && e.FullName is ("erased_screen_periods.csv" or "screen_intervals.csv"))
                         || (format is "lifeline-csv-3" or "lifeline-csv-2" or "daglicht-csv-1" && e.FullName is ("erased_route_periods.csv" or "route_points.csv"))
                         || (!supportsPhotos && (e.FullName.StartsWith("photos/", StringComparison.Ordinal) || e.FullName == "erased_photos.csv"))
                         || (

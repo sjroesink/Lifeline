@@ -38,6 +38,7 @@ internal fun ColumnScope.ServerLocationMap(
     val phone = remember(context) { PhoneConnection(context) }
     var refresh by remember { mutableIntStateOf(0) }
     var search by remember { mutableStateOf(false) }
+    var editedVisit by remember(place) { mutableStateOf<String?>(null) }
     var state by remember(day, place, refresh) { mutableStateOf<ServerLocationState<ServerLocationDay>>(ServerLocationState.Loading) }
     LaunchedEffect(day, place, refresh, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -63,9 +64,11 @@ internal fun ColumnScope.ServerLocationMap(
         }
     }
     if (current is ServerLocationState.Data) {
-        ServerLocationContent(current.report, region, trackOnly, place?.id, showCredit)
+        ServerLocationContent(current.report, region, trackOnly, editedVisit ?: place?.id, phone, day,
+            onSaved = { editedVisit = it; refresh++ }, showCredit)
         if (search) ServerPlaceSearch(phone, day, onOpen = { match ->
             search = false
+            editedVisit = null
             if (place == match) refresh++ else openPlace(match)
         }, onDismiss = { search = false }, onAccessLost = { denied ->
             search = false
@@ -78,6 +81,7 @@ internal fun ColumnScope.ServerLocationMap(
             ServerLocationState.Forbidden -> R.string.server_location_forbidden
             ServerLocationState.Unsupported -> R.string.server_location_unsupported
             ServerLocationState.Unavailable -> R.string.server_location_unavailable
+            ServerLocationState.Conflict -> R.string.server_location_name_stale
             else -> error("A report renders in the location view.")
         }
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -93,13 +97,14 @@ private fun ServerLocationState<ServerLocationDay>.zoneLabel(): String =
 
 @Composable
 private fun ColumnScope.ServerLocationContent(report: ServerLocationDay, region: OfflineRegion, trackOnly: Boolean,
-    visit: String?, showCredit: () -> Unit) {
-    val initial = visit?.let { id -> report.intervals.firstOrNull { it.id == "visit-$id" } }
+    visit: String?, phone: PhoneConnection, day: LocalDate, onSaved: (String) -> Unit, showCredit: () -> Unit) {
+    val initial = visit?.let { id -> report.intervals.firstOrNull { it.visitId == id || it.visitName?.id == id } }
     var selected by remember(report, visit) { mutableStateOf(initial?.id) }
     var target by remember(report, visit) { mutableStateOf(initial?.id?.takeIf { initial.paths.isNotEmpty() }) }
     var fit by remember(report) { mutableIntStateOf(0) }
     val plotted = remember(report) { (report.intervals + report.positions).filter { it.paths.isNotEmpty() } }
     val selectedItem = (report.intervals + report.positions).firstOrNull { it.id == selected }
+    var editing by remember(report, selected) { mutableStateOf(false) }
     val withRegion = region.installed && !trackOnly
     val mapDescription = stringResource(R.string.server_location_map)
     var unreadable by remember(withRegion, region.generation) { mutableStateOf(false) }
@@ -143,6 +148,13 @@ private fun ColumnScope.ServerLocationContent(report: ServerLocationDay, region:
     if (selectedItem != null) {
         Text("${selectedItem.title()} · ${selectedItem.times(report.zone)}", Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+        if (report.canEditVisitNames && selectedItem.visitId != null) {
+            TextButton(onClick = { editing = true }, modifier = Modifier.padding(horizontal = 10.dp)) {
+                Text(stringResource(R.string.server_location_name_visit))
+            }
+            if (editing) ServerVisitNameEditor(phone, day, selectedItem, onDismiss = { editing = false },
+                onSaved = { id -> editing = false; onSaved(id) })
+        }
     }
     if (report.truncated) Text(stringResource(R.string.server_location_truncated), Modifier.padding(horizontal = 16.dp),
         style = MaterialTheme.typography.bodySmall)
@@ -164,7 +176,8 @@ private fun ColumnScope.ServerLocationContent(report: ServerLocationDay, region:
                 }
                 val colors = CardDefaults.cardColors(containerColor = if (selected == item.id)
                     MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
-                if (item.paths.isNotEmpty()) Card(onClick = focus, colors = colors, modifier = Modifier.fillMaxWidth()) {
+                if (item.paths.isNotEmpty() || (report.canEditVisitNames && item.visitId != null))
+                    Card(onClick = focus, colors = colors, modifier = Modifier.fillMaxWidth()) {
                     TimelineItem(item, report.zone)
                 } else Card(colors = colors, modifier = Modifier.fillMaxWidth()) {
                     TimelineItem(item, report.zone)

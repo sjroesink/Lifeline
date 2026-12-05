@@ -162,6 +162,12 @@
     <string name="server_location_search_missing">Dit bezoek is niet meer beschikbaar op de gekozen dag.</string>
     <string name="server_location_search_dates_invalid">Kies een einddatum op of na de begindatum.</string>
     <string name="server_location_search_failed">De zoekopdracht kon niet worden uitgevoerd.</string>
+    <string name="server_location_name_visit">Bezoek benoemen</string>
+    <string name="server_location_name_save">Plaatsnaam opslaan</string>
+    <string name="server_location_name_reset">Oorspronkelijke naam herstellen</string>
+    <string name="server_location_name_stale">Dit bezoek is gewijzigd. Vernieuw de tijdlijn en probeer opnieuw.</string>
+    <string name="server_location_name_forbidden">Dit toestel mag plaatsnamen niet wijzigen.</string>
+    <string name="server_location_name_failed">De plaatsnaam kon niet worden opgeslagen.</string>
     <string name="server_location_visit">Bezoek · naam onbekend</string>
     <string name="server_location_google_path">Routespoor uit Google</string>
     <string name="server_location_fix">Losse locatiemeting</string>

@@ -107,6 +107,19 @@ export function MobileDevices() {
             });
           }} />{labels.phoneLocationAccess}
       </label>
+      {device.locationHistoryAccess && <label className="check">
+        <input type="checkbox" checked={!!device.locationNameEdit} disabled={busy}
+          onChange={event => {
+            const enabled = event.target.checked;
+            void act(async () => {
+              const result = await ownerApi.PUT("/api/v1/mobile-devices/{id}/location-name-edit", {
+                params: { path: { id: device.id }, header: writeHeaders }, body: { enabled },
+              });
+              if (!result.response.ok) throw new Error("Device location name permission update failed.");
+              await load();
+            });
+          }} />{labels.phoneLocationNameEdit}
+      </label>}
     </p>)}
     {failed && <p role="alert">{labels.phoneManagementFailed}</p>}
   </section>;

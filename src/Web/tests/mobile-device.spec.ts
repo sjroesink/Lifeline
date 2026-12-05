@@ -28,12 +28,18 @@ test("the owner pairs and revokes a phone from settings", async ({ page, request
   await section.getByRole("button", { name: labels.refreshPhones }).click();
   const locationAccess = section.locator("p").filter({ hasText: "Test Android" })
     .getByRole("checkbox", { name: labels.phoneLocationAccess });
+  const nameAccess = section.getByRole("checkbox", { name: labels.phoneLocationNameEdit });
   await expect(locationAccess).not.toBeChecked();
+  await expect(nameAccess).toHaveCount(0);
   await locationAccess.click();
   await expect(locationAccess).toBeChecked();
+  await expect(nameAccess).not.toBeChecked();
+  await nameAccess.click();
+  await expect(nameAccess).toBeChecked();
   expect((await (await history()).json()).phone).toHaveLength(1);
   await locationAccess.click();
   await expect(locationAccess).not.toBeChecked();
+  await expect(nameAccess).toHaveCount(0);
   expect((await history()).status()).toBe(403);
   const screenBatch = { requestId: crypto.randomUUID(), installationKey: crypto.randomUUID().replaceAll("-", "").repeat(2),
     intervals: [{ id: crypto.randomUUID(), startMs: sampleTime, endMs: sampleTime + 60000, interactive: true }] };

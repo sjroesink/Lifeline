@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { ownerApi, requireData } from "./data";
 import { LocationSearch, type PlaceMatch } from "./LocationSearch";
+import { LocationVisitNameEditor } from "./LocationVisitNameEditor";
 import { locationItems, type LocationDay } from "./locationHistory";
 import labels from "./locales/nl.json";
 
@@ -46,6 +47,7 @@ function LocationDayContent({
   const [error, setError] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
   const [focus, setFocus] = useState<{ id: string } | null>(null);
+  const [refresh, setRefresh] = useState(0);
   const markerSelection = useRef<HTMLDivElement>(null);
   const visit = target?.id;
   useEffect(() => {
@@ -65,7 +67,7 @@ function LocationDayContent({
         if (!request.signal.aborted && navigator.onLine) setError(true);
       });
     return () => request.abort();
-  }, [day, visit]);
+  }, [day, visit, refresh]);
 
   const { items, fixes } = useMemo(
     () => (report ? locationItems(report) : { items: [], fixes: [] }),
@@ -76,7 +78,10 @@ function LocationDayContent({
     [items, fixes],
   );
   const requested =
-    target && items.find((item) => item.id === `google-${target.id}`);
+    target &&
+    items.find(
+      (item) => item.visitId === target.id || item.visitName?.id === target.id,
+    );
   useEffect(() => {
     if (requested) {
       setSelected(requested.id);
@@ -158,6 +163,14 @@ function LocationDayContent({
           </p>
         )}
       </div>
+      {report.canEditVisitNames && chosen?.visitId && (
+        <LocationVisitNameEditor
+          key={chosen.id}
+          day={day}
+          visit={chosen}
+          onSaved={() => setRefresh((value) => value + 1)}
+        />
+      )}
       {fixes.length > 0 && (
         <p className="location-fixes">
           {labels.locationFixCount.replace("{count}", String(fixes.length))}
@@ -214,14 +227,15 @@ function LocationDayContent({
                 key={item.id}
                 className={`location-item location-${item.kind}`}
               >
-                {item.shapes.length > 0 ? (
+                {item.shapes.length > 0 ||
+                (report.canEditVisitNames && item.visitId) ? (
                   <button
                     type="button"
                     className="location-item-body"
                     aria-pressed={selected === item.id}
                     onClick={() => {
                       setSelected(item.id);
-                      setFocus({ id: item.id });
+                      if (item.shapes.length) setFocus({ id: item.id });
                     }}
                   >
                     {content}

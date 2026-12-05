@@ -9,6 +9,12 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 internal data class HistoryCoordinate(val latitude: Double, val longitude: Double)
+internal data class VisitNameInfo(val id: String, val name: String?, val revision: String) {
+    companion object {
+        fun read(row: JSONObject) = VisitNameInfo(row.getString("id"),
+            if (row.isNull("name")) null else row.getString("name"), row.getString("revision"))
+    }
+}
 internal enum class HistoryKind { VISIT, TRIP, GOOGLE_PATH, POSITION, PHONE, SIMULATION, PHONE_STOP, PHONE_TRIP, PHONE_GAP }
 
 internal data class HistoryItem(
@@ -23,6 +29,8 @@ internal data class HistoryItem(
     val untimed: Boolean = false,
     val arrivalAfterMs: Long? = null,
     val departureBeforeMs: Long? = null,
+    val visitId: String? = null,
+    val visitName: VisitNameInfo? = null,
 )
 
 internal data class ServerLocationDay(
@@ -30,6 +38,7 @@ internal data class ServerLocationDay(
     val intervals: List<HistoryItem>,
     val positions: List<HistoryItem>,
     val truncated: Boolean,
+    val canEditVisitNames: Boolean,
 ) {
     companion object {
         fun read(day: LocalDate, body: JSONObject): ServerLocationDay {
@@ -55,7 +64,8 @@ internal data class ServerLocationDay(
                 val point = row.coordinate()
                 when (row.text("kind")) {
                     "visit" -> intervals += HistoryItem("visit-$id", HistoryKind.VISIT, start, end,
-                        listOfNotNull(point?.let(::listOf)), name = row.text("placeName"))
+                        listOfNotNull(point?.let(::listOf)), name = row.text("placeName"), visitId = id,
+                        visitName = row.optJSONObject("visitName")?.let(VisitNameInfo::read))
                     "trip" -> {
                         val shape = split(row.optJSONObject("routeEvidence")?.objects("waypoints") ?: emptySequence(),
                             { it.optJSONObject("position")?.coordinate() }, { it.optBoolean("gapBefore") })
@@ -99,13 +109,15 @@ internal data class ServerLocationDay(
                     else -> return@forEach
                 }
                 val path = split(row.objects("path"), { it.coordinate() }, { false })
-                intervals += HistoryItem(id, kind, start, end, path,
+                val visitName = row.optJSONObject("visitName")?.let(VisitNameInfo::read)
+                intervals += HistoryItem(id, kind, start, end, path, name = visitName?.name,
                     distanceMeters = row.optDouble("distanceMeters").takeIf { it.isFinite() && it >= 0 },
                     arrivalAfterMs = row.millis("arrivalAfterMs")?.takeIf { it < start },
-                    departureBeforeMs = row.millis("departureBeforeMs")?.takeIf { it > end })
+                    departureBeforeMs = row.millis("departureBeforeMs")?.takeIf { it > end },
+                    visitId = id.takeIf { kind == HistoryKind.PHONE_STOP }, visitName = visitName)
             }
             return ServerLocationDay(zone, intervals.sortedWith(compareBy(HistoryItem::startMs, HistoryItem::id)),
-                positions, body.optBoolean("truncated"))
+                positions, body.optBoolean("truncated"), body.optBoolean("canEditVisitNames"))
         }
 
         private data class TrackSample(val kind: HistoryKind, val at: Long, val point: HistoryCoordinate, val gap: Boolean)
@@ -146,6 +158,7 @@ internal sealed interface ServerLocationState<out T> {
     data object Forbidden : ServerLocationState<Nothing>
     data object Unsupported : ServerLocationState<Nothing>
     data object Unavailable : ServerLocationState<Nothing>
+    data object Conflict : ServerLocationState<Nothing>
 }
 
 internal suspend fun loadServerLocationDay(phone: PhoneConnection, day: LocalDate, visit: String? = null) =
@@ -169,9 +182,17 @@ internal data class PlaceSearchPage(val zone: ZoneId, val visits: List<PlaceSear
 
 internal suspend fun loadServerPlaceSearch(phone: PhoneConnection, term: String, from: LocalDate?, to: LocalDate?, cursor: String?) =
     fetchServerLocation(phone, { origin, token ->
-        val criteria = JSONObject().put("term", term).put("from", from?.toString()).put("to", to?.toString()).put("cursor", cursor)
+        val criteria = JSONObject().put("term", term).put("from", from?.toString()).put("to", to?.toString())
+            .put("cursor", cursor).put("includePhoneNames", true)
         MobileApi.locationSearch(origin, token, criteria)
     }, PlaceSearchPage::read)
+
+internal suspend fun saveServerVisitName(phone: PhoneConnection, day: LocalDate, id: String, name: String?, revision: String?) =
+    fetchServerLocation(phone, { origin, token ->
+        val edit = JSONObject().put("day", day.toString()).put("visitId", id)
+            .put("name", name ?: JSONObject.NULL).put("revision", revision)
+        MobileApi.post(origin, "location-history/visit-name", edit, token)
+    }, VisitNameInfo::read)
 
 private suspend fun <T> fetchServerLocation(phone: PhoneConnection, request: (String, String) -> MobileApi.Reply,
     parse: (JSONObject) -> T): ServerLocationState<T> = withContext(Dispatchers.IO) {
@@ -185,6 +206,7 @@ private suspend fun <T> fetchServerLocation(phone: PhoneConnection, request: (St
             401 -> { phone.forgetIfCurrent(credential); ServerLocationState.Unpaired }
             403 -> ServerLocationState.Forbidden
             404 -> ServerLocationState.Unsupported
+            409 -> ServerLocationState.Conflict
             else -> ServerLocationState.Unavailable
         }
     } catch (cancelled: CancellationException) {

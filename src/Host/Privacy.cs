@@ -103,6 +103,8 @@ sealed class Privacy
             await RouteTracks.Lock(c, tx);
             await c.ExecuteAsync("""
                 INSERT INTO erased_route_periods VALUES(@Id,@StartMs,@EndMs) ON CONFLICT DO NOTHING;
+                DELETE FROM location_visit_names
+                WHERE int8range(start_ms,greatest(end_ms,start_ms+1),'[)') && int8range(@StartMs,@EndMs,'[)');
                 DELETE FROM route_points WHERE observed_ms>=@StartMs AND observed_ms<@EndMs;
                 DELETE FROM google_timeline_records
                 WHERE int8range(start_ms,greatest(end_ms,start_ms+1),'[)') && int8range(@StartMs,@EndMs,'[)')

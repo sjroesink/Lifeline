@@ -12,7 +12,8 @@ internal sealed record GoogleTimelineRecord(
     double? Latitude, double? Longitude, double? EndLatitude, double? EndLongitude,
     string? PlaceId, string? PlaceName, string? Category, double? Probability, double? DistanceMeters,
     double? AccuracyMeters, double? AltitudeMeters, double? SpeedMetersPerSecond, string? TrackId, bool GapBefore,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] TimelineRouteEvidence? RouteEvidence = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] TimelineRouteEvidence? RouteEvidence = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] VisitName? VisitName = null)
 {
     internal static GoogleTimelineRecord From(string kind, DateTimeOffset start, DateTimeOffset end,
         TimelineCoordinate? position, TimelineCoordinate? destination = null, string? placeId = null,
@@ -243,18 +244,21 @@ internal static class GoogleTimelineImport
                 SELECT *,lag(start_ms) OVER (PARTITION BY track_id ORDER BY start_ms,id) AS previous
                 FROM {Table} WHERE {Range} && int8range(@start,@end,'[)')
             ) SELECT row_to_json(day_record)::text FROM (
-                SELECT id,kind,start_ms AS "startMs",end_ms AS "endMs",
+                SELECT v.id,kind,v.start_ms AS "startMs",v.end_ms AS "endMs",
                     start_offset_minutes AS "startOffsetMinutes",end_offset_minutes AS "endOffsetMinutes",
                     latitude,longitude,end_latitude AS "endLatitude",end_longitude AS "endLongitude",
-                    place_id AS "placeId",place_name AS "placeName",category,probability,distance_meters AS "distanceMeters",
+                    place_id AS "placeId",coalesce(n.name,place_name) AS "placeName",category,probability,distance_meters AS "distanceMeters",
                     accuracy_meters AS "accuracyMeters",altitude_meters AS "altitudeMeters",speed_meters_per_second AS "speedMetersPerSecond",
                     track_id AS "trackId",(gap_before OR (kind='path' AND EXISTS(
                         SELECT FROM erased_route_periods e WHERE previous IS NOT NULL
-                            AND e.start_ms<start_ms AND e.end_ms>previous))) AS "gapBefore",
-                    route_evidence AS "routeEvidence"
-                FROM within_day LEFT JOIN google_timeline_evidence ON id=record_id
-                ORDER BY coalesce(kind='visit' AND id=CAST(@focus AS text),false) DESC,
-                    (kind IN ('visit','trip')) DESC,start_ms,id LIMIT @limit
+                            AND e.start_ms<v.start_ms AND e.end_ms>previous))) AS "gapBefore",
+                    route_evidence AS "routeEvidence",
+                    CASE WHEN n.id IS NOT NULL THEN jsonb_build_object(
+                        'id','named-'||replace(n.id::text,'-',''),'name',n.name,'revision',n.revision) END AS "visitName"
+                FROM within_day v LEFT JOIN google_timeline_evidence ON v.id=record_id
+                LEFT JOIN location_visit_names n ON n.google_id=v.id
+                ORDER BY coalesce(kind='visit' AND v.id=CAST(@focus AS text),false) DESC,
+                    (kind IN ('visit','trip')) DESC,v.start_ms,v.id LIMIT @limit
             ) day_record
             """;
         var rows = (await connection.QueryAsync<string>(new CommandDefinition(sql,

@@ -36,7 +36,7 @@ export function LocationSearch({
       const page = requireData(
         await ownerApi.POST("/api/v1/location-history/search", {
           params: { header: writeHeaders },
-          body: criteria,
+          body: { ...criteria, includePhoneNames: true },
           signal: request.signal,
         }),
       );

@@ -3608,6 +3608,82 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/location-history/visit-name": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-Life-Request": "1";
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["VisitNameEdit"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["VisitName"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Owner sign-in required. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Request header missing or invalid. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/login": {
         parameters: {
             query?: never;
@@ -3984,6 +4060,68 @@ export interface paths {
                 };
                 /** @description Not Found */
                 404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mobile-devices/{id}/location-name-edit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-Life-Request": "1";
+                };
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["LocationHistoryAccess"];
+                };
+            };
+            responses: {
+                /** @description No Content */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Owner sign-in required. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Request header missing or invalid. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Conflict */
+                409: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -5305,6 +5443,7 @@ export interface components {
             /** Format: int16 */
             startOffsetMinutes: number | string;
             trackId: null | string;
+            visitName?: null | components["schemas"]["VisitName"];
         };
         HomeEntityPeriod: {
             entity: string;
@@ -5389,6 +5528,7 @@ export interface components {
             path: components["schemas"]["ActivityCoordinate"][];
             /** Format: int64 */
             startMs: number | string;
+            visitName?: null | components["schemas"]["VisitName"];
         };
         LocationHistoryAccess: {
             enabled: boolean;
@@ -5412,11 +5552,14 @@ export interface components {
             cursor?: null | string;
             /** Format: date */
             from?: null | string;
+            /** @default false */
+            includePhoneNames?: boolean;
             term: string;
             /** Format: date */
             to?: null | string;
         };
         LocationTimelineDay: {
+            canEditVisitNames: boolean;
             /** Format: date */
             day: string;
             google: components["schemas"]["GoogleTimelineRecord"][];
@@ -5543,6 +5686,7 @@ export interface components {
             id: string;
             label: string;
             locationHistoryAccess: boolean;
+            locationNameEdit: boolean;
             /** Format: date-time */
             pairedAt: string;
         };
@@ -5903,6 +6047,20 @@ export interface components {
         TimelineRouteVertex: {
             gapBefore: boolean;
             position: components["schemas"]["TimelineCoordinate"];
+        };
+        VisitName: {
+            id: string;
+            name: null | string;
+            /** Format: uuid */
+            revision: string;
+        };
+        VisitNameEdit: {
+            /** Format: date */
+            day: string;
+            name: null | string;
+            /** Format: uuid */
+            revision: null | string;
+            visitId: string;
         };
     };
     responses: never;

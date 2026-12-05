@@ -72,10 +72,15 @@ static class PortableArchive
         .. VersionEight,
         ("google_timeline_records", GoogleTimelineImport.Columns + ",ingested_at"),
     ];
-    static readonly (string Name, string Columns)[] Tables =
+    static readonly (string Name, string Columns)[] VersionTen =
     [
         .. VersionNine,
         ("google_timeline_evidence", "record_id,route_evidence"),
+    ];
+    static readonly (string Name, string Columns)[] Tables =
+    [
+        .. VersionTen,
+        (LocationVisitNames.Table, LocationVisitNames.Columns),
     ];
     const long ArchiveLimit = 32L * 1024 * 1024 * 1024;
 
@@ -114,7 +119,7 @@ static class PortableArchive
                         stream,
                         new
                         {
-                            format = "lifeline-csv-10",
+                            format = "lifeline-csv-11",
                             photos,
                             zone = zone.Id,
                             createdAt = DateTime.UtcNow,
@@ -226,7 +231,7 @@ static class PortableArchive
                 else if (format == "lifeline-csv-2")
                     tables = VersionTwo;
                 else if (
-                    format is "lifeline-csv-3" or "lifeline-csv-4" or "lifeline-csv-5" or "lifeline-csv-6" or "lifeline-csv-7" or "lifeline-csv-8" or "lifeline-csv-9" or "lifeline-csv-10"
+                    format is "lifeline-csv-3" or "lifeline-csv-4" or "lifeline-csv-5" or "lifeline-csv-6" or "lifeline-csv-7" or "lifeline-csv-8" or "lifeline-csv-9" or "lifeline-csv-10" or "lifeline-csv-11"
                     && doc.RootElement.TryGetProperty("photos", out var list)
                 )
                 {
@@ -237,6 +242,7 @@ static class PortableArchive
                     if (format == "lifeline-csv-7") tables = VersionSeven;
                     if (format == "lifeline-csv-8") tables = VersionEight;
                     if (format == "lifeline-csv-9") tables = VersionNine;
+                    if (format == "lifeline-csv-10") tables = VersionTen;
                     photos = list.Deserialize<MealPhotos.Attachment[]>(Database.Json)
                         ?? throw new InvalidDataException("Missing photo manifest.");
                 }
@@ -340,6 +346,8 @@ static class PortableArchive
                 DELETE FROM nights n USING excluded_days x WHERE n.source_id=x.source_id AND n.day=x.day;
                 DELETE FROM source_windows w USING excluded_days x WHERE w.source_id=x.source_id AND w.day=x.day;
                 DELETE FROM raw_records r USING excluded_days x WHERE r.source_id=x.source_id AND r.day=x.day;
+                DELETE FROM location_visit_names n USING erased_route_periods x
+                    WHERE int8range(n.start_ms,greatest(n.end_ms,n.start_ms+1),'[)') && int8range(x.start_ms,x.end_ms,'[)');
                 DELETE FROM route_points p USING erased_route_periods x WHERE p.observed_ms>=x.start_ms AND p.observed_ms<x.end_ms;
                 DELETE FROM google_timeline_records g USING erased_route_periods x
                     WHERE int8range(g.start_ms,greatest(g.end_ms,g.start_ms+1),'[)') && int8range(x.start_ms,x.end_ms,'[)');

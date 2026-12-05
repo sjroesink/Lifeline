@@ -25,6 +25,9 @@ export type LocationItem = {
   untimed?: boolean;
   arrivalAfter?: number;
   departureBefore?: number;
+  visitId?: string;
+  placeName?: string;
+  visitName?: components["schemas"]["VisitName"] | null;
 };
 
 const modes = new Map(Object.entries(labels.googleTravelModes));
@@ -139,6 +142,9 @@ export function locationItems(report: LocationDay) {
         distance:
           row.distanceMeters == null ? undefined : Number(row.distanceMeters),
         untimed: part.length > 0,
+        visitId: visit ? row.id : undefined,
+        visitName: visit ? row.visitName : undefined,
+        placeName: visit ? (row.placeName ?? undefined) : undefined,
       });
     }
   }
@@ -175,7 +181,11 @@ export function locationItems(report: LocationDay) {
     if (kind !== "stop" && kind !== "trip" && kind !== "gap") continue;
     items.push({
       ...display[kind],
+      title: activity.visitName?.name ?? display[kind].title,
       id: activity.id,
+      visitId: kind === "stop" ? activity.id : undefined,
+      visitName: activity.visitName,
+      placeName: activity.visitName?.name ?? undefined,
       source:
         kind === "gap" ? labels.locationPhone : labels.locationPhoneEstimate,
       start: Number(activity.startMs),

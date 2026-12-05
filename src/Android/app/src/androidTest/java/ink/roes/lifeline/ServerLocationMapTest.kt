@@ -76,6 +76,7 @@ class ServerLocationMapTest {
         require(port in 1024..65535)
         val day = LocalDate.parse(requireNotNull(args.getString("serverDay")))
         val expectSearch = args.getString("expectSearch") == "true"
+        val expectNames = args.getString("expectNames") == "true"
         val instrument = InstrumentationRegistry.getInstrumentation()
         val app = instrument.targetContext
         val phone = PhoneConnection(app)
@@ -109,9 +110,14 @@ class ServerLocationMapTest {
             throw AssertionError("Expected the fixture location UI element: $text")
         }
         fun click(text: String) {
-            val node = waitFor(text)
-            val button = generateSequence(node) { it.parent }.firstOrNull { it.isClickable } ?: node
-            assertTrue(button.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+            val timeout = SystemClock.uptimeMillis() + 15_000
+            do {
+                val node = find(text)
+                val button = generateSequence(node) { it.parent }.firstOrNull { it.isClickable && it.isEnabled }
+                if (button?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true) return
+                SystemClock.sleep(100)
+            } while (SystemClock.uptimeMillis() < timeout)
+            throw AssertionError("Expected an enabled fixture location action: $text")
         }
         fun mapView(view: View): RouteMapView? {
             if (view is RouteMapView) return view
@@ -173,6 +179,16 @@ class ServerLocationMapTest {
                     waitFor("Fixture riverside pavilion ·")
                     scenario.onActivity { activity ->
                         assertTrue(requireNotNull(mapView(activity.window.decorView)).isShown)
+                    }
+                    if (expectNames) {
+                        click(app.getString(R.string.server_location_name_visit))
+                        waitFor(app.getString(R.string.server_location_search_name))
+                        val name = requireNotNull(findNode { it.className == "android.widget.EditText" })
+                        assertTrue(name.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply {
+                            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "Fixture native alias")
+                        }))
+                        click(app.getString(R.string.server_location_name_save))
+                        waitFor("Fixture native alias ·")
                     }
                 }
                 signal("visible")

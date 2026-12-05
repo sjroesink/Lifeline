@@ -71,12 +71,17 @@ static class RouteTrackChecks
                 && shared.Zone == timeline.Zone && shared.Phone.SequenceEqual(timeline.Phone),
                 "An enabled phone reads the same private time and location data as the web timeline.");
         }
-        await CheckActivity(owner, phone, Send, batch.InstallationKey);
+        var writePermission = $"mobile-devices/{deviceId}/location-name-edit";
+        await CheckActivity(owner, phone, Send, batch.InstallationKey, writePermission);
         (await owner.PutAsJsonAsync(permission, new LocationHistoryAccess(false))).EnsureSuccessStatusCode();
         Check((await phone.GetAsync(mobileDay)).StatusCode == HttpStatusCode.Forbidden,
             "Revoking a phone's location access blocks further reads immediately.");
         Check((await phone.PostAsJsonAsync(search, searchQuery)).StatusCode == HttpStatusCode.Forbidden,
             "Revoked devices cannot find location information through search.");
+        (await owner.PutAsJsonAsync(permission, new LocationHistoryAccess(true))).EnsureSuccessStatusCode();
+        Check(!(await phone.GetFromJsonAsync<LocationTimelineDay>(mobileDay))!.CanEditVisitNames,
+            "Revoking location reads also clears the separate name write grant.");
+        (await owner.PutAsJsonAsync(permission, new LocationHistoryAccess(false))).EnsureSuccessStatusCode();
         var period = new RoutePeriod(new(2026,3,29), new(2026,3,29));
         async Task Erase() => (await owner.PostAsJsonAsync("routes/erase", period)).EnsureSuccessStatusCode();
         await Task.WhenAll(Send(batch), Erase());
@@ -93,7 +98,8 @@ static class RouteTrackChecks
             "GPX preserves both retained fixes and breaks the segment across a deletion.");
     }
 
-    static async Task CheckActivity(HttpClient owner, HttpClient phone, Func<RouteBatch, Task<JsonElement>> send, string key)
+    static async Task CheckActivity(HttpClient owner, HttpClient phone, Func<RouteBatch, Task<JsonElement>> send,
+        string key, string writePermission)
     {
         const string day = "2026-04-05";
         const string reportPath = "location-history/day?day=";
@@ -145,9 +151,41 @@ static class RouteTrackChecks
         var shifted = (await owner.GetFromJsonAsync<LocationTimelineDay>(reportPath + day))!;
         if (shifted.PhoneActivity.Single(item => item.StartMs >= At(60)).Kind != "gap")
             throw new Exception("A wall-clock jump cannot turn nearby fixes into a multi-minute stay.");
+        const string names = "location-history/visit-name";
+        const string search = "location-history/search";
+        var edit = new VisitNameEdit(new(2026, 4, 5), first.Id, "Fixture custom stop", null);
+        if ((await phone.PostAsJsonAsync("/api/mobile/v1/" + names, edit)).StatusCode != HttpStatusCode.Forbidden)
+            throw new Exception("Read access alone cannot edit a visit.");
+        var saved = await owner.PostAsJsonAsync(names, edit);
+        saved.EnsureSuccessStatusCode();
+        var name = (await saved.Content.ReadFromJsonAsync<VisitName>())!;
+        await send(batch with { RequestId = Guid.NewGuid(), Points = [Point(-18, 52.0001)] });
+        var backfilled = (await owner.GetFromJsonAsync<LocationTimelineDay>(reportPath + day))!;
+        var named = backfilled.PhoneActivity.Single(item => item.VisitName?.Id == name.Id);
+        if (named.Id == first.Id || named.VisitName != name || named.StartMs != At(-18))
+            throw new Exception("A name follows its retained fix when a backfill changes the start and identity of the estimated stop.");
+        edit = edit with { VisitId = named.Id, Name = "Fixture renamed stop" };
+        if ((await owner.PostAsJsonAsync(names, edit)).StatusCode != HttpStatusCode.Conflict)
+            throw new Exception("An outdated rename cannot overwrite the current name.");
+        (await owner.PutAsJsonAsync(writePermission, new LocationHistoryAccess(true))).EnsureSuccessStatusCode();
+        var mobileEdit = await phone.PostAsJsonAsync("/api/mobile/v1/" + names, edit with { Revision = name.Revision });
+        mobileEdit.EnsureSuccessStatusCode();
+        var query = new LocationSearchQuery("Fixture renamed", IncludePhoneNames: true);
+        async Task<LocationSearchPage> Search(HttpClient client, string path, LocationSearchQuery criteria)
+        {
+            using var response = await client.PostAsJsonAsync(path, criteria);
+            response.EnsureSuccessStatusCode();
+            return (await response.Content.ReadFromJsonAsync<LocationSearchPage>())!;
+        }
+        var hits = (await Search(phone, "/api/mobile/v1/" + search, query)).Visits;
+        if (hits.Single().Id != name.Id || (await Search(owner, search, query with { IncludePhoneNames = false })).Visits.Count != 0)
+            throw new Exception("Named phone visits are searchable by their stable identifier and compatible with older clients.");
         (await owner.PostAsJsonAsync("routes/erase", new RoutePeriod(new(2026, 4, 5), new(2026, 4, 5)))).EnsureSuccessStatusCode();
         var erased = (await owner.GetFromJsonAsync<LocationTimelineDay>(reportPath + day))!;
-        if (erased.PhoneActivity.Count != 0 || erased.Phone.Count != 0)
-            throw new Exception("The location timeline cannot resurrect derived geometry from erased fixes.");
+        if (erased.PhoneActivity.Count != 0 || erased.Phone.Count != 0 || (await Search(owner, search, query)).Visits.Count != 0)
+            throw new Exception("Erasing an overlapping day removes the label even if its anchor on the previous day survives.");
+        var retained = (await owner.GetFromJsonAsync<LocationTimelineDay>(reportPath + "2026-04-04"))!.PhoneActivity.Single(row => row.Kind == "stop");
+        (await owner.PostAsJsonAsync(names, new VisitNameEdit(new(2026, 4, 4), retained.Id,
+            "Fixture retained phone name", null))).EnsureSuccessStatusCode();
     }
 }

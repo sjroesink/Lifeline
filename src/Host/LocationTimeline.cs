@@ -9,7 +9,7 @@ internal sealed record PhoneLocationPoint(Guid Id, Guid DeviceId, Guid SessionId
 
 internal sealed record LocationTimelineDay(DateOnly Day, string Zone, bool LocalBasemap,
     IReadOnlyList<GoogleTimelineRecord> Google, IReadOnlyList<PhoneLocationPoint> Phone,
-    IReadOnlyList<LocationActivityInterval> PhoneActivity, bool Truncated);
+    IReadOnlyList<LocationActivityInterval> PhoneActivity, bool Truncated, bool CanEditVisitNames);
 
 internal static class LocationTimeline
 {
@@ -22,12 +22,14 @@ internal static class LocationTimeline
         api.MapGet("/location-history/day", Day);
         api.MapGet("/location-history/basemap.pmtiles", Basemap).WithBinaryDownload("application/octet-stream").Produces(404);
         LocationSearch.Map(api);
+        LocationVisitNames.Map(api);
     }
 
     internal static void MapMobile(RouteGroupBuilder mobile)
     {
         mobile.MapGet("/location-history/day", MobileDay).ExcludeFromDescription();
         LocationSearch.MapMobile(mobile);
+        LocationVisitNames.MapMobile(mobile);
     }
 
     static async Task<LocationTimelineDay> Day(DateOnly day, string? visit, TimeZoneInfo zone, IConfiguration cfg,
@@ -35,7 +37,7 @@ internal static class LocationTimeline
     {
         await using var c = await db.OpenConnectionAsync(ct);
         await using var tx = await c.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
-        var report = await Read(day, visit, zone, BasemapFile(cfg).Exists, c, tx, ct);
+        var report = await Read(day, visit, zone, BasemapFile(cfg).Exists, true, c, tx, ct);
         await tx.CommitAsync(ct);
         return report;
     }
@@ -48,15 +50,15 @@ internal static class LocationTimeline
         var grant = await MobileDevices.Access(context, c, tx);
         if (grant == null) return Results.Unauthorized();
         if (!grant.LocationHistoryAccess) return Results.StatusCode(403);
-        var report = await Read(day, visit, zone, false, c, tx, ct);
+        var report = await Read(day, visit, zone, false, grant.LocationNameEdit, c, tx, ct);
         await tx.CommitAsync(ct);
         return Results.Ok(report);
     }
 
-    static async Task<LocationTimelineDay> Read(DateOnly day, string? visit, TimeZoneInfo zone, bool localBasemap,
+    internal static async Task<LocationTimelineDay> Read(DateOnly day, string? visit, TimeZoneInfo zone, bool localBasemap, bool canEdit,
         NpgsqlConnection c, NpgsqlTransaction tx, CancellationToken ct)
     {
-        if (visit != null && !LocationSearch.IsVisitId(visit))
+        if (visit != null && !LocationSearch.IsVisitId(visit) && !LocationVisitNames.IsNameId(visit))
             throw new ArgumentException("Invalid visit identifier.");
         var (start, end) = RouteTracks.Bounds(day, day, zone);
         var google = await GoogleTimelineImport.ReadDay(day, zone, start, end, c, tx, ct, visit);
@@ -109,9 +111,10 @@ internal static class LocationTimeline
         // A cap can drop points out of acquisition order after a clock reversal. Use points only in that case.
         var dayTruncated = phone.Count > MaxPhonePoints;
         var truncated = dayTruncated || before > MaxContextPoints || after > MaxContextPoints;
+        var names = await LocationVisitNames.PhoneNames(start - ContextMs, end + ContextMs, c, tx, ct);
         return new(day, zone.Id, localBasemap, google.Records,
             dayTruncated ? phone.Take(MaxPhonePoints).Select(point => point with { GapBefore = true }).ToArray() : phone,
-            truncated ? [] : LocationActivity.Infer(phones, start, end), google.Truncated || truncated);
+            LocationActivity.Infer(truncated ? [] : phones, names, start, end), google.Truncated || truncated, canEdit);
     }
 
     static FileInfo BasemapFile(IConfiguration cfg) => new(cfg["BASEMAP_FILE"] is { Length: > 0 } path ? path : "/maps/basemap.pmtiles");

@@ -88,6 +88,40 @@ test("the day map makes two unnamed stops, their trip and a measurement gap sele
     .filter({ hasText: labels.locationPhoneGap });
   await expect(gap).toContainText(/10:46.*10:50/);
   await expect(gap.getByRole("button")).toHaveCount(0);
+  const place = "Fixture personal garden";
+  await report.getByRole("button", { name: labels.locationNameVisit }).click();
+  await report
+    .getByRole("textbox", { name: labels.locationSearchName })
+    .fill(place);
+  await report
+    .getByRole("button", { name: labels.locationVisitNameSave })
+    .click();
+  await expect(
+    report.locator("button.location-item-body[aria-pressed=true]"),
+  ).toContainText(place);
+  await page.getByLabel(labels.timelineDate).fill("2003-10-23");
+  await report.getByText(labels.locationSearch, { exact: true }).click();
+  await report
+    .getByRole("searchbox", { name: labels.locationSearchName })
+    .fill("personal garden");
+  await report
+    .getByRole("button", { name: labels.locationSearchSubmit, exact: true })
+    .click();
+  await report
+    .locator(".location-search")
+    .getByRole("button", { name: new RegExp(place) })
+    .click();
+  await expect(page.getByLabel(labels.timelineDate)).toHaveValue(day);
+  await expect(
+    report.locator("button.location-item-body[aria-pressed=true]"),
+  ).toContainText(place);
+  await report.getByRole("button", { name: labels.locationNameVisit }).click();
+  await report
+    .getByRole("button", { name: labels.locationVisitNameReset })
+    .click();
+  await expect(
+    report.locator("button.location-item-body[aria-pressed=true]"),
+  ).toContainText(labels.locationPhoneStop);
 });
 
 test("the owner imports Google Timeline and selects it alongside a synced phone track on a private map", async ({
