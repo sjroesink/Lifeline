@@ -182,6 +182,7 @@ MobileDevices.Map(api, app);
 Sources.Map(api);
 GarminFiles.Map(api);
 GoogleTimelineImport.Map(api);
+LocationTimeline.Map(api);
 Analysis.Map(api);
 NightCorrections.Map(api);
 Statistics.Map(api);

@@ -152,6 +152,9 @@ static class GoogleTimelineDeviceChecks
                 throw new Exception("A malformed recognized Takeout member must roll back the entire archive.");
         await Upload(api, "import", file, preview.Digest, zip);
         await CheckTakeoutDay(api);
+        var timeline = (await api.GetFromJsonAsync<LocationTimelineDay>("location-history/day?day=" + TakeoutDay))!;
+        if (timeline.Google.Count != 5 || !timeline.Google.Any(r => r.RouteEvidence?.Waypoints.Count == 2))
+            throw new Exception("The combined day must preserve the evidence necessary to draw a map.");
 
         var records = Encoding.UTF8.GetBytes(Locations);
         var seen = await Upload(api, "preview", records);

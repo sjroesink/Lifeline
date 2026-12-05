@@ -295,6 +295,11 @@ try
     start.Environment["OWNER_PASSWORD"] = password;
     start.Environment["LOCAL_HTTP"] = "true";
     start.Environment["KEY_DIRECTORY"] = keyPath.FullName;
+    var basemapFile = Path.Combine(keyPath.FullName, "test-basemap.pmtiles");
+    var mapBytes = new byte[256];
+    "PMTiles\x03"u8.CopyTo(mapBytes);
+    await File.WriteAllBytesAsync(basemapFile, mapBytes);
+    start.Environment["BASEMAP_FILE"] = basemapFile;
     await using var whisper = await DictationChecks.StartFixture();
     await using var homeFixture = await HomeFieldChecks.StartFixture();
     start.Environment["HA_URL"] = homeFixture.Urls.Single();

@@ -1,10 +1,9 @@
-import { useEffect, useState } from "react";
-import { ownerApi, requireData, writeHeaders } from "./data";
+import { useState } from "react";
+import { writeHeaders } from "./data";
 import type { components } from "./owner-api";
 import labels from "./locales/nl.json";
 
 type Inventory = components["schemas"]["GoogleTimelineInventory"];
-type LocationDay = components["schemas"]["GoogleTimelineDay"];
 const importFormats = new Map(Object.entries(labels.googleImportFormats));
 
 export function GoogleTimelineImport({
@@ -173,85 +172,6 @@ export function GoogleTimelineImport({
         )}
         {error && <p role="alert">{error}</p>}
       </details>
-    </section>
-  );
-}
-
-export function GoogleLocationDay({ day }: { day: string }) {
-  const [report, setReport] = useState<LocationDay>();
-  const [error, setError] = useState(false);
-  useEffect(() => {
-    const request = new AbortController();
-    ownerApi
-      .GET("/api/v1/location-history/google/day", {
-        params: { query: { day } },
-        signal: request.signal,
-      })
-      .then((result) => {
-        if (!request.signal.aborted) setReport(requireData(result));
-      })
-      .catch(() => {
-        if (!request.signal.aborted) setError(true);
-      });
-    return () => request.abort();
-  }, [day]);
-  if (error) return <p role="status">{labels.googleDayFailed}</p>;
-  if (report?.day !== day || !report.records?.length) return null;
-
-  const format = new Intl.DateTimeFormat("nl-NL", {
-    timeZone: report.zone,
-    day: "numeric",
-    month: "short",
-    hour: "2-digit",
-    minute: "2-digit",
-    timeZoneName: "shortOffset",
-  });
-  const intervals = report.records.filter(
-    (row) => row.kind === "visit" || row.kind === "trip",
-  );
-  const points = report.records.length - intervals.length;
-  return (
-    <section className="panel" aria-label={labels.googleLocationDay}>
-      <h2>{labels.googleLocationDay}</h2>
-      {points > 0 && (
-        <p>{labels.googleDayPoints.replace("{count}", String(points))}</p>
-      )}
-      {report.truncated && <p role="status">{labels.googleDayTruncated}</p>}
-      <ol className="measurements">
-        {intervals.map((row) => {
-          if (row.startMs == null || row.endMs == null) return null;
-          const visit = row.kind === "visit";
-          const modes: Record<string, string> = labels.googleTravelModes;
-          const mode = row.category ?? "";
-          const title = visit
-            ? row.placeName || labels.googleUnknownPlace
-            : Object.hasOwn(modes, mode)
-              ? modes[mode]
-              : labels.googleUnknownMode;
-          return (
-            <li key={row.id}>
-              <strong>{title}</strong>
-              <div>
-                {format.format(Number(row.startMs))} –{" "}
-                {format.format(Number(row.endMs))}
-              </div>
-              {row.distanceMeters != null && (
-                <small>
-                  {(Number(row.distanceMeters) / 1000).toLocaleString("nl-NL", {
-                    maximumFractionDigits: 2,
-                  })}{" "}
-                  km
-                </small>
-              )}
-              {row.routeEvidence && (
-                <div>
-                  <small>{labels.googleUntimedRoute}</small>
-                </div>
-              )}
-            </li>
-          );
-        })}
-      </ol>
     </section>
   );
 }

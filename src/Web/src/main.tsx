@@ -47,7 +47,7 @@ import { JournalFinder } from "./JournalFinder";
 import { RecipeServing } from "./RecipeServing";
 import { RecipeLibrary } from "./RecipeLibrary";
 import { DayActivities } from "./GarminFiles";
-import { GoogleLocationDay } from "./GoogleTimeline";
+import { LocationTimeline } from "./LocationTimeline";
 import { NightSensorHistory, nightTime } from "./NightSensorHistory";
 import { MissingNightHrv } from "./MissingNightHrv";
 import { SleepCorrection } from "./SleepCorrection";
@@ -668,6 +668,7 @@ function App() {
                 →
               </button>
             </div>
+            <LocationTimeline key={day} day={day} />
             <section className="panel">
               <div className="section-head">
                 <h2>{labels.nightAndEnvironment}</h2>
@@ -713,7 +714,6 @@ function App() {
         {page === "timeline" && (
           <>
             <DayActivities day={day} zone={zone} />
-            <GoogleLocationDay key={day} day={day} />
             <JournalFinder
               day={day}
               types={types}

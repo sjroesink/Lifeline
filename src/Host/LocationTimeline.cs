@@ -1,0 +1,65 @@
+using System.Data;
+using Dapper;
+using Npgsql;
+
+namespace Life;
+
+internal sealed record PhoneLocationPoint(Guid Id, Guid DeviceId, Guid SessionId, long ObservedAt,
+    double Latitude, double Longitude, float? AccuracyMeters, bool GapBefore, bool Mock);
+
+internal sealed record LocationTimelineDay(DateOnly Day, string Zone, bool LocalBasemap,
+    IReadOnlyList<GoogleTimelineRecord> Google, IReadOnlyList<PhoneLocationPoint> Phone, bool Truncated);
+
+internal static class LocationTimeline
+{
+    const int MaxPhonePoints = 10_000;
+
+    internal static void Map(RouteGroupBuilder api)
+    {
+        api.MapGet("/location-history/day", Day);
+        api.MapGet("/location-history/basemap.pmtiles", Basemap).WithBinaryDownload("application/octet-stream").Produces(404);
+    }
+
+    static async Task<LocationTimelineDay> Day(DateOnly day, TimeZoneInfo zone, IConfiguration cfg,
+        NpgsqlDataSource db, CancellationToken ct)
+    {
+        var (start, end) = RouteTracks.Bounds(day, day, zone);
+        await using var c = await db.OpenConnectionAsync(ct);
+        await using var tx = await c.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
+        var google = await GoogleTimelineImport.ReadDay(day, zone, start, end, c, tx, ct);
+        var phones = (await c.QueryAsync<PhoneLocationPoint>(new CommandDefinition("""
+            WITH selected AS MATERIALIZED (
+                SELECT * FROM route_points WHERE observed_ms>=@start AND observed_ms<@end
+                ORDER BY observed_ms,device_id,id LIMIT @limit
+            ), ordered AS (
+                SELECT *,lag(observed_ms) OVER route_order AS previous,lag(interval_seconds) OVER route_order AS previous_interval
+                FROM selected
+                WINDOW route_order AS (PARTITION BY device_id,session_id ORDER BY elapsed_nanos,id)
+            )
+            SELECT id,device_id AS DeviceId,session_id AS SessionId,observed_ms AS ObservedAt,
+                latitude,longitude,accuracy_meters AS AccuracyMeters,
+                (gap_before OR previous IS NULL OR observed_ms<=previous
+                    OR observed_ms-previous>(greatest(previous_interval,interval_seconds)*2+30)*1000 OR EXISTS (
+                    SELECT FROM erased_route_periods e WHERE e.start_ms<observed_ms AND e.end_ms>previous
+                )) AS GapBefore,mock
+            FROM ordered ORDER BY device_id,session_id,elapsed_nanos,id
+            """, new { start, end, limit = MaxPhonePoints + 1 }, tx, cancellationToken: ct))).AsList();
+        await tx.CommitAsync(ct);
+        // A cap can drop points out of acquisition order after a clock reversal. Use points only in that case.
+        var truncated = phones.Count > MaxPhonePoints;
+        IReadOnlyList<PhoneLocationPoint> phone = truncated
+            ? phones.Take(MaxPhonePoints).Select(point => point with { GapBefore = true }).ToArray()
+            : phones;
+        return new(day, zone.Id, BasemapFile(cfg).Exists, google.Records, phone, google.Truncated || truncated);
+    }
+
+    static FileInfo BasemapFile(IConfiguration cfg) => new(cfg["BASEMAP_FILE"] is { Length: > 0 } path ? path : "/maps/basemap.pmtiles");
+
+    static IResult Basemap(IConfiguration cfg)
+    {
+        var file = BasemapFile(cfg);
+        return file.Exists && file.Length >= 127
+            ? Results.File(file.FullName, "application/octet-stream", lastModified: file.LastWriteTimeUtc, enableRangeProcessing: true)
+            : Results.NotFound();
+    }
+}

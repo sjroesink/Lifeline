@@ -34,9 +34,27 @@ static class RouteTrackChecks
         Check(conflict.GetProperty("conflicts")[0].GetGuid() == before.Id, "Conflicting point identities preserve their original content.");
         Check((await phone.GetAsync("routes/gpx"+full)).StatusCode == HttpStatusCode.Unauthorized, "Only the owner can download precise positions.");
         Check((await owner.GetFromJsonAsync<RouteTotals>("routes/summary"+day))!.Points == 2, "Route day uses both boundaries of a 23-hour local day.");
+        const string mapDay = "location-history/day?day=2026-03-29";
+        const string mapTiles = "location-history/basemap.pmtiles";
+        Check((await phone.GetAsync(mapDay)).StatusCode == HttpStatusCode.Unauthorized
+            && (await phone.GetAsync(mapTiles)).StatusCode == HttpStatusCode.Unauthorized,
+            "Location history and same-origin map tiles require an owner session.");
+        using (var rangeRequest = new HttpRequestMessage(HttpMethod.Get, mapTiles))
+        {
+            rangeRequest.Headers.Range = new System.Net.Http.Headers.RangeHeaderValue(0, 7);
+            using var response = await owner.SendAsync(rangeRequest);
+            Check(response.StatusCode == HttpStatusCode.PartialContent && response.Headers.CacheControl?.NoStore == true
+                && (await response.Content.ReadAsByteArrayAsync()).SequenceEqual("PMTiles\x03"u8.ToArray()),
+                "The owner's map uses private same-origin byte ranges.");
+        }
+        var timeline = (await owner.GetFromJsonAsync<LocationTimelineDay>(mapDay))!;
+        Check(timeline.LocalBasemap && timeline.Phone.Select(p => p.Id).SequenceEqual([start.Id,end.Id])
+            && timeline.Phone.All(p => p.GapBefore && p.Mock), "The location day respects the DST boundaries and separates long gaps and mock fixes.");
         var period = new RoutePeriod(new(2026,3,29), new(2026,3,29));
         async Task Erase() => (await owner.PostAsJsonAsync("routes/erase", period)).EnsureSuccessStatusCode();
         await Task.WhenAll(Send(batch), Erase());
+        Check((await owner.GetFromJsonAsync<LocationTimelineDay>(mapDay))!.Phone.Count == 0,
+            "Erased fixes disappear from the location map.");
         var replay = await Send(batch);
         Check(replay.GetProperty("erased").EnumerateArray().Select(p => p.GetGuid()).ToHashSet().SetEquals([start.Id,end.Id]), "Erased points stay erased on replay.");
         var exclusions = await phone.GetFromJsonAsync<JsonElement>("/api/mobile/v1/routes/exclusions");

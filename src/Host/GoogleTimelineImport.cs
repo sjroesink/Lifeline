@@ -231,22 +231,33 @@ internal static class GoogleTimelineImport
     static async Task<GoogleTimelineDay> Day(DateOnly day, TimeZoneInfo zone, NpgsqlDataSource db, CancellationToken ct)
     {
         var (start, end) = RouteTracks.Bounds(day, day, zone);
+        await using var connection = await db.OpenConnectionAsync(ct);
+        return await ReadDay(day, zone, start, end, connection, null, ct);
+    }
+
+    internal static async Task<GoogleTimelineDay> ReadDay(DateOnly day, TimeZoneInfo zone, long start, long end,
+        NpgsqlConnection connection, NpgsqlTransaction? tx, CancellationToken ct)
+    {
         const string sql = $"""
-            SELECT row_to_json(day_record)::text FROM (
+            WITH within_day AS MATERIALIZED (
+                SELECT *,lag(start_ms) OVER (PARTITION BY track_id ORDER BY start_ms,id) AS previous
+                FROM {Table} WHERE {Range} && int8range(@start,@end,'[)')
+            ) SELECT row_to_json(day_record)::text FROM (
                 SELECT id,kind,start_ms AS "startMs",end_ms AS "endMs",
                     start_offset_minutes AS "startOffsetMinutes",end_offset_minutes AS "endOffsetMinutes",
                     latitude,longitude,end_latitude AS "endLatitude",end_longitude AS "endLongitude",
                     place_id AS "placeId",place_name AS "placeName",category,probability,distance_meters AS "distanceMeters",
                     accuracy_meters AS "accuracyMeters",altitude_meters AS "altitudeMeters",speed_meters_per_second AS "speedMetersPerSecond",
-                    track_id AS "trackId",gap_before AS "gapBefore",route_evidence AS "routeEvidence"
-                FROM {Table} LEFT JOIN google_timeline_evidence ON id=record_id
-                WHERE {Range} && int8range(@start,@end,'[)')
+                    track_id AS "trackId",(gap_before OR (kind='path' AND EXISTS(
+                        SELECT FROM erased_route_periods e WHERE previous IS NOT NULL
+                            AND e.start_ms<start_ms AND e.end_ms>previous))) AS "gapBefore",
+                    route_evidence AS "routeEvidence"
+                FROM within_day LEFT JOIN google_timeline_evidence ON id=record_id
                 ORDER BY (kind IN ('visit','trip')) DESC,start_ms,id LIMIT @limit
             ) day_record
             """;
-        await using var connection = await db.OpenConnectionAsync(ct);
         var rows = (await connection.QueryAsync<string>(new CommandDefinition(sql,
-            new { start, end, limit = MaxDayRows + 1 }, cancellationToken: ct))).AsList();
+            new { start, end, limit = MaxDayRows + 1 }, tx, cancellationToken: ct))).AsList();
         return new(day, zone.Id, rows.Take(MaxDayRows)
             .Select(row => JsonSerializer.Deserialize<GoogleTimelineRecord>(row, Database.Json)!).ToArray(), rows.Count > MaxDayRows);
     }

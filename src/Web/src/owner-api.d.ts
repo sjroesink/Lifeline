@@ -3347,6 +3347,99 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/location-history/basemap.pmtiles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description File download. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/octet-stream": string;
+                    };
+                };
+                /** @description Owner sign-in required. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/location-history/day": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query: {
+                    day: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LocationTimelineDay"];
+                    };
+                };
+                /** @description Owner sign-in required. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/location-history/google/{operation}": {
         parameters: {
             query?: never;
@@ -5151,6 +5244,15 @@ export interface components {
             total: null | string;
         };
         JsonElement: unknown;
+        LocationTimelineDay: {
+            /** Format: date */
+            day: string;
+            google: components["schemas"]["GoogleTimelineRecord"][];
+            localBasemap: boolean;
+            phone: components["schemas"]["PhoneLocationPoint"][];
+            truncated: boolean;
+            zone: string;
+        };
         Login: {
             password: string;
         };
@@ -5274,6 +5376,24 @@ export interface components {
             code: string;
             /** Format: date-time */
             expiresAt: string;
+        };
+        PhoneLocationPoint: {
+            /** Format: float */
+            accuracyMeters: null | number | string;
+            /** Format: uuid */
+            deviceId: string;
+            gapBefore: boolean;
+            /** Format: uuid */
+            id: string;
+            /** Format: double */
+            latitude: number | string;
+            /** Format: double */
+            longitude: number | string;
+            mock: boolean;
+            /** Format: int64 */
+            observedAt: number | string;
+            /** Format: uuid */
+            sessionId: string;
         };
         PreviewInput: {
             attribute?: null | string;
