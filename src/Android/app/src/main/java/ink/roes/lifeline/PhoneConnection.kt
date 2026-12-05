@@ -136,8 +136,9 @@ internal object MobileApi {
             if (token != null) setRequestProperty("Authorization", "Bearer $token")
         }
 
-    suspend fun googleImport(origin: String, token: String, input: InputStream, zip: Boolean, digest: String?): Reply {
-        val operation = if (digest == null) "preview" else "import"
+    suspend fun googleImport(origin: String, token: String, input: InputStream, zip: Boolean, digest: String?,
+        skipConflicts: Boolean): Reply {
+        val operation = if (digest == null) "preview" else if (skipConflicts) "import?conflicts=skip" else "import"
         val connection = connect(origin, "location-history/google/$operation", token)
         try {
             connection.requestMethod = "POST"
@@ -159,7 +160,7 @@ internal object MobileApi {
                     target.write(chunk, 0, count)
                 }
             }
-            return readReply(connection, 32 * 1024)
+            return readReply(connection, 192 * 1024)
         } finally {
             connection.disconnect()
         }

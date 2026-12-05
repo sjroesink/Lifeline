@@ -38,7 +38,8 @@ internal sealed record GoogleTimelineRecord(
 internal sealed record GoogleTimelineInventory(string Digest, DateOnly? From, DateOnly? To, long Visits,
     long Trips, long PathPoints, long Positions, long Skipped, long Duplicates, long Excluded, long Conflicts,
     long Importable, string[] Formats, int IgnoredFiles, long RouteGeometries,
-    GoogleTimelineCoverage? Coverage = null, DateOnly? FirstImportedDay = null);
+    GoogleTimelineCoverage? Coverage = null, DateOnly? FirstImportedDay = null,
+    string? Zone = null, IReadOnlyList<GoogleTimelineConflict>? ConflictSamples = null, long SkippedConflicts = 0);
 
 internal sealed record GoogleTimelineDay(DateOnly Day, string Zone, IReadOnlyList<GoogleTimelineRecord> Records, bool Truncated);
 
@@ -47,7 +48,7 @@ internal static class GoogleTimelineImport
     const long MaxUpload = 1024L * 1024 * 1024;
     const int BatchSize = 512;
     const int MaxDayRows = 10_000;
-    const string Table = "google_timeline_records";
+    internal const string Table = "google_timeline_records";
     internal const string Columns = "id,kind,start_ms,end_ms,start_offset_minutes,end_offset_minutes,latitude,longitude,end_latitude,end_longitude,place_id,place_name,category,probability,distance_meters,accuracy_meters,altitude_meters,speed_meters_per_second,track_id,gap_before";
     internal const string Range = "int8range(start_ms, greatest(end_ms, start_ms + 1), '[)')";
     internal const string ScopedRecords = $"""
@@ -60,7 +61,7 @@ internal static class GoogleTimelineImport
         WHERE NOT ({Range} && int8range(@start,@end,'[)'))
         """;
     static readonly JsonSerializerOptions StageJson = new() { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower };
-    static readonly JsonSerializerOptions CoverageJson = new(JsonSerializerDefaults.Web);
+    static readonly JsonSerializerOptions SummaryJson = new(JsonSerializerDefaults.Web);
 
     internal static void Map(RouteGroupBuilder api)
     {
@@ -99,19 +100,22 @@ internal static class GoogleTimelineImport
         return grant.LocationHistoryAccess && grant.GoogleTimelineImport ? null : Results.StatusCode(403);
     }
 
-    static Task<IResult> UploadOwner(string operation, HttpRequest request, TimeZoneInfo zone,
-        NpgsqlDataSource db, CancellationToken ct) => Upload(operation, request, false, zone, db, ct);
+    static Task<IResult> UploadOwner(string operation, string? conflicts, HttpRequest request, TimeZoneInfo zone,
+        NpgsqlDataSource db, CancellationToken ct) => Upload(operation, conflicts, request, false, zone, db, ct);
 
-    static Task<IResult> UploadMobile(string operation, HttpRequest request, TimeZoneInfo zone,
-        NpgsqlDataSource db, CancellationToken ct) => Upload(operation, request, true, zone, db, ct);
+    static Task<IResult> UploadMobile(string operation, string? conflicts, HttpRequest request, TimeZoneInfo zone,
+        NpgsqlDataSource db, CancellationToken ct) => Upload(operation, conflicts, request, true, zone, db, ct);
 
     internal static string Digest<T>(T value) => Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(value)));
 
-    static async Task<IResult> Upload(string operation, HttpRequest request, bool mobile, TimeZoneInfo zone,
+    static async Task<IResult> Upload(string operation, string? conflicts, HttpRequest request, bool mobile, TimeZoneInfo zone,
         NpgsqlDataSource db, CancellationToken ct)
     {
         if (operation is not ("preview" or "import")) return Results.NotFound();
+        if (conflicts is not (null or "skip" or "keep"))
+            return Results.BadRequest(new { error = "Choose whether to keep or skip conflicting records." });
         var apply = operation == "import";
+        var skipConflicts = apply && conflicts == "skip";
         var expected = request.Headers.IfMatch.ToString();
         if (apply && (expected.Length != 66 || expected[0] != '"' || expected[^1] != '"'))
             return Results.BadRequest(new { error = "Preview the selected file before importing it." });
@@ -124,7 +128,8 @@ internal static class GoogleTimelineImport
         await connection.ExecuteAsync(new CommandDefinition($"""
             CREATE TEMP TABLE google_timeline_stage (
                 LIKE {Table} INCLUDING DEFAULTS, route_evidence jsonb, PRIMARY KEY (id)
-            ) ON COMMIT DROP
+            ) ON COMMIT DROP;
+            CREATE INDEX ON google_timeline_stage(kind,start_ms,end_ms,id) WHERE kind IN ('visit','trip');
             """, transaction: tx, cancellationToken: ct));
         using var sha = SHA256.Create();
         await using var body = new CryptoStream(request.Body, sha, CryptoStreamMode.Read, leaveOpen: true);
@@ -154,38 +159,47 @@ internal static class GoogleTimelineImport
 
         // Erasures and live duplicates are checked again at confirmation, under the shared location lock.
         const string classified = $"""
+            SELECT records.*, NOT (duplicate OR excluded OR (@skipConflicts AND conflict)) AS eligible
+            FROM (
             SELECT s.*,
                 EXISTS(SELECT FROM {Table} r WHERE r.id=s.id) AS duplicate,
                 EXISTS(SELECT FROM erased_route_periods e
                     WHERE int8range(s.start_ms, greatest(s.end_ms, s.start_ms + 1), '[)') && int8range(e.start_ms, e.end_ms, '[)')) AS excluded,
-                EXISTS(SELECT FROM {Table} r WHERE s.kind IN ('visit','trip') AND r.kind=s.kind
-                    AND r.start_ms=s.start_ms AND r.end_ms=s.end_ms AND r.id<>s.id) AS conflict
+                (s.kind IN ('visit','trip') AND (
+                    EXISTS(SELECT FROM {Table} r WHERE r.kind=s.kind AND r.start_ms=s.start_ms AND r.end_ms=s.end_ms AND r.id<>s.id)
+                    OR EXISTS(SELECT FROM google_timeline_stage r WHERE r.kind IN ('visit','trip') AND r.kind=s.kind
+                        AND r.start_ms=s.start_ms AND r.end_ms=s.end_ms AND r.id<>s.id)
+                )) AS conflict
             FROM google_timeline_stage s
+            ) records
             """;
         var calendarZone = TimeZoneInfo.TryConvertWindowsIdToIanaId(zone.Id, out var iana) ? iana : zone.Id;
+        var samples = apply ? "NULL::text" : GoogleTimelineConflicts.Projection;
         var totals = await connection.QuerySingleAsync<(long UniqueCount, long Visits, long Trips, long PathPoints, long Positions,
             long Duplicates, long Excluded, long Conflicts, long Importable, long? Start, long? End, long RouteGeometries,
-            long? FirstAdded, string? Coverage)>(new CommandDefinition($"""
+            long? FirstAdded, string? Coverage, string? Samples)>(new CommandDefinition($"""
             WITH classified AS MATERIALIZED ({classified}){GoogleTimelineCoverage.Ctes}
             SELECT count(*), count(*) FILTER(WHERE kind='visit'), count(*) FILTER(WHERE kind='trip'),
                 count(*) FILTER(WHERE kind='path'), count(*) FILTER(WHERE kind='position'),
                 count(*) FILTER(WHERE duplicate AND NOT excluded), count(*) FILTER(WHERE excluded),
-                count(*) FILTER(WHERE conflict AND NOT (duplicate OR excluded)), count(*) FILTER(WHERE NOT (duplicate OR excluded)),
+                count(*) FILTER(WHERE conflict AND NOT (duplicate OR excluded)), count(*) FILTER(WHERE eligible),
                 min(start_ms),max(greatest(start_ms,end_ms-1)),count(route_evidence),
-                min(start_ms) FILTER(WHERE NOT (duplicate OR excluded)),{GoogleTimelineCoverage.Projection}
+                min(start_ms) FILTER(WHERE eligible),{GoogleTimelineCoverage.Projection},{samples}
             FROM classified
-            """, new { calendarZone }, tx, cancellationToken: ct));
+            """, new { calendarZone, skipConflicts }, tx, cancellationToken: ct));
         var coverage = totals.Coverage == null ? null
-            : JsonSerializer.Deserialize<GoogleTimelineCoverage>(totals.Coverage, CoverageJson);
+            : JsonSerializer.Deserialize<GoogleTimelineCoverage>(totals.Coverage, SummaryJson);
+        var conflictSamples = totals.Samples == null ? null
+            : JsonSerializer.Deserialize<GoogleTimelineConflict[]>(totals.Samples, SummaryJson);
         if (apply)
         {
             await connection.ExecuteAsync(new CommandDefinition($"""
-                INSERT INTO {Table} ({Columns}) SELECT {Columns} FROM ({classified}) eligible
-                WHERE NOT (duplicate OR excluded) ON CONFLICT DO NOTHING;
+                INSERT INTO {Table} ({Columns}) SELECT {Columns} FROM ({classified}) incoming
+                WHERE eligible ON CONFLICT DO NOTHING;
                 INSERT INTO google_timeline_evidence (record_id,route_evidence)
                 SELECT s.id,s.route_evidence FROM google_timeline_stage s JOIN {Table} r USING (id)
                 WHERE s.route_evidence IS NOT NULL ON CONFLICT DO NOTHING;
-                """, transaction: tx, cancellationToken: ct));
+                """, new { skipConflicts }, tx, cancellationToken: ct));
             await tx.CommitAsync(ct);
         }
         var formats = new List<string>(3);
@@ -197,7 +211,7 @@ internal static class GoogleTimelineImport
             totals.Visits, totals.Trips, totals.PathPoints, totals.Positions, skipped,
             totals.Duplicates + encountered - totals.UniqueCount, totals.Excluded, totals.Conflicts, totals.Importable,
             formats.ToArray(), ignoredFiles, totals.RouteGeometries, coverage,
-            apply ? LocalDay(totals.FirstAdded, zone) : null));
+            apply ? LocalDay(totals.FirstAdded, zone) : null, calendarZone, conflictSamples, skipConflicts ? totals.Conflicts : 0));
 
         async Task<bool> ReadJson(Stream source, long? expectedBytes)
         {

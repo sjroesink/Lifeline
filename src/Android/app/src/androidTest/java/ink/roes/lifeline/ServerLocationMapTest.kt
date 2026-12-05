@@ -420,12 +420,25 @@ class ServerLocationMapTest {
                     waitFor(app.getString(R.string.google_import_new, 1))
                     click(app.getString(R.string.google_coverage_summary, 1, 1))
                     waitFor(app.getString(R.string.google_coverage_year, "2001", 1, 1, 0, 0))
+                    if (args.getString("expectGoogleConflicts") == "true") {
+                        click(app.getString(R.string.google_coverage_summary, 1, 1))
+                        click(app.getString(R.string.google_review_conflicts))
+                        waitFor("Fixture recorded Android stop")
+                        waitFor("Fixture alternative Android stop")
+                        click(app.getString(R.string.map_done))
+                        click(app.getString(R.string.google_include_conflicts))
+                        waitFor(app.getString(R.string.google_import_new, 2))
+                        click(app.getString(R.string.google_include_conflicts))
+                        waitFor(app.getString(R.string.google_import_new, 1))
+                    }
                     runBlocking {
                         val before = loadServerLocationDay(phone, importedDay) as ServerLocationState.Data
                         assertTrue(before.report.intervals.none { it.name == name })
                     }
                     click(app.getString(R.string.google_import_confirm))
                     waitFor(app.getString(R.string.google_import_saved, 1))
+                    if (args.getString("expectGoogleConflicts") == "true")
+                        waitFor(app.getString(R.string.google_conflicts_skipped, 1))
                     click(app.getString(R.string.google_import_open_day))
                     waitFor(importedDay.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)))
                     waitFor(name)

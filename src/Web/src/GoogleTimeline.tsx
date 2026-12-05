@@ -5,6 +5,124 @@ import labels from "./locales/nl.json";
 
 type Inventory = components["schemas"]["GoogleTimelineInventory"];
 const importFormats = new Map(Object.entries(labels.googleImportFormats));
+type Variant = components["schemas"]["GoogleTimelineVariant"];
+const modes = new Map(Object.entries(labels.googleTravelModes));
+
+function pin(latitude: Variant["latitude"], longitude: Variant["longitude"]) {
+  return latitude == null || longitude == null
+    ? undefined
+    : `${Number(latitude).toFixed(5)}, ${Number(longitude).toFixed(5)}`;
+}
+
+function ConflictVariant({
+  variant,
+  visit,
+  label,
+}: {
+  variant: Variant;
+  visit: boolean;
+  label: string;
+}) {
+  const start = pin(variant.latitude, variant.longitude);
+  const end = pin(variant.endLatitude, variant.endLongitude);
+  const title = visit
+    ? (variant.placeName ?? labels.googleUnknownPlace)
+    : (modes.get(variant.category ?? "") ?? labels.googleUnknownMode);
+  return (
+    <li>
+      <small>{label}</small>
+      <strong>{title}</strong>
+      {(start || end) && (
+        <span>{[start, end].filter(Boolean).join(" → ")}</span>
+      )}
+      {variant.distanceMeters != null && (
+        <span>
+          {(Number(variant.distanceMeters) / 1000).toLocaleString("nl-NL", {
+            maximumFractionDigits: 2,
+          })}{" "}
+          km
+        </span>
+      )}
+      {variant.routePoints != null && (
+        <span>
+          {labels.googleConflictRoutePoints.replace(
+            "{count}",
+            String(variant.routePoints),
+          )}
+        </span>
+      )}
+    </li>
+  );
+}
+
+function ImportConflicts({ inventory }: { inventory: Inventory }) {
+  const samples = inventory.conflictSamples ?? [];
+  const date = new Intl.DateTimeFormat("nl-NL", {
+    dateStyle: "medium",
+    timeStyle: "short",
+    timeZone: inventory.zone ?? undefined,
+  });
+  if (!samples.length) return null;
+  return (
+    <details>
+      <summary>{labels.googleReviewConflicts}</summary>
+      <p>{labels.googleConflictExplanation}</p>
+      <ol className="google-conflicts">
+        {samples.map((sample, index) => {
+          if (
+            !sample.incoming ||
+            sample.startMs == null ||
+            sample.endMs == null
+          )
+            return null;
+          const visit = sample.kind === "visit";
+          return (
+            <li key={index}>
+              <p>
+                {visit ? labels.googleConflictVisit : labels.googleConflictTrip}{" "}
+                ·{" "}
+                {dateSpan(
+                  date.format(Number(sample.startMs)),
+                  date.format(Number(sample.endMs)),
+                )}
+              </p>
+              <ul>
+                <ConflictVariant
+                  variant={sample.incoming}
+                  visit={visit}
+                  label={labels.googleConflictIncoming}
+                />
+                {sample.alternatives?.map((variant, alternative) => (
+                  <ConflictVariant
+                    key={alternative}
+                    variant={variant}
+                    visit={visit}
+                    label={
+                      variant.stored
+                        ? labels.googleConflictStored
+                        : labels.googleConflictAlsoInFile
+                    }
+                  />
+                ))}
+              </ul>
+              {sample.moreAlternatives && (
+                <small>{labels.googleConflictMoreVariants}</small>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+      {samples.length < Number(inventory.conflicts) && (
+        <p>
+          {labels.googleConflictExampleLimit.replace(
+            "{count}",
+            String(samples.length),
+          )}
+        </p>
+      )}
+    </details>
+  );
+}
 
 function dateSpan(from: string, to: string) {
   return from === to ? from : `${from} – ${to}`;
@@ -102,18 +220,24 @@ export function GoogleTimelineImport({
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState("");
+  const [includeConflicts, setIncludeConflicts] = useState(false);
+  const canReviewConflicts = Array.isArray(inventory?.conflictSamples);
+  const skipConflicts = canReviewConflicts && !includeConflicts;
+  const importable =
+    Number(inventory?.importable ?? 0) -
+    (!saved && skipConflicts ? Number(inventory?.conflicts ?? 0) : 0);
   const firstImportedDay =
     saved && inventory && Number(inventory.importable) > 0
       ? (inventory.firstImportedDay ?? inventory.from)
       : undefined;
 
   async function submit(confirm: boolean) {
-    if (!file || (confirm && !inventory?.digest)) return;
+    if (!file || (confirm && (!inventory?.digest || importable <= 0))) return;
     setBusy(true);
     setError("");
     try {
       const response = await fetch(
-        `/api/v1/location-history/google/${confirm ? "import" : "preview"}`,
+        `/api/v1/location-history/google/${confirm ? (skipConflicts ? "import?conflicts=skip" : "import") : "preview"}`,
         {
           method: "POST",
           headers: {
@@ -183,6 +307,7 @@ export function GoogleTimelineImport({
               setFile(event.target.files?.[0]);
               setInventory(undefined);
               setSaved(false);
+              setIncludeConflicts(false);
               setError("");
             }}
           />
@@ -219,7 +344,13 @@ export function GoogleTimelineImport({
                   [labels.googleExcluded, inventory.excluded],
                   [
                     saved ? labels.googleSavedCount : labels.googleNewCount,
-                    inventory.importable,
+                    importable,
+                  ],
+                  [
+                    labels.googleConflictsSkipped,
+                    saved && Number(inventory.skippedConflicts) > 0
+                      ? inventory.skippedConflicts
+                      : undefined,
                   ],
                 ] as const
               )
@@ -239,6 +370,24 @@ export function GoogleTimelineImport({
                   </div>
                 ))}
             </dl>
+            {!saved &&
+              canReviewConflicts &&
+              Number(inventory.conflicts) > 0 && (
+                <>
+                  <ImportConflicts inventory={inventory} />
+                  <label className="check">
+                    <input
+                      type="checkbox"
+                      checked={includeConflicts}
+                      disabled={busy}
+                      onChange={(event) =>
+                        setIncludeConflicts(event.target.checked)
+                      }
+                    />
+                    {labels.googleIncludeConflicts}
+                  </label>
+                </>
+              )}
             {!saved && inventory.coverage && (
               <ImportCoverage coverage={inventory.coverage} />
             )}
@@ -247,7 +396,7 @@ export function GoogleTimelineImport({
               {!saved && (
                 <button
                   className="primary"
-                  disabled={busy || !inventory.importable}
+                  disabled={busy || importable <= 0}
                   onClick={() => void submit(true)}
                 >
                   {labels.googleConfirm}

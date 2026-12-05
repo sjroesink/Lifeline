@@ -124,7 +124,7 @@ static class GoogleTimelineDeviceChecks
             await upload.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
             const string staging = """
                 SELECT EXISTS(SELECT FROM pg_stat_activity WHERE datname=current_database()
-                    AND pid<>pg_backend_pid() AND state='idle in transaction' AND query LIKE '%CREATE TEMP TABLE google_timeline_stage%')
+                    AND pid<>pg_backend_pid() AND state='idle in transaction' AND query LIKE '%google_timeline_stage%')
                 """;
             var deadline = DateTime.UtcNow.AddSeconds(10);
             while (!await sql.ExecuteScalarAsync<bool>(staging))
@@ -240,6 +240,7 @@ static class GoogleTimelineDeviceChecks
         await SeedTakeout(api);
         await CheckPlaceSearch(api);
         await CheckCoverage(api);
+        await CheckConflicts(api);
         await NameVisit(api, await Day(api, ErasedDay), "Fixture private erased visit");
     }
 
@@ -285,6 +286,57 @@ static class GoogleTimelineDeviceChecks
             distant.Gaps.Min(gap => gap.Days) < 364 || distant.Gaps.Count(gap => gap.Days == 365) != 17)
             throw new Exception("The coverage response remains bounded and prioritizes the longest gaps.");
         Console.WriteLine("OK Google preview coverage across New Year, existing and erased days, bounded gaps and first added day");
+    }
+
+    static async Task CheckConflicts(HttpClient api)
+    {
+        const string day = "2010-03-10";
+        const string freshDay = "2010-03-11";
+        static object Visit(string name, string date, int hour) => new
+        {
+            startTime = $"{date}T{hour:00}:00:00Z", endTime = $"{date}T{hour:00}:30:00Z",
+            visit = new { topCandidate = new { name, placeLocation = new { latLng = "52°, 5°" } } },
+        };
+        static object Trip(string mode) => new
+        {
+            startTime = $"{day}T08:30:00Z", endTime = $"{day}T09:30:00Z",
+            activity = new { distanceMeters = 15000, topCandidate = new { type = mode } },
+        };
+        static byte[] File(params object[] segments) => JsonSerializer.SerializeToUtf8Bytes(new { semanticSegments = segments });
+
+        var stored = Visit("Fixture old library", day, 8);
+        var seed = File(stored, Trip("IN_BUS"));
+        await Upload(api, "import", seed, (await Upload(api, "preview", seed)).Digest);
+        var incoming = File(stored, Visit("Fixture alternative library", day, 8), Trip("IN_TRAIN"),
+            Visit("Fixture first version", day, 15), Visit("Fixture second version", day, 15),
+            Visit("Fixture standalone visit", freshDay, 11));
+        var preview = await Upload(api, "preview", incoming);
+        if (preview is not { Conflicts: 4, Duplicates: 1, Importable: 5, ConflictSamples.Count: 4 } ||
+            preview.ConflictSamples.Single(item => item.Incoming.PlaceName == "Fixture alternative library").Alternatives
+                .Single() is not { Stored: true, PlaceName: "Fixture old library" } ||
+            preview.ConflictSamples.Single(item => item.Kind == "trip").Alternatives.Single() is not
+                { Stored: true, Category: "IN_BUS", DistanceMeters: 15000 } ||
+            preview.ConflictSamples.Single(item => item.Incoming.PlaceName == "Fixture first version").Alternatives
+                .Single() is not { Stored: false, PlaceName: "Fixture second version" } ||
+            (await Day(api, day)).Records.Count != 2)
+            throw new Exception("Conflict preview must compare actual source variants without storing them.");
+        using (var invalid = await Send(api, "import?conflicts=unknown", incoming, preview.Digest))
+            if (invalid.StatusCode != HttpStatusCode.BadRequest)
+                throw new Exception("Unknown conflict policies must be rejected.");
+        var skipped = await Upload(api, "import?conflicts=skip", incoming, preview.Digest);
+        if (skipped.Importable != 1 || skipped.SkippedConflicts != 4 ||
+            skipped.FirstImportedDay != new DateOnly(2010, 3, 11) ||
+            (await Day(api, day)).Records.Count != 2 ||
+            (await Day(api, freshDay)).Records.Count != 1)
+            throw new Exception("Skipping conflicts must retain originals and still save unrelated additions.");
+        var kept = await Upload(api, "import?conflicts=keep", incoming, preview.Digest);
+        var rows = (await Day(api, day)).Records;
+        if (kept.Importable != 4 || kept.SkippedConflicts != 0 || rows.Count != 6 ||
+            !rows.Any(row => row.PlaceName == "Fixture old library") ||
+            !rows.Any(row => row.PlaceName == "Fixture alternative library") ||
+            (await Upload(api, "import?conflicts=keep", incoming, preview.Digest)).Importable != 0)
+            throw new Exception("Opting in must retain both source variants and stay idempotent on replay.");
+        Console.WriteLine("OK Google conflict comparison, same-file variants, selected import policy and replay");
     }
 
     static async Task CheckPlaceSearch(HttpClient api)

@@ -7,12 +7,14 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import java.io.BufferedInputStream
@@ -33,8 +35,12 @@ internal data class GoogleImportPreview(
     val counts: Map<String, Long>,
     val coverage: GoogleImportCoverage?,
     val firstImportedDay: LocalDate?,
+    val zone: String?,
+    val conflictSamples: List<GoogleImportConflict>?,
+    val skippedConflicts: Long,
 ) {
     val importable get() = counts.getValue("importable")
+    val conflicts get() = counts.getValue("conflicts")
 
     companion object {
         fun read(row: JSONObject): GoogleImportPreview {
@@ -45,7 +51,10 @@ internal data class GoogleImportPreview(
             return GoogleImportPreview(digest, date("from"), date("to"),
                 List(formats.length()) { formats.getString(it) },
                 (googleImportCounts.keys + "importable").associateWith { row.getLong(it).also { count -> require(count >= 0) } },
-                row.optJSONObject("coverage")?.let(GoogleImportCoverage::read), date("firstImportedDay"))
+                row.optJSONObject("coverage")?.let(GoogleImportCoverage::read), date("firstImportedDay"),
+                row.opt("zone") as? String, row.optJSONArray("conflictSamples")?.let { samples ->
+                    List(samples.length()) { GoogleImportConflict.read(samples.getJSONObject(it)) }
+                }, row.optLong("skippedConflicts"))
         }
     }
 }
@@ -92,7 +101,8 @@ private val googleImportFormats = mapOf(
     "takeout-semantic" to R.string.google_import_takeout_trips,
 )
 
-internal suspend fun submitGoogleImport(phone: PhoneConnection, resolver: ContentResolver, uri: Uri, digest: String?):
+internal suspend fun submitGoogleImport(phone: PhoneConnection, resolver: ContentResolver, uri: Uri, digest: String?,
+    skipConflicts: Boolean):
     MobileApi.Reply = withContext(Dispatchers.IO) {
     val origin = phone.origin ?: return@withContext MobileApi.Reply(401, JSONObject())
     val credential = phone.preferences.getString("credential", null)
@@ -105,7 +115,7 @@ internal suspend fun submitGoogleImport(phone: PhoneConnection, resolver: Conten
             input.mark(2)
             val zip = input.read() == 'P'.code && input.read() == 'K'.code
             input.reset()
-            MobileApi.googleImport(origin, token, input, zip, digest)
+            MobileApi.googleImport(origin, token, input, zip, digest, skipConflicts)
         }
     }
     if (phone.preferences.getString("credential", null) != credential)
@@ -128,6 +138,10 @@ internal fun GoogleTimelineImportDialog(dismiss: () -> Unit, openDay: (LocalDate
     var saved by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableIntStateOf(0) }
+    var includeConflicts by remember { mutableStateOf(false) }
+    val hasConflictReview = inventory?.conflictSamples != null
+    val skipConflicts = hasConflictReview && !includeConflicts
+    val importable = (inventory?.importable ?: 0) - if (!saved && skipConflicts) (inventory?.conflicts ?: 0) else 0
     LaunchedEffect(refresh) {
         access = fetchServerLocation(phone, MobileApi::googleImportAccess) { Unit }
     }
@@ -137,6 +151,7 @@ internal fun GoogleTimelineImportDialog(dismiss: () -> Unit, openDay: (LocalDate
             fileName = null
             inventory = null
             saved = false
+            includeConflicts = false
             error = 0
         }
     }
@@ -153,12 +168,12 @@ internal fun GoogleTimelineImportDialog(dismiss: () -> Unit, openDay: (LocalDate
     fun submit(confirm: Boolean) {
         val selected = file ?: return
         val digest = if (confirm) inventory?.digest ?: return else null
-        if (busy) return
+        if (busy || (confirm && importable <= 0)) return
         busy = true
         error = 0
         scope.launch {
             try {
-                val response = submitGoogleImport(phone, resolver, selected, digest)
+                val response = submitGoogleImport(phone, resolver, selected, digest, skipConflicts)
                 when (response.status) {
                     200 -> { inventory = GoogleImportPreview.read(response.body); saved = confirm }
                     401 -> { inventory = null; access = ServerLocationState.Unpaired }
@@ -189,8 +204,10 @@ internal fun GoogleTimelineImportDialog(dismiss: () -> Unit, openDay: (LocalDate
         text = {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(stringResource(R.string.google_import_instructions))
-                Text(stringResource(R.string.google_import_privacy))
+                if (report == null) {
+                    Text(stringResource(R.string.google_import_instructions))
+                    Text(stringResource(R.string.google_import_privacy))
+                }
                 if (!allowed) {
                     val message = when (access) {
                         ServerLocationState.Unpaired -> R.string.server_location_unpaired
@@ -214,7 +231,18 @@ internal fun GoogleTimelineImportDialog(dismiss: () -> Unit, openDay: (LocalDate
                     LinearProgressIndicator(Modifier.fillMaxWidth())
                     Text(stringResource(R.string.google_import_processing))
                 }
-                if (report != null) GoogleImportCounts(report, saved)
+                if (report != null) {
+                    if (!saved && hasConflictReview && report.conflicts > 0) {
+                        GoogleConflictDetails(report)
+                        Row(Modifier.fillMaxWidth().toggleable(value = includeConflicts, enabled = !busy, role = Role.Checkbox,
+                            onValueChange = { includeConflicts = it }).padding(vertical = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Checkbox(checked = includeConflicts, onCheckedChange = null, enabled = !busy)
+                            Text(stringResource(R.string.google_include_conflicts))
+                        }
+                    }
+                    GoogleImportCounts(report, saved, importable)
+                }
                 if (error != 0) Text(stringResource(error), color = MaterialTheme.colorScheme.error)
             }
         },
@@ -223,7 +251,7 @@ internal fun GoogleTimelineImportDialog(dismiss: () -> Unit, openDay: (LocalDate
                 firstImportedDay != null -> Button(onClick = { openDay(firstImportedDay) }) {
                     Text(stringResource(R.string.google_import_open_day))
                 }
-                report != null && !saved -> Button(enabled = allowed && !busy && report.importable > 0,
+                report != null && !saved -> Button(enabled = allowed && !busy && importable > 0,
                     onClick = { submit(true) }) { Text(stringResource(R.string.google_import_confirm)) }
                 !saved && allowed -> Button(enabled = file != null && !busy,
                     onClick = { submit(false) }) { Text(stringResource(R.string.google_import_preview)) }
@@ -234,8 +262,10 @@ internal fun GoogleTimelineImportDialog(dismiss: () -> Unit, openDay: (LocalDate
 }
 
 @Composable
-private fun GoogleImportCounts(report: GoogleImportPreview, saved: Boolean) {
+private fun GoogleImportCounts(report: GoogleImportPreview, saved: Boolean, importable: Long) {
     val date = remember { DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM) }
+    Text(stringResource(if (saved) R.string.google_import_saved else R.string.google_import_new, importable))
+    if (saved && report.skippedConflicts > 0) Text(stringResource(R.string.google_conflicts_skipped, report.skippedConflicts))
     if (report.from != null && report.to != null) Text(importDateSpan(date, report.from, report.to))
     if (!saved) report.coverage?.let { GoogleCoverageDetails(it, date) }
     val formats = report.formats.mapNotNull(googleImportFormats::get)
@@ -248,7 +278,6 @@ private fun GoogleImportCounts(report: GoogleImportPreview, saved: Boolean) {
         val count = report.counts.getValue(key)
         if (count > 0 || key in listOf("visits", "trips", "positions")) Text(stringResource(label, count))
     }
-    Text(stringResource(if (saved) R.string.google_import_saved else R.string.google_import_new, report.importable))
 }
 
 @Composable

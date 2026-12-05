@@ -326,7 +326,11 @@ private fun HistoryItem.titleKey(): Int = when (kind) {
     HistoryKind.SIMULATION -> R.string.server_location_simulation
     HistoryKind.PHONE_TRIP -> R.string.server_location_trip
     HistoryKind.PHONE_GAP -> R.string.server_location_gap
-    HistoryKind.TRIP -> when (category) {
+    HistoryKind.TRIP -> googleTravelTitle(category)
+}
+
+@StringRes
+internal fun googleTravelTitle(category: String?) = when (category) {
         "WALKING", "ON_FOOT" -> R.string.travel_walk
         "CYCLING" -> R.string.travel_cycle
         "IN_VEHICLE", "IN_PASSENGER_VEHICLE" -> R.string.travel_vehicle
@@ -337,7 +341,6 @@ private fun HistoryItem.titleKey(): Int = when (kind) {
         "RUNNING" -> R.string.server_location_running
         "FLYING" -> R.string.server_location_flight
         else -> R.string.server_location_trip
-    }
 }
 
 @Composable
@@ -375,7 +378,7 @@ private fun ServerTravelEstimateDialog(estimate: TravelEstimateInfo, zone: ZoneI
 
 private fun HistoryItem.times(zone: ZoneId) = historyTimes(displayStart, displayEnd, zone)
 
-private fun historyTimes(startMs: Long, endMs: Long, zone: ZoneId): String {
+internal fun historyTimes(startMs: Long, endMs: Long, zone: ZoneId): String {
     val locale = Locale.getDefault()
     val day = DateTimeFormatter.ofPattern("d MMM", locale).withZone(zone)
     val clock = DateTimeFormatter.ofPattern("HH:mm O", locale).withZone(zone)

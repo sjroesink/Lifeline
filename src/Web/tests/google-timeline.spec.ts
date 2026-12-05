@@ -7,6 +7,54 @@ const hoursAndMinutes = (hours: number, minutes: number) =>
 const googleSourceTimes = labels.locationGoogleSourceTimes.replace("{window}", "").trim();
 const phoneSourceTimes = labels.locationPhoneSourceTimes.replace("{window}", "").trim();
 
+test("the Google preview compares variants and keeps the selected import policy", async ({ page }) => {
+  const day = "2001-08-16";
+  const fresh = "2001-08-18";
+  const item = (date: string, name: string) => ({
+    startTime: `${date}T08:30:00Z`,
+    endTime: `${date}T09:30:00Z`,
+    visit: { topCandidate: { name, placeLocation: { latLng: "51.9°, 5.2°" } } },
+  });
+  const headers = { "X-Life-Request": "1", "Content-Type": "application/json" };
+  await page.goto("/");
+  const base = "/api/v1/location-history/google/";
+  const data = JSON.stringify({ semanticSegments: [item(day, "Fixture saved version")] });
+  const seeded = await page.request.post(base + "preview", { headers, data });
+  expect(seeded.ok()).toBe(true);
+  const { digest } = await seeded.json();
+  expect((await page.request.post(base + "import", {
+    headers: { ...headers, "If-Match": `"${digest}"` }, data,
+  })).ok()).toBe(true);
+
+  await page.getByRole("button", { name: labels.settings, exact: true }).click();
+  const panel = page.getByRole("region", { name: labels.googleTimelineImport });
+  await panel.getByText(labels.googleExportAndImport).click();
+  await panel.getByLabel(labels.googleExportFile).setInputFiles({
+    name: "Timeline.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify({ semanticSegments: [
+      item(day, "Fixture alternative version"), item(fresh, "Fixture independent visit"),
+    ] })),
+  });
+  await panel.getByRole("button", { name: labels.googlePreview }).click();
+  await panel.getByText(labels.googleReviewConflicts, { exact: true }).click();
+  await expect(panel.getByText("Fixture saved version", { exact: true })).toBeVisible();
+  await expect(panel.getByText("Fixture alternative version", { exact: true })).toBeVisible();
+  const choice = panel.getByRole("checkbox", { name: labels.googleIncludeConflicts });
+  const newCount = panel.getByText(labels.googleNewCount, { exact: true }).locator("..").locator("dd");
+  await expect(choice).not.toBeChecked();
+  await expect(newCount).toHaveText("1");
+  await choice.check();
+  await expect(newCount).toHaveText("2");
+  await choice.uncheck();
+  await panel.getByRole("button", { name: labels.googleConfirm }).click();
+  await expect(panel.getByText(labels.googleConflictsSkipped).locator("..").locator("dd")).toHaveText("1");
+  await panel.getByRole("button", { name: labels.googleOpenFirstDay }).click();
+  await expect(page.getByLabel(labels.timelineDate)).toHaveValue(fresh);
+  const existing = await page.request.get(base + `day?day=${day}`);
+  expect((await existing.json()).records.map((record: { placeName: string }) => record.placeName)).toEqual(["Fixture saved version"]);
+});
+
 test("the Google preview shows gaps and opens the first day with new records", async ({ page }) => {
   const first = "2001-08-03";
   const fresh = "2001-08-08";

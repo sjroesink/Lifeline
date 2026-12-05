@@ -133,6 +133,8 @@ Via **Beheer → Gekoppelde telefoons** kan de eigenaar een telefoon afzonderlij
 
 Een lokale proef met 173.376 synthetische locatiepunten over 1.826 kalenderdagen vond het aangebrachte gat van twintig dagen. Het uitlezen en berekenen van de voorvertoning duurde bij die proef ongeveer vijf seconden.
 
+**Afwijkende varianten.** De voorvertoning vergelijkt maximaal twaalf afwijkende bezoeken of ritten met dezelfde begin- en eindtijd. Een variant kan al in Lifeline staan of in hetzelfde bestand voorkomen. Web en Android slaan afwijkende toevoegingen standaard over. Met **Afwijkende onderdelen ook importeren** bewaar je de nieuwe varianten naast de oorspronkelijke. Bij bevestiging controleert de server opnieuw op duplicaten, uitsluitingen en afwijkingen.
+
 **Geverifieerde Google-stappen voor Android, 5 december 2026.** Open op de telefoon met de geschiedenis **Instellingen → Locatie → Locatieservices → Tijdlijn**. Kies de exportoptie voor tijdlijngegevens, ga verder en sla het bestand op. De geschiedenis kan per telefoon verschillen. Als de geschiedenis alleen in een Google-back-up staat, beschrijft Google hoe je die eerst in Maps op een Android-toestel terugzet. [Google Maps Help](https://support.google.com/maps/answer/6258979?co=GENIE.Platform%3DAndroid&hl=nl)
 
 **Eerder gemaakte Google Takeout-archieven.** Bewaar bestaande archieven met locatiegeschiedenis voor L1. Als je in Takeout nog een relevant product ziet, selecteer alleen die gegevens, maak het archief en download het. De dekking van tijdlijngegevens wordt per bestand gecontroleerd. De export via Android is de gedocumenteerde route voor de huidige tijdlijn op het toestel. [Google Takeout-instructies](https://support.google.com/accounts/answer/3024190?hl=nl)

@@ -3452,7 +3452,9 @@ export interface paths {
         put?: never;
         post: {
             parameters: {
-                query?: never;
+                query?: {
+                    conflicts?: string;
+                };
                 header: {
                     /** @description Import requires the quoted digest of the previewed file. */
                     "If-Match"?: string;
@@ -5993,6 +5995,16 @@ export interface components {
         GarminAccountStatus: {
             configured: boolean;
         };
+        GoogleTimelineConflict: {
+            alternatives: components["schemas"]["GoogleTimelineVariant"][];
+            /** Format: int64 */
+            endMs: number | string;
+            incoming: components["schemas"]["GoogleTimelineVariant"];
+            kind: string;
+            moreAlternatives: boolean;
+            /** Format: int64 */
+            startMs: number | string;
+        };
         GoogleTimelineCoverage: {
             /** Format: int32 */
             gapCount: number | string;
@@ -6023,6 +6035,7 @@ export interface components {
         GoogleTimelineInventory: {
             /** Format: int64 */
             conflicts: number | string;
+            conflictSamples?: null | components["schemas"]["GoogleTimelineConflict"][];
             coverage?: null | components["schemas"]["GoogleTimelineCoverage"];
             digest: string;
             /** Format: int64 */
@@ -6046,12 +6059,18 @@ export interface components {
             routeGeometries: number | string;
             /** Format: int64 */
             skipped: number | string;
+            /**
+             * Format: int64
+             * @default 0
+             */
+            skippedConflicts?: number | string;
             /** Format: date */
             to: null | string;
             /** Format: int64 */
             trips: number | string;
             /** Format: int64 */
             visits: number | string;
+            zone?: null | string;
         };
         GoogleTimelineRecord: {
             /** Format: double */
@@ -6091,6 +6110,23 @@ export interface components {
             trackId: null | string;
             tripMode?: null | components["schemas"]["TripMode"];
             visitName?: null | components["schemas"]["VisitName"];
+        };
+        GoogleTimelineVariant: {
+            category: null | string;
+            /** Format: double */
+            distanceMeters: null | number | string;
+            /** Format: double */
+            endLatitude: null | number | string;
+            /** Format: double */
+            endLongitude: null | number | string;
+            /** Format: double */
+            latitude: null | number | string;
+            /** Format: double */
+            longitude: null | number | string;
+            placeName: null | string;
+            /** Format: int32 */
+            routePoints: null | number | string;
+            stored: boolean;
         };
         GoogleTimelineYear: {
             /** Format: int32 */

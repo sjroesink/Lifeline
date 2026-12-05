@@ -10,11 +10,11 @@ internal sealed record GoogleTimelineCoverage(int RecordedDays, int TotalDays, i
         , local_records AS (
             SELECT (to_timestamp(start_ms / 1000.0) AT TIME ZONE @calendarZone)::date AS first_day,
                 (to_timestamp(greatest(start_ms,end_ms-1) / 1000.0) AT TIME ZONE @calendarZone)::date + 1 AS after_day,
-                duplicate, excluded
+                duplicate, excluded, eligible
             FROM classified
         ), local_ranges AS (
             SELECT first_day, max(after_day) AS source_end,
-                max(after_day) FILTER (WHERE NOT (duplicate OR excluded)) AS import_end,
+                max(after_day) FILTER (WHERE eligible) AS import_end,
                 max(after_day) FILTER (WHERE duplicate AND NOT excluded) AS duplicate_end,
                 max(after_day) FILTER (WHERE excluded) AS excluded_end
             FROM local_records GROUP BY first_day
