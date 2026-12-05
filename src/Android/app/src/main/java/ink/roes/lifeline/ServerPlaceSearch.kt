@@ -26,7 +26,7 @@ import java.time.format.FormatStyle
 import kotlinx.coroutines.launch
 
 private data class PlaceCriteria(val term: String?, val from: LocalDate?, val to: LocalDate?, val near: HistoryCoordinate?,
-    val radius: Int?)
+    val radius: Int?, val savedPlace: String?)
 
 internal data class PlaceSearchMap(val items: List<HistoryItem>, val region: File?, val supportsRadius: Boolean)
 
@@ -36,6 +36,7 @@ private val radiusLabels = mapOf(100 to R.string.server_location_search_radius_1
 
 @Composable
 internal fun ServerPlaceSearch(phone: PhoneConnection, day: LocalDate, selectedPin: HistoryCoordinate?, map: PlaceSearchMap?,
+    hasSavedPlaces: Boolean,
     onOpen: (PlaceSearchMatch) -> Unit,
     onDismiss: () -> Unit, onAccessLost: (ServerLocationState<Nothing>) -> Unit) {
     val focus = LocalFocusManager.current
@@ -46,8 +47,10 @@ internal fun ServerPlaceSearch(phone: PhoneConnection, day: LocalDate, selectedP
     var picking by remember { mutableStateOf(false) }
     var radius by remember { mutableIntStateOf(100) }
     var choosingRadius by remember { mutableStateOf(false) }
+    var choosingPlace by remember { mutableStateOf(false) }
+    var savedPlace by remember { mutableStateOf<SavedLocationPlace?>(null) }
     val pin = pickedPoint ?: selectedPin
-    val near = pin.takeIf { usePin }
+    val near = pin.takeIf { usePin && savedPlace == null }
     var from by remember { mutableStateOf<LocalDate?>(null) }
     var to by remember { mutableStateOf<LocalDate?>(null) }
     var submitted by remember { mutableStateOf<PlaceCriteria?>(null) }
@@ -72,7 +75,8 @@ internal fun ServerPlaceSearch(phone: PhoneConnection, day: LocalDate, selectedP
             result = null
         }
         scope.launch {
-            when (val page = loadServerPlaceSearch(phone, criteria.term, criteria.from, criteria.to, cursor, criteria.near, criteria.radius)) {
+            when (val page = loadServerPlaceSearch(phone, criteria.term, criteria.from, criteria.to, cursor, criteria.near,
+                criteria.radius, criteria.savedPlace)) {
                 is ServerLocationState.Data -> result = page.report.copy(
                     visits = result?.visits.orEmpty() + page.report.visits,
                 )
@@ -86,8 +90,19 @@ internal fun ServerPlaceSearch(phone: PhoneConnection, day: LocalDate, selectedP
     }
 
     fun submit() {
-        if (near != null || term.isNotBlank()) search(PlaceCriteria(term.trim().takeIf { near == null }, from, to, near,
-            radius.takeIf { near != null && map?.supportsRadius == true }))
+        if (savedPlace == null && near == null && term.isBlank()) return
+        search(PlaceCriteria(term.trim().takeIf { near == null && savedPlace == null }, from, to, near,
+            radius.takeIf { near != null && map?.supportsRadius == true }, savedPlace?.id))
+    }
+
+    if (choosingPlace) {
+        SavedPlacesDialog(phone, onDismiss = { choosingPlace = false }, onAccessLost = onAccessLost, onChoose = { place ->
+            savedPlace = place
+            result = null
+            error = 0
+            choosingPlace = false
+        })
+        return
     }
 
     if (picking && map != null) {
@@ -104,18 +119,30 @@ internal fun ServerPlaceSearch(phone: PhoneConnection, day: LocalDate, selectedP
         title = { Text(stringResource(R.string.server_location_search)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (map != null) TextButton(onClick = { focus.clearFocus(); picking = true }, enabled = !busy) {
+                if (hasSavedPlaces) TextButton(onClick = { focus.clearFocus(); choosingPlace = true }, enabled = !busy) {
+                    Text(stringResource(R.string.server_location_saved_places))
+                }
+                savedPlace?.let { place ->
+                    Text(place.name, style = MaterialTheme.typography.titleSmall)
+                    TextButton(onClick = { savedPlace = null; result = null; error = 0 }, enabled = !busy) {
+                        Text(stringResource(R.string.server_location_saved_place_clear))
+                    }
+                    TextButton(onClick = { onOpen(PlaceSearchMatch(place.visitId, place.name, place.day, 0)) }) {
+                        Text(stringResource(R.string.server_location_saved_place_origin))
+                    }
+                }
+                if (savedPlace == null && map != null) TextButton(onClick = { focus.clearFocus(); picking = true }, enabled = !busy) {
                     Text(stringResource(if (pickedPoint == null) R.string.server_location_search_pick_on_map
                         else R.string.server_location_search_change_map_point))
                 }
-                if (pin != null) Row(Modifier.fillMaxWidth().toggleable(usePin, enabled = !busy, role = Role.Checkbox,
+                if (savedPlace == null && pin != null) Row(Modifier.fillMaxWidth().toggleable(usePin, enabled = !busy, role = Role.Checkbox,
                     onValueChange = { usePin = it }).padding(vertical = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(usePin, onCheckedChange = null, enabled = !busy)
                     Text(stringResource(if (pickedPoint == null) R.string.server_location_search_near_pin
                         else R.string.server_location_search_near_map_point))
                 }
-                if (near == null) OutlinedTextField(
+                if (savedPlace == null && near == null) OutlinedTextField(
                     value = term, onValueChange = { term = it.take(160) }, modifier = Modifier.fillMaxWidth(),
                     label = { Text(stringResource(R.string.server_location_search_name)) },
                     singleLine = true,
@@ -136,8 +163,11 @@ internal fun ServerPlaceSearch(phone: PhoneConnection, day: LocalDate, selectedP
                         }
                     }
                 }
-                Text(if (near == null) stringResource(R.string.server_location_recognized_search_hint)
-                    else stringResource(R.string.server_location_search_near_pin_hint, radius), style = MaterialTheme.typography.bodySmall)
+                Text(when {
+                    savedPlace != null -> stringResource(R.string.server_location_saved_place_hint)
+                    near == null -> stringResource(R.string.server_location_recognized_search_hint)
+                    else -> stringResource(R.string.server_location_search_near_pin_hint, radius)
+                }, style = MaterialTheme.typography.bodySmall)
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 if (error != 0) Text(stringResource(error), color = MaterialTheme.colorScheme.error)
                 result?.let { matches ->
@@ -168,12 +198,47 @@ internal fun ServerPlaceSearch(phone: PhoneConnection, day: LocalDate, selectedP
             }
         },
         confirmButton = {
-            Button(onClick = ::submit, enabled = (near != null || term.isNotBlank()) && !busy) {
+            Button(onClick = ::submit, enabled = (savedPlace != null || near != null || term.isNotBlank()) && !busy) {
                 Text(stringResource(R.string.server_location_search_submit))
             }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
     )
+}
+
+@Composable
+private fun SavedPlacesDialog(phone: PhoneConnection, onDismiss: () -> Unit,
+    onAccessLost: (ServerLocationState<Nothing>) -> Unit, onChoose: (SavedLocationPlace) -> Unit) {
+    var state by remember { mutableStateOf<ServerLocationState<List<SavedLocationPlace>>>(ServerLocationState.Loading) }
+    val format = remember { DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM) }
+    LaunchedEffect(phone) {
+        state = loadServerSavedPlaces(phone)
+        when (state) {
+            ServerLocationState.Unpaired -> onAccessLost(ServerLocationState.Unpaired)
+            ServerLocationState.Forbidden -> onAccessLost(ServerLocationState.Forbidden)
+            else -> Unit
+        }
+    }
+    AlertDialog(onDismissRequest = onDismiss, title = { Text(stringResource(R.string.server_location_saved_places)) },
+        text = {
+            when (val current = state) {
+                ServerLocationState.Loading -> LinearProgressIndicator(Modifier.fillMaxWidth())
+                is ServerLocationState.Data -> if (current.report.isEmpty()) {
+                    Text(stringResource(R.string.server_location_saved_places_empty))
+                } else LazyColumn(Modifier.fillMaxWidth().heightIn(max = 280.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    items(current.report, key = { it.id }) { place ->
+                        OutlinedCard(onClick = { onChoose(place) }, modifier = Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(10.dp)) {
+                                Text(place.name, style = MaterialTheme.typography.titleSmall)
+                                Text(format.format(place.day), style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                }
+                else -> Text(stringResource(R.string.server_location_saved_places_failed))
+            }
+        }, confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } })
 }
 
 @Composable

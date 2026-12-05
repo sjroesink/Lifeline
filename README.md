@@ -432,6 +432,8 @@ Choose a build from the Protomaps catalog and extract just the area you need wit
 
 In the web **Locatietijdlijn**, select **Locatiedag downloaden als GeoJSON** to open the day's retained location data in other mapping software. The download combines Google imports, phone traces, manual visits and manual trips. Properties keep observation times, available source offsets and the distinction between recorded traces and inferred activities. Trips with only endpoints export as separate points. Clock and measurement gaps stay separate, and the file marks an incomplete day with `truncated`. The browser creates the file from a fresh owner-authorized day report. [GeoJSON specification](https://www.rfc-editor.org/rfc/rfc7946#section-3)
 
+Under **Plek zoeken → Bewaarde plekken**, choose a place whose name was saved for reuse. The search includes earlier Google visits with the same place ID. If the saved place has a map position, it also searches for visits without a Google place ID within 100 metres. You can limit the dates, open a matching visit, or open the original visit to edit the saved name. This works on the web and in the Android server timeline.
+
 ### View the shared location timeline on Android
 
 In the web app, open **Beheer → Gekoppelde telefoons** and enable **Locatiegeschiedenis laten lezen** for the paired phone. This gives that phone read access to imported Google visits and routes and synchronized tracks from all phones. You can turn it off independently of pairing and uploads. The permission is disabled for new and existing devices until you enable it.

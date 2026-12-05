@@ -264,6 +264,7 @@ static class GoogleTimelineDeviceChecks
 
         await SeedTakeout(api);
         await CheckPlaceSearch(api);
+        await CheckSavedPlaces(api);
         await CheckNearbyVisits(api);
         await CheckCoverage(api);
         await CheckConflicts(api);
@@ -506,6 +507,63 @@ static class GoogleTimelineDeviceChecks
         await CheckRepeatedGoogleVisit(api, "Fixture retained alias");
         await CheckMonth(api);
         Console.WriteLine("OK private place search matches literal names, pages by visit and opens a calendar day across midnight");
+    }
+
+    static async Task CheckSavedPlaces(HttpClient api)
+    {
+        const string searchPath = "location-history/search";
+        var anchorDay = new DateOnly(2011, 2, 15);
+        var pastDay = anchorDay.AddDays(-1);
+        var from = new DateTimeOffset(2011, 2, 14, 8, 0, 0, TimeSpan.Zero);
+        object Visit(DateTimeOffset start, string name, string? placeId, string? point = null) => new
+        {
+            startTime = start.ToString("O"), endTime = start.AddMinutes(2).ToString("O"),
+            visit = new { topCandidate = new { name, placeId, placeLocation = new { latLng = point } } },
+        };
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(new { semanticSegments = Enumerable.Range(0, 27)
+            .Select(i => Visit(from.AddMinutes(i * 5), "Earlier saved place visit", "fixture-saved-place"))
+            .Append(Visit(from.AddHours(4), "Nearby place with another identity", "fixture-neighbor", "50°, 4°"))
+            .Append(Visit(from.AddHours(5), "Nearby visit without identity", null, "50.0004°, 4°"))
+            .Append(Visit(from.AddHours(6), "Earlier visit without a pin", "fixture-id-only"))
+            .Append(Visit(from.AddDays(1), "Saved place anchor", "fixture-saved-place", "50°, 4°"))
+            .Append(Visit(from.AddDays(1).AddHours(1), "Saved place without a pin", "fixture-id-only")) });
+        await Upload(api, "import", bytes, (await Upload(api, "preview", bytes)).Digest);
+        var anchors = (await Day(api, "2011-02-15")).Records;
+        foreach (var row in anchors)
+        {
+            using var named = await api.PostAsJsonAsync("location-history/visit-name", new VisitNameEdit(anchorDay, row.Id,
+                row.PlaceName, null, ReuseName: true));
+            named.EnsureSuccessStatusCode();
+        }
+        async Task<LocationPlaceDirectoryReport> Places() =>
+            (await api.GetFromJsonAsync<LocationPlaceDirectoryReport>("location-history/places"))!;
+        async Task<LocationSearchPage> Search(LocationSearchQuery query)
+        {
+            using var response = await api.PostAsJsonAsync(searchPath, query);
+            return (await response.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<LocationSearchPage>())!;
+        }
+        var directory = await Places();
+        var place = directory.Places.Single(item => item.Name == "Saved place anchor");
+        var unpinned = directory.Places.Single(item => item.Name == "Saved place without a pin");
+        if (place.Day != anchorDay || anchors.Single(row => row.Id == place.VisitId).PlaceId != "fixture-saved-place")
+            throw new Exception("A saved place must open the date and ID of its original visit.");
+        var query = new LocationSearchQuery(From: pastDay, To: pastDay, IncludePhoneNames: true, SavedPlace: place.Id);
+        var first = await Search(query);
+        var second = await Search(query with { Cursor = first.NextCursor });
+        var matches = first.Visits.Concat(second.Visits).ToArray();
+        if (first.NextCursor == null || second.NextCursor != null || matches.Length != 28 || matches.Select(row => row.Id).Distinct().Count() != 28
+            || matches.Count(row => row.Name == "Earlier saved place visit") != 27 || matches[0].Name != "Nearby visit without identity")
+            throw new Exception("Saved place search must find earlier matching IDs, include nearby unidentified visits and skip other known places.");
+        using (var wrongCursor = await api.PostAsJsonAsync(searchPath, query with { SavedPlace = unpinned.Id, Cursor = first.NextCursor }))
+            if (wrongCursor.StatusCode != HttpStatusCode.BadRequest)
+                throw new Exception("A saved place cursor must be bound to the selected place.");
+        var idOnly = await Search(query with { SavedPlace = unpinned.Id });
+        if (idOnly.Visits.Single().Name != "Earlier visit without a pin")
+            throw new Exception("A Google place can be searched without a geographic position.");
+        (await api.PostAsJsonAsync("routes/erase", new RoutePeriod(anchorDay, anchorDay))).EnsureSuccessStatusCode();
+        if ((await Places()).Places.Any(item => item.Id == place.Id || item.Id == unpinned.Id) || (await Search(query)).Visits.Count != 0)
+            throw new Exception("Erasing the source visit must also revoke its saved place reference.");
+        Console.WriteLine("OK private saved places open their source visit and find earlier returns by identity or nearby coordinates");
     }
 
     static async Task SeedTakeout(HttpClient api)

@@ -22,6 +22,7 @@ internal sealed record LocationTimelineDay(DateOnly Day, string Zone, bool Local
     public bool HasNearbyVisitSearch => true;
     public bool HasNearbyVisitSearchRadius => true;
     public bool HasTripSearch => true;
+    public bool HasSavedPlaces => true;
 }
 
 internal static class LocationTimeline
@@ -36,6 +37,7 @@ internal static class LocationTimeline
         api.MapGet("/location-history/basemap.pmtiles", Basemap).WithBinaryDownload("application/octet-stream").Produces(404);
         LocationCalendar.Map(api);
         LocationSearch.Map(api);
+        LocationPlaceDirectory.Map(api);
         LocationTripSearch.Map(api);
         LocationVisitNames.Map(api);
         LocationTripModes.Map(api);
@@ -49,6 +51,7 @@ internal static class LocationTimeline
         mobile.MapGet("/location-history/day", MobileDay).ExcludeFromDescription();
         LocationCalendar.MapMobile(mobile);
         LocationSearch.MapMobile(mobile);
+        LocationPlaceDirectory.MapMobile(mobile);
         LocationTripSearch.MapMobile(mobile);
         LocationVisitNames.MapMobile(mobile);
         LocationTripModes.MapMobile(mobile);

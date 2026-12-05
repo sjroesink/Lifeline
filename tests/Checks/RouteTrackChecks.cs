@@ -55,6 +55,7 @@ static class RouteTrackChecks
             "Spring-forward has 23 half-open hours, and simulated fixes cannot mark an hour.");
         const string mobileDay = "/api/mobile/v1/location-history/day?day=2026-03-29";
         const string mobileMonth = "/api/mobile/v1/location-history/month?month=2026-03-01";
+        const string mobilePlaces = "/api/mobile/v1/location-history/places";
         var permission = $"mobile-devices/{deviceId}/location-history";
         Check((await owner.GetAsync(mobileDay)).StatusCode == HttpStatusCode.Unauthorized
             && (await phone.GetAsync(mobileDay)).StatusCode == HttpStatusCode.Forbidden
@@ -63,12 +64,17 @@ static class RouteTrackChecks
         const string search = "/api/mobile/v1/location-history/search";
         var searchQuery = new LocationSearchQuery("Fixture");
         Check((await owner.PostAsJsonAsync(search, searchQuery)).StatusCode == HttpStatusCode.Unauthorized
-            && (await phone.PostAsJsonAsync(search, searchQuery)).StatusCode == HttpStatusCode.Forbidden,
+            && (await phone.PostAsJsonAsync(search, searchQuery)).StatusCode == HttpStatusCode.Forbidden
+            && (await phone.GetAsync(mobilePlaces)).StatusCode == HttpStatusCode.Forbidden
+            && (await owner.GetAsync(mobilePlaces)).StatusCode == HttpStatusCode.Unauthorized,
             "The same location read grant controls place search.");
         using (var attempt = new HttpRequestMessage(HttpMethod.Put, permission) { Content = JsonContent.Create(new LocationHistoryAccess(true)) })
             Check((await phone.SendAsync(attempt)).StatusCode == HttpStatusCode.Unauthorized,
                 "A paired phone cannot grant itself access to personal location history.");
         (await owner.PutAsJsonAsync(permission, new LocationHistoryAccess(true))).EnsureSuccessStatusCode();
+        using (var response = await phone.GetAsync(mobilePlaces))
+            Check(response.IsSuccessStatusCode && response.Headers.CacheControl?.NoStore == true,
+                "A paired phone can read saved places privately when the owner grants location history access.");
         using (var response = await phone.GetAsync(mobileMonth))
         {
             var month = (await response.Content.ReadFromJsonAsync<LocationCalendarMonth>())!;
@@ -95,6 +101,8 @@ static class RouteTrackChecks
             "Revoked devices cannot read location availability by month.");
         Check((await phone.PostAsJsonAsync(search, searchQuery)).StatusCode == HttpStatusCode.Forbidden,
             "Revoked devices cannot find location information through search.");
+        Check((await phone.GetAsync(mobilePlaces)).StatusCode == HttpStatusCode.Forbidden,
+            "Revoked devices cannot read saved places.");
         (await owner.PutAsJsonAsync(permission, new LocationHistoryAccess(true))).EnsureSuccessStatusCode();
         var reenabled = (await phone.GetFromJsonAsync<LocationTimelineDay>(mobileDay))!;
         Check(!reenabled.CanEditVisitNames && !reenabled.CanEditLocationCorrections,

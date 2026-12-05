@@ -103,6 +103,7 @@ internal object MobileApi {
         request(origin, "location-history/month?month=$month", null, token, 8192)
     fun locationSearch(origin: String, token: String, criteria: JSONObject) =
         request(origin, "location-history/search?fullHistory=true&includeManual=true", criteria, token, 512 * 1024)
+    fun locationPlaces(origin: String, token: String) = request(origin, "location-history/places", null, token, 2 * 1024 * 1024)
     fun tripSearch(origin: String, token: String, criteria: JSONObject) =
         request(origin, "location-history/trips/search", criteria, token, 32 * 1024)
     fun eraseManualLocation(origin: String, token: String, version: ManualLocationVersion) =

@@ -524,6 +524,23 @@ class ServerLocationMapTest {
                         val opened = loadServerLocationDay(phone, returnDay) as ServerLocationState.Data
                         assertTrue(opened.report.intervals.any { it.kind == HistoryKind.PHONE_STOP && it.reusedName == place })
                     }
+                    if (args.getString("expectSavedPlaces") == "true") {
+                        assertTrue(report.hasSavedPlaces)
+                        openSearch()
+                        click(app.getString(R.string.server_location_saved_places))
+                        click(place)
+                        val saved = runBlocking {
+                            (loadServerSavedPlaces(phone) as ServerLocationState.Data).report.single { it.name == place }
+                        }
+                        val visits = runBlocking {
+                            (loadServerPlaceSearch(phone, null, returnDay, returnDay, null, savedPlace = saved.id)
+                                as ServerLocationState.Data).report.visits
+                        }
+                        assertTrue(visits.any { it.name == place && it.day == returnDay })
+                        click(app.getString(R.string.server_location_saved_place_origin))
+                        waitFor(saved.day.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)))
+                        waitFor("$place ·")
+                    }
                 }
                 if (args.getString("expectGoogleImport") == "true") {
                     val export = "lifeline-test-timeline.json"

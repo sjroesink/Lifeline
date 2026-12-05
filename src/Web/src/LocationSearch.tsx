@@ -15,6 +15,7 @@ import labels from "./locales/nl.json";
 type SearchQuery = components["schemas"]["LocationSearchQuery"];
 export type PlaceMatch = components["schemas"]["LocationSearchMatch"];
 type SearchPage = components["schemas"]["LocationSearchPage"];
+type SavedPlace = components["schemas"]["SavedLocationPlace"];
 const LocationMap = lazy(() => import("./LocationMap"));
 
 export type PlaceSearchMap = {
@@ -29,7 +30,7 @@ export function LocationSearch({
   open,
   map,
 }: {
-  open: (match: PlaceMatch) => void;
+  open: (match: Pick<PlaceMatch, "id" | "day">) => void;
   map?: PlaceSearchMap;
 }) {
   const [term, setTerm] = useState("");
@@ -37,8 +38,12 @@ export function LocationSearch({
   const [pickedPoint, setPickedPoint] = useState<Coordinate>();
   const [picking, setPicking] = useState(false);
   const [radius, setRadius] = useState(100);
+  const [choosingPlace, setChoosingPlace] = useState(false);
+  const [savedPlaces, setSavedPlaces] = useState<SavedPlace[]>();
+  const [placeError, setPlaceError] = useState(false);
+  const [savedPlace, setSavedPlace] = useState<SavedPlace>();
   const pin = map && (pickedPoint ?? map.pin);
-  const near = usePin ? pin : undefined;
+  const near = usePin && !savedPlace ? pin : undefined;
   const selected = map?.selected;
   const mapFocus = useMemo(
     () => (!pickedPoint && selected ? { id: selected } : null),
@@ -52,6 +57,17 @@ export function LocationSearch({
   const [error, setError] = useState<string>();
   const active = useRef<AbortController | null>(null);
   useEffect(() => () => active.current?.abort(), []);
+  useEffect(() => {
+    if (!choosingPlace) return;
+    const request = new AbortController();
+    setSavedPlaces(undefined);
+    setPlaceError(false);
+    ownerApi.GET("/api/v1/location-history/places", { signal: request.signal })
+      .then(requireData)
+      .then(({ places }) => { if (!request.signal.aborted) setSavedPlaces(places); })
+      .catch(() => { if (!request.signal.aborted) setPlaceError(true); });
+    return () => request.abort();
+  }, [choosingPlace]);
 
   async function search(criteria: SearchQuery) {
     active.current?.abort();
@@ -88,13 +104,14 @@ export function LocationSearch({
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (!near && !term.trim()) return;
+    if (!savedPlace && !near && !term.trim()) return;
     if (from && to && from > to) {
       setError(labels.locationSearchDatesInvalid);
       return;
     }
     void search({
-      term: near ? null : term.trim(),
+      term: near || savedPlace ? null : term.trim(),
+      savedPlace: savedPlace?.id,
       near: near
         ? {
             latitude: near[1],
@@ -145,7 +162,38 @@ export function LocationSearch({
         </section>
       ) : (
         <form className="location-search-fields" onSubmit={submit}>
-          {map && (
+          <button type="button" disabled={busy} aria-expanded={choosingPlace}
+            onClick={() => setChoosingPlace((open) => !open)}>{labels.locationSavedPlaces}</button>
+          {choosingPlace && (
+            <section className="location-saved-places" aria-label={labels.locationSavedPlaces}>
+              {placeError ? <p role="alert">{labels.locationSavedPlacesFailed}</p>
+                : !savedPlaces ? <p role="status">{labels.locationSearchLoading}</p>
+                : savedPlaces.length === 0 ? <p>{labels.locationSavedPlacesEmpty}</p>
+                : <ol className="location-items">
+                    {savedPlaces.map((place) => (
+                      <li className="location-item" key={place.id}>
+                        <button type="button" className="location-item-body" onClick={() => {
+                          setSavedPlace(place);
+                          setChoosingPlace(false);
+                          setReport(undefined);
+                        }}>
+                          <strong>{place.name}</strong>
+                          <small><time dateTime={place.day}>{place.day}</time></small>
+                        </button>
+                      </li>
+                    ))}
+                  </ol>}
+            </section>
+          )}
+          {savedPlace && <div className="location-saved-selection">
+            <p>{savedPlace.name}</p>
+            <button type="button" disabled={busy} onClick={() => {
+              setSavedPlace(undefined);
+              setReport(undefined);
+            }}>{labels.locationSavedPlaceClear}</button>{" "}
+            <button type="button" onClick={() => open({ id: savedPlace.visitId, day: savedPlace.day })}>{labels.locationSavedPlaceOrigin}</button>
+          </div>}
+          {!savedPlace && map && (
             <button
               type="button"
               disabled={busy}
@@ -156,7 +204,7 @@ export function LocationSearch({
                 : labels.locationSearchPickOnMap}
             </button>
           )}
-          {pin && (
+          {!savedPlace && pin && (
             <label className="check location-reuse-option">
               <input
                 type="checkbox"
@@ -182,7 +230,7 @@ export function LocationSearch({
               </select>
             </label>
           )}
-          {!near && (
+          {!savedPlace && !near && (
             <label>
               {labels.locationSearchName}
               <input
@@ -215,14 +263,14 @@ export function LocationSearch({
               onChange={(event) => setTo(event.target.value)}
             />
           </label>
-          <button type="submit" disabled={(!near && !term.trim()) || busy}>
+          <button type="submit" disabled={(!savedPlace && !near && !term.trim()) || busy}>
             {labels.locationSearchSubmit}
           </button>
         </form>
       )}
       {!picking && (
         <p>
-          {near
+          {savedPlace ? labels.locationSavedPlaceHint : near
             ? labels.locationSearchNearPinHint.replace(
                 "{radius}",
                 String(map?.supportsRadius ? radius : 100),

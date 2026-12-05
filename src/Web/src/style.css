@@ -59,6 +59,8 @@
 .location-search-fields input { min-width: 0; width: 100%; }
 .location-search-fields .location-reuse-option { display: flex; flex: 1 0 100%; align-items: center; gap: 0.45rem; }
 .location-search-fields .location-reuse-option input { width: auto; }
+.location-saved-places, .location-saved-selection { flex: 1 1 100%; min-width: 0; }
+.location-saved-places .location-items { max-height: 16rem; overflow: auto; }
 .location-calendar { margin: 0.65rem 0; max-width: 24rem; }
 .location-day-navigation { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-block: 0.65rem; }
 .location-calendar-navigation { display: flex; align-items: center; justify-content: space-between; gap: 0.4rem; margin-block: 0.55rem; }

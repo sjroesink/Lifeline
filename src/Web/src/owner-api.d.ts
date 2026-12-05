@@ -4383,6 +4383,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/location-history/places": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LocationPlaceDirectoryReport"];
+                    };
+                };
+                /** @description Owner sign-in required. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/location-history/search": {
         parameters: {
             query?: never;
@@ -7229,6 +7271,9 @@ export interface components {
             /** Format: int64 */
             startMs: number | string;
         };
+        LocationPlaceDirectoryReport: {
+            places: components["schemas"]["SavedLocationPlace"][];
+        };
         LocationSearchCenter: {
             /** Format: double */
             latitude: number | string;
@@ -7259,6 +7304,8 @@ export interface components {
             /** @default false */
             includePhoneNames?: boolean;
             near?: null | components["schemas"]["LocationSearchCenter"];
+            /** Format: uuid */
+            savedPlace?: null | string;
             term?: null | string;
             /** Format: date */
             to?: null | string;
@@ -7280,6 +7327,7 @@ export interface components {
             hasLocationCalendar?: boolean;
             hasNearbyVisitSearch?: boolean;
             hasNearbyVisitSearchRadius?: boolean;
+            hasSavedPlaces?: boolean;
             hasTripSearch?: boolean;
             hours?: null | components["schemas"]["LocationHourPresence"][];
             localBasemap: boolean;
@@ -7636,6 +7684,14 @@ export interface components {
         SavedEntry: {
             /** Format: uuid */
             id: string;
+        };
+        SavedLocationPlace: {
+            /** Format: date */
+            day: string;
+            /** Format: uuid */
+            id: string;
+            name: string;
+            visitId: string;
         };
         ScreenNight: {
             ambiguous: boolean;

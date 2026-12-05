@@ -15,7 +15,7 @@ internal sealed record LocationSearchCenter([property: JsonRequired] double Lati
     internal int Radius => RadiusMeters ?? LocationPlaceNames.RadiusMeters;
 }
 internal sealed record LocationSearchQuery(string? Term = null, DateOnly? From = null, DateOnly? To = null,
-    string? Cursor = null, bool IncludePhoneNames = false, LocationSearchCenter? Near = null);
+    string? Cursor = null, bool IncludePhoneNames = false, LocationSearchCenter? Near = null, Guid? SavedPlace = null);
 internal sealed record LocationSearchMatch(string Id, string? Name, DateOnly Day, long StartMs, long EndMs);
 internal sealed record LocationSearchPage(string Zone, IReadOnlyList<LocationSearchMatch> Visits, string? NextCursor);
 
@@ -76,28 +76,49 @@ internal static class LocationSearch
             throw new ArgumentException("Choose a valid map position without a name filter.");
         if (near is { Radius: < 100 or > 5_000 })
             throw new ArgumentException("Choose a search radius from 100 to 5000 meters.");
-        if (near == null && (term.Length is < 1 or > 160 || term.Any(char.IsControl)))
+        if (query.SavedPlace is { } && (near != null || term.Length > 0 || query.SavedPlace == Guid.Empty))
+            throw new ArgumentException("Choose one saved place without another search filter.");
+        if (near == null && query.SavedPlace == null && (term.Length is < 1 or > 160 || term.Any(char.IsControl)))
             throw new ArgumentException("Enter a place name of up to 160 characters.");
         var from = query.From ?? new DateOnly(1970, 1, 1);
         var to = query.To ?? new DateOnly(9998, 12, 31);
         var (start, end) = RouteTracks.Bounds(from, to, zone);
 
-        var scope = near == null
-            ? JsonSerializer.Serialize(new { term, from, to, zone.Id, query.IncludePhoneNames })
-            : JsonSerializer.Serialize(new { near = near.Radius == LocationPlaceNames.RadiusMeters ? near with { RadiusMeters = null } : near,
+        string? placeId = null;
+        string scope;
+        string purpose;
+        if (query.SavedPlace is { } savedId)
+        {
+            var place = await LocationPlaceDirectory.Find(savedId, connection, tx, ct);
+            near = place?.Center;
+            placeId = place?.PlaceId;
+            if (near == null && placeId == null) return new(zone.Id, [], null);
+            scope = JsonSerializer.Serialize(new { savedId, near, placeId, from, to, zone.Id });
+            purpose = "location-saved-place-v1";
+        }
+        else if (near != null)
+        {
+            scope = JsonSerializer.Serialize(new { near = near.Radius == LocationPlaceNames.RadiusMeters ? near with { RadiusMeters = null } : near,
                 from, to, zone.Id });
-        var protector = protection.CreateProtector(near == null ? "location-search-v1" : "location-nearby-v1", scope);
+            purpose = "location-nearby-v1";
+        }
+        else
+        {
+            scope = JsonSerializer.Serialize(new { term, from, to, zone.Id, query.IncludePhoneNames });
+            purpose = "location-search-v1";
+        }
+        var protector = protection.CreateProtector(purpose, scope);
         var position = query.Cursor == null ? null : Decode(protector, query.Cursor, value => value.StartMs >= 0 &&
             (value.Id == null || IsVisitId(value.Id) || IsPhoneStopId(value.Id) ||
                 LocationVisitNames.IsNameId(value.Id) || ManualLocationVisits.FocusId(value.Id) != null));
         // Older Android builds only render a continuation after a nonempty page.
         var legacyRange = query.From != null && query.To != null && to.DayNumber - from.DayNumber < LegacyPhoneSearchDays;
-        var (phoneRows, searchedFrom) = near != null || (query.IncludePhoneNames && (fullHistory || legacyRange))
+        var (phoneRows, searchedFrom) = near != null || (query.SavedPlace == null && query.IncludePhoneNames && (fullHistory || legacyRange))
             ? await PhoneVisits(term, near, start, end, position, near != null || fullHistory ? CandidateDaysPerPage : LegacyPhoneSearchDays,
                 zone, connection, tx, ct)
             : (Array.Empty<Row>(), null as long?);
-        var rows = near != null
-            ? await LocationNearbyVisits.Read(near, start, end, position?.StartMs, position?.Id, searchedFrom, PageSize + 1, connection, tx, ct)
+        var rows = near != null || placeId != null
+            ? await LocationNearbyVisits.Read(near, placeId, start, end, position?.StartMs, position?.Id, searchedFrom, PageSize + 1, connection, tx, ct)
             : (await connection.QueryAsync<Row>(new CommandDefinition($"""
             WITH in_scope AS ({GoogleTimelineImport.ScopedRecords}), matches AS (
                 SELECT g.id,coalesce(n.name,reused.name,g.place_name) AS name,

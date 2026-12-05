@@ -554,6 +554,17 @@ test("the day map makes two unnamed stops, their trip and a measurement gap sele
     .getByRole("button", { name: new RegExp(`${place} 24 okt`) })
     .click();
   await expect(page.getByLabel(labels.timelineDate)).toHaveValue(day);
+  const savedSearch = report.locator(".location-search");
+  await savedSearch.getByRole("button", { name: labels.locationSavedPlaces }).click();
+  await savedSearch.getByRole("region", { name: labels.locationSavedPlaces })
+    .getByRole("button", { name: new RegExp(place) }).click();
+  await savedSearch.getByLabel(labels.locationSearchFrom).fill(returnDay);
+  await savedSearch.getByLabel(labels.locationSearchTo).fill(returnDay);
+  await savedSearch.getByRole("button", { name: labels.locationSearchSubmit, exact: true }).click();
+  await savedSearch.getByRole("button", { name: new RegExp(`${place} 28 okt`) }).click();
+  await expect(page.getByLabel(labels.timelineDate)).toHaveValue(returnDay);
+  await savedSearch.getByRole("button", { name: labels.locationSavedPlaceOrigin }).click();
+  await expect(page.getByLabel(labels.timelineDate)).toHaveValue(day);
   await report.getByRole("button", { name: labels.locationNameVisit }).click();
   await report
     .getByRole("button", { name: labels.locationVisitNameReset })

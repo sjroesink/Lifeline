@@ -123,6 +123,7 @@ internal data class ServerLocationDay(
     val hours: List<LocationHourPresence>,
     val canManageManualTrips: Boolean,
     val hasTripSearch: Boolean,
+    val hasSavedPlaces: Boolean,
 ) {
     fun canManage(kind: ManualLocationKind) = when (kind) {
         ManualLocationKind.VISIT -> canManageManualVisits
@@ -253,7 +254,8 @@ internal data class ServerLocationDay(
                     if (start !in -86_400_000L..253402300799999L || end <= start || end > start + 3_600_000L) null
                     else LocationHourPresence(start, end, row.optBoolean("google"), row.optBoolean("phone"),
                         row.optBoolean("erased"), row.optBoolean("manual"))
-                }.toList(), body.optBoolean("canManageManualTrips"), body.optBoolean("hasTripSearch"))
+                }.toList(), body.optBoolean("canManageManualTrips"), body.optBoolean("hasTripSearch"),
+                body.optBoolean("hasSavedPlaces"))
         }
 
         private data class TrackSample(val kind: HistoryKind, val at: Long, val point: HistoryCoordinate, val gap: Boolean)
@@ -341,14 +343,22 @@ internal data class PlaceSearchPage(val zone: ZoneId, val visits: List<PlaceSear
 }
 
 internal suspend fun loadServerPlaceSearch(phone: PhoneConnection, term: String?, from: LocalDate?, to: LocalDate?, cursor: String?,
-    near: HistoryCoordinate? = null, radiusMeters: Int? = null) =
+    near: HistoryCoordinate? = null, radiusMeters: Int? = null, savedPlace: String? = null) =
     fetchServerLocation(phone, { origin, token ->
         val criteria = JSONObject().put("term", term).put("from", from?.toString()).put("to", to?.toString())
-            .put("cursor", cursor).put("includePhoneNames", true)
+            .put("cursor", cursor).put("includePhoneNames", true).put("savedPlace", savedPlace)
         if (near != null) criteria.put("near", JSONObject().put("latitude", near.latitude).put("longitude", near.longitude)
             .put("radiusMeters", radiusMeters))
         MobileApi.locationSearch(origin, token, criteria)
     }, PlaceSearchPage::read)
+
+internal data class SavedLocationPlace(val id: String, val name: String, val visitId: String, val day: LocalDate)
+
+internal suspend fun loadServerSavedPlaces(phone: PhoneConnection) = fetchServerLocation(phone, MobileApi::locationPlaces) { body ->
+    body.objects("places").map { row ->
+        SavedLocationPlace(row.getString("id"), row.getString("name"), row.getString("visitId"), LocalDate.parse(row.getString("day")))
+    }.toList()
+}
 
 internal data class TripSearchCriteria(val term: String?, val from: LocalDate?, val to: LocalDate?, val mode: String?, val source: String?)
 
