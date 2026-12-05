@@ -314,6 +314,9 @@
     <string name="server_location_departure">Vertrek tussen %1$s</string>
     <string name="server_location_google">Google-import</string>
     <string name="server_location_manual_visit">Handmatig bezoek</string>
+    <string name="server_location_manual_location">Handmatige invoer</string>
+    <string name="server_location_manual_trip">Handmatige rit</string>
+    <string name="server_location_manual_trip_endpoints">Alleen vertrek- en aankomstpunt</string>
     <string name="server_location_manual_add">Bezoek toevoegen</string>
     <string name="server_location_manual_edit">Bezoek bewerken</string>
     <string name="server_location_manual_pick_pin">Kies plek op de kaart</string>

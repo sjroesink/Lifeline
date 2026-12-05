@@ -43,7 +43,7 @@ internal data class TravelEstimateInfo(val mode: String?, val mixed: Boolean, va
     }
 }
 internal enum class HistoryKind {
-    VISIT, TRIP, GOOGLE_PATH, POSITION, PHONE, SIMULATION, PHONE_STOP, PHONE_TRIP, PHONE_GAP, MANUAL_VISIT;
+    VISIT, TRIP, GOOGLE_PATH, POSITION, PHONE, SIMULATION, PHONE_STOP, PHONE_TRIP, PHONE_GAP, MANUAL_VISIT, MANUAL_TRIP;
 
     val isVisit get() = this == VISIT || this == PHONE_STOP || this == MANUAL_VISIT
 }
@@ -141,6 +141,17 @@ internal data class ServerLocationDay(
                 val version = runCatching { ManualVisitVersion.read(row) }.getOrNull()
                 intervals += HistoryItem("manual-${id.replace("-", "")}", HistoryKind.MANUAL_VISIT,
                     start, end, listOf(listOf(point)), name = name, manualVersion = version)
+            }
+
+            body.objects("manualTrips").forEach { row ->
+                val id = row.text("id") ?: return@forEach
+                val start = row.millis("startMs") ?: return@forEach
+                val end = row.millis("endMs")?.takeIf { it > start } ?: return@forEach
+                val startPoint = row.coordinate() ?: return@forEach
+                val endPoint = row.coordinate("endLatitude", "endLongitude") ?: return@forEach
+                val name = row.text("name") ?: return@forEach
+                intervals += HistoryItem("manual-trip-${id.replace("-", "")}", HistoryKind.MANUAL_TRIP,
+                    start, end, listOf(listOf(startPoint), listOf(endPoint)), name = name, category = row.text("mode"))
             }
 
             body.objects("google").forEach { row ->

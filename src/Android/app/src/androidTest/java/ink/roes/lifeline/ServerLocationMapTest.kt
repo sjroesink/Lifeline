@@ -55,6 +55,10 @@ class ServerLocationMapTest {
             ],"manualVisits":[
               {"id":"80babdb8-0703-4f69-bee0-8a383546ac71","name":"Fixture manual stop",
                "startMs":"1729988200000","endMs":"1729988300000","latitude":52.01,"longitude":5.04}
+            ],"manualTrips":[
+              {"id":"80babdb8-0703-4f69-bee0-8a383546ac71","name":"Fixture manual trip",
+               "startMs":1729988200000,"endMs":1729988300000,"latitude":52.01,"longitude":5.04,
+               "endLatitude":52.023,"endLongitude":5.06,"mode":"IN_FERRY"}
             ],"phone":[
               {"deviceId":"d","sessionId":"route","observedAt":1729988000001,"latitude":52,"longitude":5},
               {"deviceId":"d","sessionId":"route","observedAt":1729988000002,"latitude":52.05,"longitude":5,"gapBefore":true},
@@ -91,6 +95,14 @@ class ServerLocationMapTest {
         assertEquals(1729988300000L, manual.displayEnd)
         assertEquals(HistoryCoordinate(52.01, 5.04), manual.displayPaths.single().single())
         assertNull(manual.visitId)
+        val manualTrip = report.intervals.single { it.kind == HistoryKind.MANUAL_TRIP }
+        assertEquals("manual-trip-80babdb807034f69bee08a383546ac71", manualTrip.id)
+        assertEquals("Fixture manual trip", manualTrip.name)
+        assertEquals("IN_FERRY", manualTrip.category)
+        assertEquals(1729988200000L, manualTrip.displayStart)
+        assertEquals(1729988300000L, manualTrip.displayEnd)
+        assertEquals(listOf(listOf(HistoryCoordinate(52.01, 5.04)), listOf(HistoryCoordinate(52.023, 5.06))), manualTrip.displayPaths)
+        assertNull(manualTrip.tripId)
     }
 
     @Test
@@ -210,6 +222,13 @@ class ServerLocationMapTest {
                 assertEquals("Europe/Amsterdam", report.zone.id)
                 assertTrue(report.intervals.any { it.name == "Fixture meeting point" && it.paths.size == 1 })
                 assertTrue(report.intervals.any { it.kind == HistoryKind.PHONE })
+                if (args.getString("expectManualTrip") == "true") {
+                    val trip = report.intervals.single { it.kind == HistoryKind.MANUAL_TRIP }
+                    assertEquals("Fixture trip with two pins", trip.name)
+                    assertEquals("IN_FERRY", trip.category)
+                    assertEquals(listOf(listOf(HistoryCoordinate(43.73, 7.42)), listOf(HistoryCoordinate(43.74, 7.43))), trip.displayPaths)
+                    assertTrue(report.hours.any { it.manual })
+                }
                 if (args.getString("expectManual") == "true") runBlocking {
                     val manual = report.intervals.single { it.kind == HistoryKind.MANUAL_VISIT }
                     val found = (loadServerPlaceSearch(phone, "manual garden", null, null, null)

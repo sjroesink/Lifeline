@@ -155,7 +155,7 @@ test("the owner adds, finds, edits and erases a missed visit on the map", async 
     .click();
   await expect(
     report.getByRole("button", {
-      name: `14 augustus 2001, ${labels.locationManualVisit}`,
+      name: `14 augustus 2001, ${labels.locationManualLocation}`,
     }),
   ).toBeVisible();
   await report
@@ -195,6 +195,49 @@ test("the owner adds, finds, edits and erases a missed visit on the map", async 
     .click();
   await expect(report.getByText(labels.locationDayEmpty)).toBeVisible();
   await expect(row).toHaveCount(0);
+});
+
+test("the owner records, corrects and erases a missed trip with two map points", async ({ page }) => {
+  const day = "2001-08-21";
+  const name = "Fixture missed bicycle ride";
+  await page.goto("/");
+  await page.getByRole("button", { name: labels.timeline, exact: true }).click();
+  await page.getByLabel(labels.timelineDate).fill(day);
+  const report = page.getByRole("region", { name: labels.locationTimeline });
+  await report.getByRole("button", { name: labels.locationAddManualTrip }).click();
+  const editor = report.getByRole("form", { name: labels.locationAddManualTrip });
+  await editor.getByLabel(labels.locationManualTripName).fill(name);
+  await editor.getByLabel(new RegExp(labels.locationManualTripStartTime)).fill("10:15");
+  await editor.getByLabel(new RegExp(labels.locationManualTripEndTime)).fill("11:45");
+  await editor.getByLabel(labels.locationManualTripMode).selectOption("CYCLING");
+  await editor.getByRole("button", { name: labels.locationManualTripUseStart }).click();
+  const map = editor.getByRole("region", { name: labels.locationMap });
+  const bounds = (await map.boundingBox())!;
+  await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(bounds.x + bounds.width / 2 - 60, bounds.y + bounds.height / 2, { steps: 8 });
+  await page.mouse.up();
+  await editor.getByRole("button", { name: labels.locationManualTripUseEnd }).click();
+  const request = page.waitForRequest("**/api/v1/location-history/manual-trips");
+  await editor.getByRole("button", { name: labels.save, exact: true }).click();
+  const trip = (await request).postDataJSON();
+  expect(trip.longitude).not.toBe(trip.endLongitude);
+  const row = report.locator(".location-manual-trip").getByRole("button", { name: new RegExp(name) });
+  await expect(row).toContainText(labels.locationManualTripEndpoints);
+  await expect(row).toContainText(labels.locationModeOptions.CYCLING);
+  await expect(row).toHaveAttribute("aria-pressed", "true");
+
+  await report.getByRole("button", { name: labels.locationEditManualTrip }).click();
+  const edit = report.getByRole("form", { name: labels.locationEditManualTrip });
+  await edit.getByLabel(labels.locationManualTripName).fill(name + " corrected");
+  await edit.getByRole("button", { name: labels.save, exact: true }).click();
+  await expect(row).toContainText("corrected");
+  await report.getByRole("button", { name: labels.locationEditManualTrip }).click();
+  await edit.getByRole("button", { name: labels.locationDeleteManualTrip }).click();
+  await expect(edit.getByText(labels.locationConfirmDeleteManualTrip)).toBeVisible();
+  await edit.getByRole("button", { name: labels.locationDeleteManualTrip }).click();
+  await expect(row).toHaveCount(0);
+  await expect(report.getByText(labels.locationDayEmpty)).toBeVisible();
 });
 
 test("the owner moves the search pin freely and widens the radius", async ({ page }) => {

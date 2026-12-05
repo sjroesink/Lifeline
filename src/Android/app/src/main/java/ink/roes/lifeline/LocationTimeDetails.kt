@@ -12,6 +12,11 @@ import java.util.Locale
 internal fun locationTimeDetails(item: HistoryItem, zone: ZoneId): List<String> {
     val details = mutableListOf<String>()
     locationDurationText(item)?.let(details::add)
+    if (item.kind == HistoryKind.MANUAL_TRIP) {
+        val mode = locationModeOptions[item.category]
+        if (mode != null) details += stringResource(mode)
+        details += stringResource(R.string.server_location_manual_trip_endpoints)
+    }
     val times = item.sourceTimes(zone)
     if (times != null) {
         val label = if (item.kind == HistoryKind.VISIT || item.kind == HistoryKind.TRIP)
@@ -27,7 +32,7 @@ internal fun locationDurationText(item: HistoryItem): String? {
         HistoryKind.MANUAL_VISIT, HistoryKind.VISIT -> R.string.server_location_stay_duration
         HistoryKind.PHONE_STOP -> if (item.visitName?.arrivalMs == null) R.string.server_location_observed_window
             else R.string.server_location_stay_duration
-        HistoryKind.TRIP -> R.string.server_location_trip_duration
+        HistoryKind.TRIP, HistoryKind.MANUAL_TRIP -> R.string.server_location_trip_duration
         HistoryKind.PHONE_TRIP -> R.string.server_location_track_duration
         else -> null
     }

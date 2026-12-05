@@ -321,6 +321,7 @@ private fun TimelineItem(item: HistoryItem, zone: ZoneId) {
             HistoryKind.PHONE, HistoryKind.SIMULATION, HistoryKind.PHONE_GAP -> R.string.server_location_phone
             HistoryKind.PHONE_STOP, HistoryKind.PHONE_TRIP -> R.string.server_location_phone_estimate
             HistoryKind.MANUAL_VISIT -> R.string.server_location_manual_visit
+            HistoryKind.MANUAL_TRIP -> R.string.server_location_manual_trip
             else -> R.string.server_location_google
         }
         Text(stringResource(source),
@@ -356,6 +357,7 @@ private fun TimelineItem(item: HistoryItem, zone: ZoneId) {
 @StringRes
 private fun HistoryItem.titleKey(): Int = when (kind) {
     HistoryKind.VISIT, HistoryKind.PHONE_STOP, HistoryKind.MANUAL_VISIT -> R.string.server_location_visit
+    HistoryKind.MANUAL_TRIP -> R.string.server_location_manual_trip
     HistoryKind.GOOGLE_PATH -> R.string.server_location_google_path
     HistoryKind.POSITION -> R.string.server_location_fix
     HistoryKind.PHONE -> R.string.server_location_phone_route

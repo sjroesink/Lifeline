@@ -141,7 +141,7 @@ sealed class MealPhotoChecks
         NpgsqlConnection sql
     )
     {
-        for (var version = 15; version >= 1; version--)
+        for (var version = 16; version >= 1; version--)
         {
             var format = version == 1 ? "daglicht-csv-1" : $"lifeline-csv-{version}";
             var supportsPhotos = version >= 3;
@@ -157,7 +157,8 @@ sealed class MealPhotoChecks
                 foreach (var e in zip.Entries.ToArray())
                     if (
                         e.FullName == "manifest.json"
-                        || e.FullName == "erased_google_timeline_records.csv"
+                        || (version < 16 && e.FullName == "erased_google_timeline_records.csv")
+                        || e.FullName is "manual_location_trips.csv" or "erased_manual_trips.csv"
                         || (version < 15 && e.FullName is ("manual_location_visits.csv" or "erased_manual_visits.csv"))
                         || (version < 12 && e.FullName == "location_trip_modes.csv")
                         || (version < 11 && e.FullName == "location_visit_names.csv")

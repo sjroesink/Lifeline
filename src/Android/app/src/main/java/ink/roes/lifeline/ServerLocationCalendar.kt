@@ -86,7 +86,7 @@ internal fun LocationCalendarDialog(
     val google = stringResource(R.string.server_location_google)
     val phoneLabel = stringResource(R.string.server_location_calendar_phone)
     val erased = stringResource(R.string.server_location_calendar_erased)
-    val manual = stringResource(R.string.server_location_manual_visit)
+    val manual = stringResource(R.string.server_location_manual_location)
     val empty = stringResource(R.string.server_location_calendar_empty)
 
     AlertDialog(

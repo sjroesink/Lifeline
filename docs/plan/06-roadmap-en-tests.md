@@ -135,6 +135,8 @@ De overstapproef is geslaagd als de eigenaar op beide clients een bekend oud bez
 
 **Handmatig aanvullen.** Voeg voor een gemiste stop via **Bezoek toevoegen** in de webtijdlijn een naam, aankomst, optionele vertrektijd en kaartpin toe. De eigenaar kan het bezoek daar bewerken of wissen. Beide clients tonen **Handmatig bezoek** op de kaart, in de chronologische lijst, in de kalender en in de zoekresultaten. Archiefversie 15 bewaart het oorspronkelijke registratiemoment en respecteert individuele en periodegewijze verwijdering bij herstel van een ouder archief.
 
+**Gemiste rit vastleggen.** Via **Rit toevoegen** legt de eigenaar op het web een naam, vertrek- en aankomsttijd, twee kaartpunten en eventueel een vervoerswijze vast. Een rit over middernacht verschijnt op beide dagen. Web en Android tonen beide punten en de bekende tijdsduur. GeoJSON neemt de twee punten als `MultiPoint` op. Triprevisies beschermen tegen verouderde wijzigingen. Archiefversie 17 herstelt ritten en respecteert latere wisacties, ook als de opgeslagen rit in een eerdere back-up op een andere datum viel.
+
 Via **Beheer → Gekoppelde telefoons** kan de eigenaar een telefoon afzonderlijk toestemming geven om handmatige bezoeken toe te voegen, te bewerken en te wissen. Dit kan op de native kaart onder **Lifeline-server**, via het LAN of Tailscale. Bewerken behoudt het oorspronkelijke registratiemoment. Gelijktijdige wijzigingen vereisen de actuele revisie. Bij het intrekken van leestoegang vervalt de beheertoestemming.
 
 ### Google-gegevens exporteren en importeren

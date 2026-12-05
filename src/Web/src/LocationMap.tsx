@@ -23,6 +23,7 @@ import "ol/ol.css";
 
 const colors: Record<LocationKind, string> = {
   "manual-visit": "#8a671b",
+  "manual-trip": "#8a671b",
   visit: "#176451",
   "google-trip": "#7051a9",
   "google-path": "#6741a4",

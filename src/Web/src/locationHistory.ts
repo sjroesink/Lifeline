@@ -3,12 +3,16 @@ import labels from "./locales/nl.json";
 
 export type LocationDay = components["schemas"]["LocationTimelineDay"];
 export type ManualVisit = components["schemas"]["ManualLocationVisit"];
+export type ManualTrip = components["schemas"]["ManualLocationTrip"];
 export const manualVisitKey = (id: string) =>
   "manual-" + id.replaceAll("-", "");
+export const manualTripKey = (id: string) =>
+  "manual-trip-" + id.replaceAll("-", "");
 export type Coordinate = [longitude: number, latitude: number];
 export type LocationKind =
   | "visit"
   | "manual-visit"
+  | "manual-trip"
   | "google-trip"
   | "google-path"
   | "fix"
@@ -31,6 +35,7 @@ export type LocationItem = {
   departureBefore?: number;
   visitId?: string;
   manualVisit?: ManualVisit;
+  manualTrip?: ManualTrip;
   placeName?: string;
   visitName?: components["schemas"]["VisitName"] | null;
   tripId?: string;
@@ -124,6 +129,7 @@ function elapsed(ms: number) {
 const durationLabels: Partial<Record<LocationKind, string>> = {
   visit: labels.locationStayDuration,
   "manual-visit": labels.locationStayDuration,
+  "manual-trip": labels.locationTripDuration,
   "phone-stop": labels.locationStayDuration,
   "google-trip": labels.locationTripDuration,
   "phone-trip": labels.locationTrackDuration,
@@ -144,6 +150,11 @@ export function locationItemDetails(
     details.push(
       durationLabel.replace("{duration}", elapsed(item.end - item.start)),
     );
+  if (item.manualTrip) {
+    const mode = correctedModes.get(item.manualTrip.mode ?? "");
+    if (mode) details.push(mode);
+    details.push(labels.locationManualTripEndpoints);
+  }
 
   if (
     item.sourceOffsets &&
@@ -251,6 +262,21 @@ export function locationItems(report: LocationDay) {
       end: Number(visit.endMs),
       shapes: [[position]],
       manualVisit: visit,
+    });
+  }
+  for (const trip of report.manualTrips ?? []) {
+    const startPoint = coordinate(trip.latitude, trip.longitude);
+    const endPoint = coordinate(trip.endLatitude, trip.endLongitude);
+    if (!startPoint || !endPoint) continue;
+    items.push({
+      id: manualTripKey(trip.id),
+      kind: "manual-trip",
+      title: trip.name,
+      source: labels.locationManualTrip,
+      start: Number(trip.startMs),
+      end: Number(trip.endMs),
+      shapes: [[startPoint], [endPoint]],
+      manualTrip: trip,
     });
   }
   for (const row of report.google ?? []) {

@@ -117,11 +117,15 @@ static class RouteTracks
             "SELECT id FROM erased_route_periods WHERE start_ms=@start AND end_ms=@end", new { start, end }, tx);
         var marker = new Erasure(existing ?? Guid.NewGuid(), null, "route", start, end);
         await privacy.Record(marker);
-        // A copy in an older backup may have different visit times. Keep the affected IDs as well as the period.
-        var visits = await c.QueryAsync<Guid>($"""
-            SELECT id FROM {ManualLocationVisits.Table} WHERE {ManualLocationVisits.Range} && int8range(@start,@end,'[)')
+        // A copy in an older backup can have a different time range. Keep the affected IDs as well as the period.
+        var manual = await c.QueryAsync<(Guid Id, string Kind)>($"""
+            SELECT id, '{ManualLocationVisits.ErasureKind}' FROM {ManualLocationVisits.Table}
+                WHERE {ManualLocationVisits.Range} && int8range(@start,@end,'[)')
+            UNION ALL
+            SELECT id, '{ManualLocationTrips.ErasureKind}' FROM {ManualLocationTrips.Table}
+                WHERE {ManualLocationTrips.Range} && int8range(@start,@end,'[)')
             """, new { start, end }, tx);
-        foreach (var id in visits) await privacy.Record(new Erasure(id, null, ManualLocationVisits.ErasureKind));
+        foreach (var (id, kind) in manual) await privacy.Record(new Erasure(id, null, kind));
         await Privacy.Apply(c, tx, marker);
         await tx.CommitAsync();
         return Results.NoContent();

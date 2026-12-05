@@ -36,7 +36,7 @@ internal fun ServerLocationHours(report: ServerLocationDay, onDismiss: () -> Uni
                     val sources = buildList {
                         if (hour.google) add(R.string.server_location_google)
                         if (hour.phone) add(R.string.server_location_hours_phone)
-                        if (hour.manual) add(R.string.server_location_manual_visit)
+                        if (hour.manual) add(R.string.server_location_manual_location)
                         if (hour.erased) add(R.string.server_location_calendar_erased)
                         if (isEmpty()) add(R.string.server_location_calendar_empty)
                     }.map { stringResource(it) }

@@ -35,11 +35,13 @@ internal sealed record LocationDayNavigation(DateOnly? Previous, DateOnly? Next)
                 FROM (
                     SELECT {ManualLocationVisits.Range} AS span FROM {ManualLocationVisits.Table}
                     UNION ALL
+                    SELECT {ManualLocationTrips.Range} FROM {ManualLocationTrips.Table}
+                    UNION ALL
                     SELECT CASE WHEN arrival_ms IS NULL THEN {LocationVisitNames.Range}
                                 ELSE {LocationVisitNames.CorrectedRange} END
                     FROM location_visit_names WHERE arrival_ms IS NOT NULL OR
                         (point_id IS NOT NULL AND (name IS NOT NULL OR corrected_latitude IS NOT NULL))
-                ) visible_visits
+                ) visible_intervals
             )
             SELECT max(previous_ms),min(next_ms) FROM candidates
             """, new { start, end }, tx, cancellationToken: ct));

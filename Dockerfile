@@ -16,6 +16,7 @@ RUN dotnet publish src/Host/Life.csproj -c Release --no-restore -o /publish
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0
 LABEL io.lifeline.erasure-format=google-record-v1
+LABEL io.lifeline.manual-trip-erasure=v1
 WORKDIR /app
 COPY --from=build /publish/ ./
 RUN mkdir -p /state/keys && chown -R app:app /state

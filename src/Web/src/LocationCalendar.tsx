@@ -27,7 +27,7 @@ const weekdays = Array.from({ length: 7 }, (_, index) =>
 const sources = [
   { field: "google", name: labels.locationGoogle },
   { field: "phone", name: labels.locationCalendarPhone },
-  { field: "manual", name: labels.locationManualVisit },
+  { field: "manual", name: labels.locationManualLocation },
   { field: "erased", name: labels.locationCalendarErased },
 ] as const;
 

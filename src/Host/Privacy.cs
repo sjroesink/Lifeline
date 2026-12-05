@@ -41,6 +41,7 @@ sealed class Privacy
                             "route" => "route",
                             "screen" => "screen",
                             ManualLocationVisits.ErasureKind => ManualLocationVisits.ErasureKind,
+                            ManualLocationTrips.ErasureKind => ManualLocationTrips.ErasureKind,
                             GoogleTimelineErasure.Kind => GoogleTimelineErasure.Kind,
                             _ => "entry",
                         }
@@ -81,7 +82,8 @@ sealed class Privacy
             var erasure = JsonSerializer.Deserialize<Erasure>(await File.ReadAllTextAsync(file))
                 ?? throw new InvalidDataException("Invalid erasure marker.");
             if (
-                erasure.Kind is not (null or "photo" or "experiment" or "route" or "screen" or ManualLocationVisits.ErasureKind or GoogleTimelineErasure.Kind)
+                erasure.Kind is not (null or "photo" or "experiment" or "route" or "screen" or
+                    ManualLocationVisits.ErasureKind or ManualLocationTrips.ErasureKind or GoogleTimelineErasure.Kind)
                 || (erasure.Kind != null && erasure.Day != null)
                 || (erasure.Kind is "route" or "screen" && !(erasure.StartMs < erasure.EndMs))
                 || (erasure.Kind == GoogleTimelineErasure.Kind && !GoogleTimelineErasure.IsFingerprint(erasure.RecordId))
@@ -119,7 +121,10 @@ sealed class Privacy
                 WHERE int8range(start_ms,greatest(end_ms,start_ms+1),'[)') && int8range(@StartMs,@EndMs,'[)');
                 WITH erased AS (DELETE FROM {ManualLocationVisits.Table}
                     WHERE {ManualLocationVisits.Range} && int8range(@StartMs,@EndMs,'[)') RETURNING id)
-                INSERT INTO erased_manual_visits SELECT id FROM erased ON CONFLICT DO NOTHING
+                INSERT INTO erased_manual_visits SELECT id FROM erased ON CONFLICT DO NOTHING;
+                WITH erased AS (DELETE FROM {ManualLocationTrips.Table}
+                    WHERE {ManualLocationTrips.Range} && int8range(@StartMs,@EndMs,'[)') RETURNING id)
+                INSERT INTO {ManualLocationTrips.ErasedTable} SELECT id FROM erased ON CONFLICT DO NOTHING
                 """, erasure, tx);
         }
         else if (erasure.Kind == ManualLocationVisits.ErasureKind)
@@ -136,6 +141,14 @@ sealed class Privacy
             await c.ExecuteAsync($"""
                 INSERT INTO {GoogleTimelineErasure.Table} VALUES(@RecordId) ON CONFLICT DO NOTHING;
                 DELETE FROM {GoogleTimelineImport.Table} WHERE id=@RecordId
+                """, erasure, tx);
+        }
+        else if (erasure.Kind == ManualLocationTrips.ErasureKind)
+        {
+            await RouteTracks.Lock(c, tx);
+            await c.ExecuteAsync($"""
+                INSERT INTO {ManualLocationTrips.ErasedTable} VALUES(@Id) ON CONFLICT DO NOTHING;
+                DELETE FROM {ManualLocationTrips.Table} WHERE id=@Id
                 """, erasure, tx);
         }
         else if (erasure.Kind == "photo")

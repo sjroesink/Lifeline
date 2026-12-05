@@ -124,6 +124,18 @@ retained_locations() {
     )] | select(length == 2)'
 }
 original_locations=$(retained_locations)
+retained_trip=30000000-0000-4000-8000-000000000005
+erased_trip=30000000-0000-4000-8000-000000000006
+manual_trips="$base/location-history/manual-trips"
+trip_fixture() {
+  jq -cn --arg id "$1" --arg name "$2" '{id:$id,name:$name,mode:"CYCLING",
+    startMs:1735905600000,endMs:1735907400000,latitude:43.72,longitude:7.41,
+    endLatitude:43.74,endLongitude:7.43}'
+}
+original_trip=$(trip_fixture "$retained_trip" 'Fixture retained manual trip' |
+  "${request[@]}" -d @- "$manual_trips" | jq -ceS 'select(.mode == "CYCLING")')
+trip_to_erase=$(trip_fixture "$erased_trip" 'Fixture erased manual trip' |
+  "${request[@]}" -d @- "$manual_trips")
 "${request[@]}" "$base/location-history/month?month=2025-01-01" |
   jq -e 'any(.days[]; .day == 2 and .phone) and any(.days[]; .day == 3 and .phone and .google)'
 
@@ -159,6 +171,8 @@ fi
 read -r google_record google_revision <<< "$(location_day 2025-01-03 |
   jq -er '.google[] | select(.placeName == "Fixture single erasure") | [.id, (.visitName.revision // .id)] | @tsv')"
 "${request[@]}" -X DELETE -H "If-Match: \"$google_revision\"" "$base/location-history/google/records/$google_record"
+jq -ce '.startMs -= 86400000 | .endMs -= 86400000' <<< "$trip_to_erase" |
+  "${request[@]}" -d @- "$manual_trips" > /dev/null
 "${request[@]}" -d '{"from":"2025-01-02","to":"2025-01-02"}' "$base/routes/erase"
 "${request[@]}" -d '{"from":"2025-01-02","to":"2025-01-02"}' "$base/screen/erase"
 jq -c --arg id "$photo_remove" '. + {id:$id,removePhoto:true}' <<< "$meal" |
@@ -184,6 +198,8 @@ ready 5081
 [[ $(retained_locations) == "$original_locations" ]]
 location_day 2025-01-02 | jq -e '.google | length == 0'
 location_day 2025-01-03 | jq -e 'all(.google[]; .placeName != "Fixture erased visit" and .placeName != "Fixture single erasure")'
+[[ $(location_day 2025-01-03 | jq -ceS '.manualTrips | select(length == 1) | .[0]') == "$original_trip" ]]
+[[ $(sql -c "SELECT count(*) FROM erased_manual_trips WHERE id='$erased_trip'") == 1 ]]
 "${request[@]}" --data-binary "@$scratch/timeline.json" "$base/location-history/google/preview" |
   jq -e '.excluded == 2 and .duplicates == 2 and .importable == 0'
 "${request[@]}" "$base/location-history/month?month=2025-01-01" |
@@ -203,6 +219,7 @@ location_day 2025-01-03 | jq -e 'all(.google[]; .placeName != "Fixture erased vi
 echo "Encrypted restore verified on empty volumes in $((SECONDS-start)) seconds."
 echo 'Recovered location corrections and applied an erasure to a visit that had moved to another day.'
 echo 'Recovered the surviving visit and trip and kept an individually erased Google visit out of the timeline and reimport.'
+echo 'Recovered the retained manual trip and honored a later erasure after the other trip moved to a different day.'
 echo 'Recovered the exact pre-upgrade image from the snapshot with the deployment tag pointing at its successor.'
 
 # Backups created before image archival contain only the dump and key volume.

@@ -102,6 +102,8 @@ internal sealed class ManualLocationVisitChecks
             await Permission("location-manual-edit", true) != HttpStatusCode.NoContent)
             throw new Exception("Only an explicit manual visit grant allows a paired device to write.");
 
+        await ManualLocationTripChecks.CheckPhone(owner, phone);
+
         var created = (await (await phone.PostAsJsonAsync(mobilePath, visit))
             .EnsureSuccessStatusCode().Content.ReadFromJsonAsync<ManualLocationVisit>())!;
         var edited = (await (await phone.PostAsJsonAsync(mobilePath, visit with

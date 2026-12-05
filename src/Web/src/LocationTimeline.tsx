@@ -11,8 +11,10 @@ import {
   estimatedModeLabel,
   locationItemDetails,
   locationItems,
+  manualTripKey,
   manualVisitKey,
   type LocationDay,
+  type ManualTrip,
   type ManualVisit,
 } from "./locationHistory";
 import labels from "./locales/nl.json";
@@ -20,6 +22,7 @@ import labels from "./locales/nl.json";
 const LocationMap = lazy(() => import("./LocationMap"));
 const LocationPositionEditor = lazy(() => import("./LocationPositionEditor"));
 const ManualVisitEditor = lazy(() => import("./ManualVisitEditor"));
+const ManualTripEditor = lazy(() => import("./ManualTripEditor"));
 const navigationDate = new Intl.DateTimeFormat("nl-NL", {
   dateStyle: "medium",
   timeZone: "UTC",
@@ -95,7 +98,9 @@ function LocationDayContent({
   const [focus, setFocus] = useState<{ id: string } | null>(null);
   const [refresh, setRefresh] = useState(0);
   const [editingPosition, setEditingPosition] = useState<string | null>(null);
-  const [manualEditor, setManualEditor] = useState<{ visit?: ManualVisit }>();
+  const [manualEditor, setManualEditor] = useState<
+    { kind: "visit"; item?: ManualVisit } | { kind: "trip"; item?: ManualTrip }
+  >();
   const markerSelection = useRef<HTMLDivElement>(null);
   const visit = target?.id;
   useEffect(() => {
@@ -155,31 +160,33 @@ function LocationDayContent({
   }, [allowMapSearch, day, markers, pin, chosen?.id, localBasemap, supportsRadius, setSearchMap]);
   if (error) return <p role="status">{labels.locationDayFailed}</p>;
   if (report?.day !== day) return null;
-  if (manualEditor)
+  if (manualEditor) {
+    function saved(id: string, date: string) {
+      setManualEditor(undefined);
+      historyChanged({ id, day: date });
+      if (date === day) setRefresh((value) => value + 1);
+    }
+    const commonProps = {
+      day, zone: report.zone, items: markers, localBasemap,
+      close: () => setManualEditor(undefined),
+      erased: () => {
+        setManualEditor(undefined);
+        setSelected(null);
+        setFocus(null);
+        historyChanged();
+        setRefresh((value) => value + 1);
+      },
+    };
     return (
       <Suspense fallback={<p role="status">{labels.locationMapLoading}</p>}>
-        <ManualVisitEditor
-          day={day}
-          zone={report.zone}
-          visit={manualEditor.visit}
-          items={markers}
-          localBasemap={!!report.localBasemap}
-          close={() => setManualEditor(undefined)}
-          saved={(saved, date) => {
-            setManualEditor(undefined);
-            historyChanged({ id: manualVisitKey(saved.id), day: date });
-            if (date === day) setRefresh((value) => value + 1);
-          }}
-          erased={() => {
-            setManualEditor(undefined);
-            setSelected(null);
-            setFocus(null);
-            historyChanged();
-            setRefresh((value) => value + 1);
-          }}
-        />
+        {manualEditor.kind === "visit"
+          ? <ManualVisitEditor {...commonProps} visit={manualEditor.item}
+              saved={(visit, date) => saved(manualVisitKey(visit.id), date)} />
+          : <ManualTripEditor {...commonProps} trip={manualEditor.item}
+              saved={(trip, date) => saved(manualTripKey(trip.id), date)} />}
       </Suspense>
     );
+  }
 
   const date = new Intl.DateTimeFormat("nl-NL", {
     timeZone: report.zone,
@@ -244,10 +251,15 @@ function LocationDayContent({
           )}
         </nav>
       )}
-      {!picking && report.manualVisits && (
-        <button type="button" onClick={() => setManualEditor({})}>
-          {labels.locationAddManualVisit}
-        </button>
+      {!picking && (report.manualVisits || report.manualTrips) && (
+        <div className="manual-visit-actions">
+          {report.manualVisits && <button type="button" onClick={() => setManualEditor({ kind: "visit" })}>
+            {labels.locationAddManualVisit}
+          </button>}
+          {report.manualTrips && <button type="button" onClick={() => setManualEditor({ kind: "trip" })}>
+            {labels.locationAddManualTrip}
+          </button>}
+        </div>
       )}
       {!picking && (fixes.length > 0 || items.some(item => item.kind !== "simulation")) && <LocationDayExport day={day} />}
       {!picking && !!report.hours?.length && <LocationHours hours={report.hours} zone={report.zone} />}
@@ -307,9 +319,14 @@ function LocationDayContent({
       {chosen?.manualVisit && (
         <button
           type="button"
-          onClick={() => setManualEditor({ visit: chosen.manualVisit })}
+          onClick={() => setManualEditor({ kind: "visit", item: chosen.manualVisit })}
         >
           {labels.locationEditManualVisit}
+        </button>
+      )}
+      {chosen?.manualTrip && (
+        <button type="button" onClick={() => setManualEditor({ kind: "trip", item: chosen.manualTrip })}>
+          {labels.locationEditManualTrip}
         </button>
       )}
       {!picking && report.canEditVisitNames && chosen?.visitId && (

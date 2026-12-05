@@ -156,7 +156,7 @@ internal class RouteMapView(context: Context, region: File?) : MapView(context) 
         val density = resources.displayMetrics.density
         val color = when (kind) {
             HistoryKind.VISIT, HistoryKind.PHONE_STOP -> 0xFF176451
-            HistoryKind.MANUAL_VISIT -> 0xFF8A671B
+            HistoryKind.MANUAL_VISIT, HistoryKind.MANUAL_TRIP -> 0xFF8A671B
             HistoryKind.PHONE, HistoryKind.PHONE_TRIP -> 0xFFAA461D
             HistoryKind.SIMULATION, HistoryKind.PHONE_GAP -> 0xFF68717E
             else -> 0xFF6741A4

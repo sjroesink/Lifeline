@@ -4,7 +4,7 @@ import type { LocationDay } from "./locationHistory";
 const sources = [
   { field: "google", name: labels.locationGoogle },
   { field: "phone", name: labels.locationHoursPhone },
-  { field: "manual", name: labels.locationManualVisit },
+  { field: "manual", name: labels.locationManualLocation },
   { field: "erased", name: labels.locationCalendarErased },
 ] as const;
 

@@ -24,6 +24,8 @@ internal static class LocationTripModes
         "IN_SUBWAY", "IN_TRAM", "IN_FERRY", "FLYING", "UNKNOWN",
     };
 
+    internal static bool IsSupported(string mode) => Options.Contains(mode);
+
     internal static void Map(RouteGroupBuilder owner) =>
         owner.MapPost(Path, SaveOwner).WithMetadata(new RequestSizeLimitAttribute(4096))
             .Produces<TripMode>().Produces(400).Produces(404).Produces(409);
@@ -55,7 +57,7 @@ internal static class LocationTripModes
             if (grant == null) return Results.Unauthorized();
             if (!grant.LocationHistoryAccess || !grant.LocationCorrectionEdit) return Results.StatusCode(403);
         }
-        if (string.IsNullOrEmpty(edit.TripId) || edit.TripId.Length > 80 || (edit.Mode != null && !Options.Contains(edit.Mode)))
+        if (string.IsNullOrEmpty(edit.TripId) || edit.TripId.Length > 80 || (edit.Mode != null && !IsSupported(edit.Mode)))
             throw new ArgumentException("Provide a trip and a supported travel mode.");
         await RouteTracks.Lock(c, tx);
         var report = await LocationTimeline.Read(edit.Day, null, zone, false, false, false, c, tx, ct);

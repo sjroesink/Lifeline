@@ -63,26 +63,38 @@ if [ -e "$staging/app-image.id" ] || [ -e "$staging/app-image.tar" ]; then
 else
   echo 'Legacy snapshot without an application image. Using the application configured in Compose.' >&2
 fi
-supports_google_erasure() {
-  [ "$(docker image inspect --format '{{ index .Config.Labels "io.lifeline.erasure-format" }}' "$1" 2>/dev/null)" = google-record-v1 ]
+supports_erasure_markers() {
+  if [ "$google_erasure" = yes ] &&
+    [ "$(docker image inspect --format '{{ index .Config.Labels "io.lifeline.erasure-format" }}' "$1" 2>/dev/null)" != google-record-v1 ]; then
+    return 1
+  fi
+  if [ "$manual_trip_erasure" = yes ] &&
+    [ "$(docker image inspect --format '{{ index .Config.Labels "io.lifeline.manual-trip-erasure" }}' "$1" 2>/dev/null)" != v1 ]; then
+    return 1
+  fi
 }
-if { tar -tf "$staging/keys.tar" && tar -tf "$staging/latest-keys.tar"; } | grep -Eq '/[0-9A-F]{64}-google-record\.json$'; then
+key_entries=$(tar -tf "$staging/keys.tar" && tar -tf "$staging/latest-keys.tar")
+google_erasure=no
+manual_trip_erasure=no
+if printf '%s\n' "$key_entries" | grep -Eq '/[0-9A-F]{64}-google-record\.json$'; then google_erasure=yes; fi
+if printf '%s\n' "$key_entries" | grep -Eq '/[0-9a-f]{32}-manual-trip\.json$'; then manual_trip_erasure=yes; fi
+if [ "$google_erasure" = yes ] || [ "$manual_trip_erasure" = yes ]; then
   configured_image=$(docker compose config app | awk '
     /^  app:$/ { app=1; next }
     /^  [^ ]/ { app=0 }
     app && /^    image: / { print $2; exit }')
-  if ! supports_google_erasure "${image:-$configured_image}"; then
+  if ! supports_erasure_markers "${image:-$configured_image}"; then
     recovery_image=${LIFE_RESTORE_APP_IMAGE:-$configured_image}
     : "${recovery_image:?Choose a compatible Lifeline image with LIFE_RESTORE_APP_IMAGE}"
     if ! docker image inspect "$recovery_image" >/dev/null 2>&1; then
       docker pull "$recovery_image"
     fi
-    if ! supports_google_erasure "$recovery_image"; then
-      echo 'Restore requires a Lifeline image that can replay individual Google record erasures. Pull the current release or set LIFE_RESTORE_APP_IMAGE.' >&2
+    if ! supports_erasure_markers "$recovery_image"; then
+      echo 'Restore requires a Lifeline image that can replay the stored location erasures. Pull the current release or set LIFE_RESTORE_APP_IMAGE.' >&2
       exit 1
     fi
     image=$(docker image inspect --format '{{.Id}}' "$recovery_image")
-    echo 'Using a newer application to replay individual Google record erasures before serving data.'
+    echo 'Using a newer application to replay location erasures before serving data.'
   fi
 fi
 if [ -n "$image" ]; then

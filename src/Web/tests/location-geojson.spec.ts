@@ -18,6 +18,8 @@ test("the owner downloads one fresh geographic day with visit times, provenance 
     ({ id, observedAt, longitude, latitude, gapBefore, mock, deviceId: "fixture-phone", sessionId: "fixture-session" });
   const manual = { id: "manual", name: "Fixture visit without departure", latitude: 52.3, longitude: 5.5,
     startMs: at + minute, endMs: at + minute, recordedAt: day + "T10:00:00Z" };
+  const manualTrip = { ...manual, id: "manual-trip", name: "Fixture bus ride", mode: "IN_BUS",
+    endMs: at + 15 * minute, endLatitude: 52.35, endLongitude: 5.65 };
   let downloadSnapshot = false;
   const queries: URL[] = [];
   await page.route("**/api/v1/location-history/day?**", route => {
@@ -32,6 +34,7 @@ test("the owner downloads one fresh geographic day with visit times, provenance 
         ] },
       }, ...(!downloadSnapshot ? [{ ...googleVisit, id: "stale", placeName: "Erased after the map opened", visitName: undefined }] : [])],
       manualVisits: [manual],
+      manualTrips: [manualTrip],
       phone: [phone("a", at, 179, 50, true), phone("b", at + minute, -179, 52, false),
         phone("c", at + 10 * minute, -175, 53, true), phone("simulated", at + 11 * minute, 17, 18, false, true)],
       phoneActivity: [{ id: "gap", kind: "gap", startMs: at + minute, endMs: at + 10 * minute, path: [] }],
@@ -64,6 +67,11 @@ test("the owner downloads one fresh geographic day with visit times, provenance 
   });
   expect(pick("manual-visit").properties).not.toHaveProperty("end");
   expect(pick("manual-visit").properties.recordedAt).toBe(manual.recordedAt);
+  expect(pick("manual-trip")).toMatchObject({
+    geometry: { type: "MultiPoint", coordinates: [[5.5, 52.3], [5.65, 52.35]] },
+    properties: { origin: "manual", travelMode: "IN_BUS", recordedAt: manualTrip.recordedAt },
+  });
+  expect(pick("manual-trip").properties).not.toHaveProperty("observations");
   expect(pick("google-trip").geometry).toEqual({ type: "MultiPoint", coordinates: [[5.3, 52.1], [5.4, 52.2]] });
   const untimed = report.features.find(feature => feature.properties.untimedRouteGeometry);
   expect(untimed?.geometry?.type).toBe("GeometryCollection");

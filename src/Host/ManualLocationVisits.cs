@@ -55,6 +55,14 @@ internal static class ManualLocationVisits
     internal static Guid? FocusId(string? key) => key is { Length: 39 } && key.StartsWith("manual-", StringComparison.Ordinal)
         && Guid.TryParseExact(key.AsSpan(7), "N", out var id) ? id : null;
 
+    internal static bool TryReadRevision(HttpContext context, out Guid revision)
+    {
+        var header = context.Request.Headers.IfMatch.ToString();
+        revision = Guid.Empty;
+        return header.Length == 38 && header[0] == '"' && header[^1] == '"' &&
+            Guid.TryParseExact(header.AsSpan(1, 36), "D", out revision);
+    }
+
     internal static async Task<(IReadOnlyList<ManualLocationVisit> Visits, bool Truncated)> ReadDay(long start, long end,
         string? focus, NpgsqlConnection c, NpgsqlTransaction tx, CancellationToken ct)
     {
@@ -109,9 +117,7 @@ internal static class ManualLocationVisits
         await using var c = await db.OpenConnectionAsync(ct);
         await using var tx = await c.BeginTransactionAsync(ct);
         if (mobile && await Denied(context, c, tx) is { } denied) return denied;
-        var header = context.Request.Headers.IfMatch.ToString();
-        if (header.Length != 38 || header[0] != '"' || header[^1] != '"' ||
-            !Guid.TryParseExact(header.AsSpan(1, 36), "D", out var revision))
+        if (!TryReadRevision(context, out var revision))
             return Results.StatusCode(428);
         await RouteTracks.Lock(c, tx);
         var found = await c.QuerySingleOrDefaultAsync<Guid?>(new CommandDefinition($"SELECT revision FROM {Table} WHERE id=@id",

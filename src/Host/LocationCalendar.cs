@@ -83,8 +83,10 @@ internal static class LocationCalendar
                                 AND {LocationVisitNames.Range} && int8range(d.start_ms,d.end_ms,'[)'))))) AS Phone,
                 EXISTS (SELECT FROM erased_route_periods e
                     WHERE e.start_ms<d.end_ms AND e.end_ms>d.start_ms AND d.start_ms<d.end_ms) AS Erased,
-                EXISTS (SELECT FROM {ManualLocationVisits.Table}
-                    WHERE {ManualLocationVisits.Range} && int8range(d.start_ms,d.end_ms,'[)')) AS Manual
+                (EXISTS (SELECT FROM {ManualLocationVisits.Table}
+                    WHERE {ManualLocationVisits.Range} && int8range(d.start_ms,d.end_ms,'[)'))
+                OR EXISTS (SELECT FROM {ManualLocationTrips.Table}
+                    WHERE {ManualLocationTrips.Range} && int8range(d.start_ms,d.end_ms,'[)'))) AS Manual
             FROM unnest(@starts,@ends) WITH ORDINALITY AS d(start_ms,end_ms,window_index)
             ORDER BY d.window_index
             """, new { starts = bounds.Select(item => item.Start).ToArray(), ends = bounds.Select(item => item.End).ToArray() },
