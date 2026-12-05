@@ -9,7 +9,11 @@ using Npgsql;
 
 namespace Life;
 
-internal sealed record LocationSearchCenter([property: JsonRequired] double Latitude, [property: JsonRequired] double Longitude);
+internal sealed record LocationSearchCenter([property: JsonRequired] double Latitude, [property: JsonRequired] double Longitude,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? RadiusMeters = null)
+{
+    internal int Radius => RadiusMeters ?? LocationPlaceNames.RadiusMeters;
+}
 internal sealed record LocationSearchQuery(string? Term = null, DateOnly? From = null, DateOnly? To = null,
     string? Cursor = null, bool IncludePhoneNames = false, LocationSearchCenter? Near = null);
 internal sealed record LocationSearchMatch(string Id, string? Name, DateOnly Day, long StartMs, long EndMs);
@@ -70,6 +74,8 @@ internal static class LocationSearch
         if (near != null && (term.Length > 0 || !double.IsFinite(near.Latitude) || !double.IsFinite(near.Longitude)
                 || Math.Abs(near.Latitude) > 90 || Math.Abs(near.Longitude) > 180))
             throw new ArgumentException("Choose a valid map position without a name filter.");
+        if (near is { Radius: < 100 or > 5_000 })
+            throw new ArgumentException("Choose a search radius from 100 to 5000 meters.");
         if (near == null && (term.Length is < 1 or > 160 || term.Any(char.IsControl)))
             throw new ArgumentException("Enter a place name of up to 160 characters.");
         var from = query.From ?? new DateOnly(1970, 1, 1);
@@ -78,7 +84,8 @@ internal static class LocationSearch
 
         var scope = near == null
             ? JsonSerializer.Serialize(new { term, from, to, zone.Id, query.IncludePhoneNames })
-            : JsonSerializer.Serialize(new { near, from, to, zone.Id });
+            : JsonSerializer.Serialize(new { near = near.Radius == LocationPlaceNames.RadiusMeters ? near with { RadiusMeters = null } : near,
+                from, to, zone.Id });
         var protector = protection.CreateProtector(near == null ? "location-search-v1" : "location-nearby-v1", scope);
         var position = query.Cursor == null ? null : Decode(protector, query.Cursor);
         // Older Android builds only render a continuation after a nonempty page.
@@ -145,7 +152,7 @@ internal static class LocationSearch
             places = [];
         }
         var areas = near != null
-            ? LocationPlaceNames.SearchAreas(near.Latitude, near.Longitude).Select(area => (Area: area, AfterMs: start)).ToArray()
+            ? LocationPlaceNames.SearchAreas(near.Latitude, near.Longitude, near.Radius).Select(area => (Area: area, AfterMs: start)).ToArray()
             : places.Where(place => place.Latitude != null && place.Longitude != null &&
                 place.Name.Contains(term, StringComparison.OrdinalIgnoreCase))
             .SelectMany(place => LocationPlaceNames.SearchAreas(place.Latitude!.Value, place.Longitude!.Value)

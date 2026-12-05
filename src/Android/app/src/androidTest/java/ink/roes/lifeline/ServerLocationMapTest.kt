@@ -462,6 +462,18 @@ class ServerLocationMapTest {
                         click("Fixture recorded Android stop")
                         waitFor("Fixture recorded Android stop ·")
                     }
+                    if (args.getString("expectFreeMapSearch") == "true") {
+                        click(app.getString(R.string.server_location_search))
+                        click(app.getString(R.string.server_location_search_pick_on_map))
+                        click(app.getString(R.string.server_location_search_use_map_point))
+                        waitFor(app.getString(R.string.server_location_search_near_map_point))
+                        click(app.getString(R.string.server_location_search_radius,
+                            app.getString(R.string.server_location_search_radius_100)))
+                        click(app.getString(R.string.server_location_search_radius_500))
+                        click(app.getString(R.string.server_location_search_submit))
+                        click("Fixture recorded Android stop")
+                        waitFor("Fixture recorded Android stop ·")
+                    }
                     if (args.getString("expectGoogleErasure") == "true") {
                         assertNull(find(app.getString(R.string.server_location_erase_google_record)))
                         signal("authorize-google-erase")

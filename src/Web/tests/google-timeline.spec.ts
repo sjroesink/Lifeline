@@ -197,6 +197,53 @@ test("the owner adds, finds, edits and erases a missed visit on the map", async 
   await expect(row).toHaveCount(0);
 });
 
+test("the owner moves the search pin freely and widens the radius", async ({ page }) => {
+  const day = "2000-05-07";
+  const otherDay = "2000-04-04";
+  const visit = (date: string, name: string, longitude: number) => ({
+    startTime: `${date}T08:30:00Z`, endTime: `${date}T09:30:00Z`,
+    visit: { topCandidate: { name, placeLocation: { latLng: `51.9°, ${longitude}°` } } },
+  });
+  await page.goto("/");
+  const base = "/api/v1/location-history/google/";
+  const headers = { "X-Life-Request": "1", "Content-Type": "application/json" };
+  const data = JSON.stringify({ semanticSegments: [
+    visit(day, "Fixture map search origin", 5.2), visit(otherDay, "Fixture wider area visit", 5.208),
+  ] });
+  const preview = await page.request.post(base + "preview", { headers, data });
+  expect(preview.ok()).toBe(true);
+  const { digest } = await preview.json();
+  expect((await page.request.post(base + "import", { headers: { ...headers, "If-Match": `"${digest}"` }, data })).ok()).toBe(true);
+
+  await page.getByRole("button", { name: labels.timeline, exact: true }).click();
+  await page.getByLabel(labels.timelineDate).fill(day);
+  await page.getByRole("button", { name: /Fixture map search origin/ }).click();
+  const search = page.locator(".location-search").filter({ has: page.getByText(labels.locationSearch, { exact: true }) });
+  await search.getByText(labels.locationSearch, { exact: true }).click();
+  await search.getByRole("button", { name: labels.locationSearchPickOnMap }).click();
+  const picker = search.getByRole("region", { name: labels.locationSearchPickOnMap });
+  const map = picker.getByRole("region", { name: labels.locationMap });
+  await expect(map.locator("canvas").first()).toBeVisible();
+  const bounds = (await map.boundingBox())!;
+  await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(bounds.x + bounds.width / 2 - 56, bounds.y + bounds.height / 2, { steps: 8 });
+  await page.mouse.up();
+  await picker.getByRole("button", { name: labels.locationSearchUseMapPoint }).click();
+  await search.getByLabel(labels.locationSearchRadius).selectOption("1000");
+  const sent = page.waitForRequest((request) => new URL(request.url()).pathname === "/api/v1/location-history/search");
+  await search.getByRole("button", { name: labels.locationSearchSubmit }).click();
+  const { near } = (await sent).postDataJSON();
+  expect(near.radiusMeters).toBe(1000);
+  expect(near.longitude).toBeGreaterThan(5.2);
+  await search.getByRole("button", { name: /Fixture wider area visit/ }).click();
+  await expect(page.getByLabel(labels.timelineDate)).toHaveValue(otherDay);
+  await page.getByLabel(labels.timelineDate).fill("2000-04-05");
+  await expect(page.getByText(labels.locationDayEmpty, { exact: true })).toBeVisible();
+  await search.getByRole("button", { name: labels.locationSearchChangeMapPoint }).click();
+  await expect(picker.getByRole("region", { name: labels.locationMap })).toBeVisible();
+});
+
 test("the day map makes two unnamed stops, their trip and a measurement gap selectable where applicable", async ({
   page,
 }) => {

@@ -91,14 +91,22 @@ internal fun ColumnScope.ServerLocationMap(
                 openDay(day)
                 refresh++
             }, showCredit = showCredit)
-        if (search) ServerPlaceSearch(phone, day, searchPin, onOpen = { match ->
-            search = false
-            editedVisit = null
-            if (place == match) refresh++ else openPlace(match)
-        }, onDismiss = { search = false }, onAccessLost = { denied ->
-            search = false
-            state = denied
-        })
+        if (search) {
+            val searchMap = remember(current.report, region, trackOnly) {
+                current.report.takeIf { it.hasNearbyVisitSearch }?.let { report ->
+                    PlaceSearchMap(report.intervals + report.positions, region.file.takeIf { region.installed && !trackOnly },
+                        report.hasNearbyVisitSearchRadius)
+                }
+            }
+            ServerPlaceSearch(phone, day, searchPin, searchMap, onOpen = { match ->
+                search = false
+                editedVisit = null
+                if (place == match) refresh++ else openPlace(match)
+            }, onDismiss = { search = false }, onAccessLost = { denied ->
+                search = false
+                state = denied
+            })
+        }
         if (calendar) ServerLocationCalendar(phone, day, lifecycle, current.report.previousRecordedDay,
             current.report.nextRecordedDay, onDay = { next ->
             calendar = false

@@ -106,7 +106,8 @@ internal class RouteMapView(context: Context, region: File?) : MapView(context) 
         }
     }
 
-    fun displayHistory(items: List<HistoryItem>, selected: String?, focus: String?, request: Int, select: (String) -> Unit) {
+    fun displayHistory(items: List<HistoryItem>, selected: String?, focus: String?, request: Int,
+        initialPosition: HistoryCoordinate? = null, select: (String) -> Unit) {
         val changed = plottedHistory !== items
         if (changed || historySelection != selected) {
             val replacement = GroupLayer()
@@ -139,8 +140,13 @@ internal class RouteMapView(context: Context, region: File?) : MapView(context) 
         }
         if (changed || fitRequest != request) {
             fitRequest = request
-            val visible = if (focus == null) items else items.filter { it.id == focus }
-            fitBounds(visible.flatMap { it.displayPaths.flatten() }.map(::latLong))
+            if (initialPosition != null) {
+                setCenter(latLong(initialPosition))
+                setZoomLevel(15)
+            } else {
+                val visible = if (focus == null) items else items.filter { it.id == focus }
+                fitBounds(visible.flatMap { it.displayPaths.flatten() }.map(::latLong))
+            }
         }
     }
 

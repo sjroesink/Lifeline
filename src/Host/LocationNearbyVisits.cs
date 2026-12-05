@@ -7,15 +7,15 @@ internal static class LocationNearbyVisits
 {
     internal static bool Contains(LocationSearchCenter center, ActivityCoordinate position) =>
         LocationPlaceNames.Distance(center.Latitude, center.Longitude, position.Latitude, position.Longitude)
-            <= LocationPlaceNames.RadiusMeters;
+            <= center.Radius;
 
     internal static async Task<List<LocationSearch.Row>> Read(LocationSearchCenter center, long start, long end,
         long? beforeMs, string? beforeId, long? searchedFrom, int limit, NpgsqlConnection connection, NpgsqlTransaction tx,
         CancellationToken ct)
     {
-        var areas = LocationPlaceNames.SearchAreas(center.Latitude, center.Longitude).ToArray();
+        var areas = LocationPlaceNames.SearchAreas(center.Latitude, center.Longitude, center.Radius).ToArray();
         // Boxes make the primary search indexable. Apply the spherical radius after resolving corrected positions.
-        var threshold = Math.Pow(Math.Sin(LocationPlaceNames.RadiusMeters / (2 * LocationPlaceNames.EarthRadiusMeters)), 2);
+        var threshold = Math.Pow(Math.Sin(center.Radius / (2 * LocationPlaceNames.EarthRadiusMeters)), 2);
         return (await connection.QueryAsync<LocationSearch.Row>(new CommandDefinition($"""
             WITH areas AS (SELECT box(point(west,south),point(east,north)) AS bounds
                 FROM unnest(@west,@south,@east,@north) AS boxes(west,south,east,north)), google_ids AS (

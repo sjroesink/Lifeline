@@ -6397,6 +6397,8 @@ export interface components {
             latitude: number | string;
             /** Format: double */
             longitude: number | string;
+            /** Format: int32 */
+            radiusMeters?: null | number | string;
         };
         LocationSearchMatch: {
             /** Format: date */
@@ -6438,6 +6440,7 @@ export interface components {
             google: components["schemas"]["GoogleTimelineRecord"][];
             hasLocationCalendar?: boolean;
             hasNearbyVisitSearch?: boolean;
+            hasNearbyVisitSearchRadius?: boolean;
             localBasemap: boolean;
             manualVisits: components["schemas"]["ManualLocationVisit"][];
             navigation?: null | components["schemas"]["LocationDayNavigation"];

@@ -393,20 +393,29 @@ static class GoogleTimelineDeviceChecks
         var visit = new ManualVisitEdit(Guid.NewGuid(), "Fixture manually recorded nearby", start, start, 0, 179.99985);
         (await api.PostAsJsonAsync("location-history/manual-visits", visit)).EnsureSuccessStatusCode();
         var nearby = new LocationSearchQuery(From: date, To: date, Near: new(0, 179.9999));
-        async Task<LocationSearchPage> Search()
+        async Task<LocationSearchPage> Search(LocationSearchQuery query)
         {
-            using var response = await api.PostAsJsonAsync(search, nearby);
+            using var response = await api.PostAsJsonAsync(search, query);
             return (await response.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<LocationSearchPage>())!;
         }
-        var found = (await Search()).Visits;
+        var found = (await Search(nearby)).Visits;
         if (found.Count != 3 || found[0].Name != "Fixture moved inside" || found[1].Name != null ||
             found[1].Id != rows.Single(row => row.PlaceName == null).Id || found[2].Id != $"manual-{visit.Id:N}")
             throw new Exception("A map search must use exact distance across the date line, include unnamed and manual visits, and use corrected positions.");
+        var wider = (await Search(nearby with { Near = new(0, 179.9999, 500) })).Visits;
+        if (wider.Count != 4 || wider.All(visit => visit.Name != "Fixture outside circle") || wider.Any(visit => visit.Name == "Fixture moved outside"))
+            throw new Exception("Widening the radius must find a farther visit across the date line while preserving the upper bound.");
         using (var invalid = await api.PostAsJsonAsync(search, nearby with { Near = new(91, 0) }))
             if (invalid.StatusCode != HttpStatusCode.BadRequest)
                 throw new Exception("Map search rejects invalid coordinates.");
+        foreach (var radius in new[] { 99, 5001 })
+        {
+            using var invalid = await api.PostAsJsonAsync(search, nearby with { Near = new(0, 179.9999, radius) });
+            if (invalid.StatusCode != HttpStatusCode.BadRequest)
+                throw new Exception("Map search rejects a radius outside the supported range.");
+        }
         (await api.PostAsJsonAsync("routes/erase", new RoutePeriod(date, date))).EnsureSuccessStatusCode();
-        if ((await Search()).Visits.Count != 0)
+        if ((await Search(nearby)).Visits.Count != 0)
             throw new Exception("A map search must not rediscover erased visits.");
         Console.WriteLine("OK map search finds unnamed and manual visits, respects position corrections and erasure, and handles the date line");
     }

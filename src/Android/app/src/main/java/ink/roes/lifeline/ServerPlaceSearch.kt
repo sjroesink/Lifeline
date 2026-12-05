@@ -17,6 +17,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import java.io.File
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -24,16 +25,29 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import kotlinx.coroutines.launch
 
-private data class PlaceCriteria(val term: String?, val from: LocalDate?, val to: LocalDate?, val near: HistoryCoordinate?)
+private data class PlaceCriteria(val term: String?, val from: LocalDate?, val to: LocalDate?, val near: HistoryCoordinate?,
+    val radius: Int?)
+
+internal data class PlaceSearchMap(val items: List<HistoryItem>, val region: File?, val supportsRadius: Boolean)
+
+private val radiusLabels = mapOf(100 to R.string.server_location_search_radius_100,
+    500 to R.string.server_location_search_radius_500, 1000 to R.string.server_location_search_radius_1000,
+    5000 to R.string.server_location_search_radius_5000)
 
 @Composable
-internal fun ServerPlaceSearch(phone: PhoneConnection, day: LocalDate, pin: HistoryCoordinate?, onOpen: (PlaceSearchMatch) -> Unit,
+internal fun ServerPlaceSearch(phone: PhoneConnection, day: LocalDate, selectedPin: HistoryCoordinate?, map: PlaceSearchMap?,
+    onOpen: (PlaceSearchMatch) -> Unit,
     onDismiss: () -> Unit, onAccessLost: (ServerLocationState<Nothing>) -> Unit) {
     val context = LocalContext.current
     val focus = LocalFocusManager.current
     val scope = rememberCoroutineScope()
     var term by remember { mutableStateOf("") }
     var usePin by remember { mutableStateOf(false) }
+    var pickedPoint by remember { mutableStateOf<HistoryCoordinate?>(null) }
+    var picking by remember { mutableStateOf(false) }
+    var radius by remember { mutableIntStateOf(100) }
+    var choosingRadius by remember { mutableStateOf(false) }
+    val pin = pickedPoint ?: selectedPin
     val near = pin.takeIf { usePin }
     var from by remember { mutableStateOf<LocalDate?>(null) }
     var to by remember { mutableStateOf<LocalDate?>(null) }
@@ -60,7 +74,7 @@ internal fun ServerPlaceSearch(phone: PhoneConnection, day: LocalDate, pin: Hist
             result = null
         }
         scope.launch {
-            when (val page = loadServerPlaceSearch(phone, criteria.term, criteria.from, criteria.to, cursor, criteria.near)) {
+            when (val page = loadServerPlaceSearch(phone, criteria.term, criteria.from, criteria.to, cursor, criteria.near, criteria.radius)) {
                 is ServerLocationState.Data -> result = page.report.copy(
                     visits = result?.visits.orEmpty() + page.report.visits,
                 )
@@ -74,7 +88,17 @@ internal fun ServerPlaceSearch(phone: PhoneConnection, day: LocalDate, pin: Hist
     }
 
     fun submit() {
-        if (near != null || term.isNotBlank()) search(PlaceCriteria(term.trim().takeIf { near == null }, from, to, near))
+        if (near != null || term.isNotBlank()) search(PlaceCriteria(term.trim().takeIf { near == null }, from, to, near,
+            radius.takeIf { near != null && map?.supportsRadius == true }))
+    }
+
+    if (picking && map != null) {
+        PlaceSearchPinDialog(map, pin, onDismiss = { picking = false }, onChoose = { point ->
+            pickedPoint = point
+            usePin = true
+            picking = false
+        })
+        return
     }
 
     fun selectDate(current: LocalDate?, update: (LocalDate) -> Unit) {
@@ -88,11 +112,16 @@ internal fun ServerPlaceSearch(phone: PhoneConnection, day: LocalDate, pin: Hist
         title = { Text(stringResource(R.string.server_location_search)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (map != null) TextButton(onClick = { focus.clearFocus(); picking = true }, enabled = !busy) {
+                    Text(stringResource(if (pickedPoint == null) R.string.server_location_search_pick_on_map
+                        else R.string.server_location_search_change_map_point))
+                }
                 if (pin != null) Row(Modifier.fillMaxWidth().toggleable(usePin, enabled = !busy, role = Role.Checkbox,
                     onValueChange = { usePin = it }).padding(vertical = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(usePin, onCheckedChange = null, enabled = !busy)
-                    Text(stringResource(R.string.server_location_search_near_pin))
+                    Text(stringResource(if (pickedPoint == null) R.string.server_location_search_near_pin
+                        else R.string.server_location_search_near_map_point))
                 }
                 if (near == null) OutlinedTextField(
                     value = term, onValueChange = { term = it.take(160) }, modifier = Modifier.fillMaxWidth(),
@@ -114,8 +143,21 @@ internal fun ServerPlaceSearch(phone: PhoneConnection, day: LocalDate, pin: Hist
                         Text(stringResource(R.string.server_location_search_dates_clear))
                     }
                 }
-                Text(stringResource(if (near == null) R.string.server_location_recognized_search_hint
-                    else R.string.server_location_search_near_pin_hint), style = MaterialTheme.typography.bodySmall)
+                if (near != null && map?.supportsRadius == true) Box {
+                    TextButton(onClick = { choosingRadius = true }, enabled = !busy) {
+                        Text(stringResource(R.string.server_location_search_radius, stringResource(radiusLabels.getValue(radius))))
+                    }
+                    DropdownMenu(expanded = choosingRadius, onDismissRequest = { choosingRadius = false }) {
+                        radiusLabels.forEach { (meters, label) ->
+                            DropdownMenuItem(text = { Text(stringResource(label)) }, onClick = {
+                                radius = meters
+                                choosingRadius = false
+                            })
+                        }
+                    }
+                }
+                Text(if (near == null) stringResource(R.string.server_location_recognized_search_hint)
+                    else stringResource(R.string.server_location_search_near_pin_hint, radius), style = MaterialTheme.typography.bodySmall)
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 if (error != 0) Text(stringResource(error), color = MaterialTheme.colorScheme.error)
                 result?.let { matches ->
@@ -149,6 +191,29 @@ internal fun ServerPlaceSearch(phone: PhoneConnection, day: LocalDate, pin: Hist
             Button(onClick = ::submit, enabled = (near != null || term.isNotBlank()) && !busy) {
                 Text(stringResource(R.string.server_location_search_submit))
             }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
+    )
+}
+
+@Composable
+private fun PlaceSearchPinDialog(searchMap: PlaceSearchMap, initial: HistoryCoordinate?, onDismiss: () -> Unit,
+    onChoose: (HistoryCoordinate) -> Unit) {
+    var map by remember { mutableStateOf<RouteMapView?>(null) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.server_location_search_pick_on_map)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(R.string.server_location_search_pick_instruction))
+                VisitPinMap(searchMap.items, null, searchMap.region, initial) { map = it }
+                if (searchMap.region == null) Text(stringResource(R.string.map_track_only), style = MaterialTheme.typography.bodySmall)
+            }
+        },
+        confirmButton = {
+            Button(enabled = map != null, onClick = {
+                map?.model?.mapViewPosition?.center?.let { onChoose(HistoryCoordinate(it.latitude, it.longitude)) }
+            }) { Text(stringResource(R.string.server_location_search_use_map_point)) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
     )

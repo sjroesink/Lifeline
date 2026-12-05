@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { ownerApi, requireData } from "./data";
-import { LocationSearch } from "./LocationSearch";
+import { LocationSearch, type PlaceSearchMap } from "./LocationSearch";
 import { LocationCalendar } from "./LocationCalendar";
 import { LocationCorrectionEditor } from "./LocationCorrectionEditor";
 import { LocationVisitNameEditor } from "./LocationVisitNameEditor";
@@ -10,7 +10,6 @@ import {
   locationItemDetails,
   locationItems,
   manualVisitKey,
-  type Coordinate,
   type LocationDay,
   type ManualVisit,
 } from "./locationHistory";
@@ -24,7 +23,7 @@ const navigationDate = new Intl.DateTimeFormat("nl-NL", {
   timeZone: "UTC",
 });
 type VisitTarget = { id: string; day: string };
-type SearchPin = { day: string; point: Coordinate };
+type SearchMapContext = PlaceSearchMap & { day: string };
 
 export function LocationTimeline({
   day,
@@ -34,7 +33,7 @@ export function LocationTimeline({
   chooseDay: (day: string) => void;
 }) {
   const [target, setTarget] = useState<VisitTarget>();
-  const [searchPin, setSearchPin] = useState<SearchPin>();
+  const [searchMap, setSearchMap] = useState<SearchMapContext>();
   const [historyRevision, setHistoryRevision] = useState(0);
   function openVisit(match: VisitTarget) {
     setTarget({ ...match });
@@ -54,7 +53,7 @@ export function LocationTimeline({
       <LocationSearch
         key={historyRevision}
         open={openVisit}
-        pin={searchPin?.day === day ? searchPin.point : undefined}
+        map={searchMap?.day === day ? searchMap : undefined}
       />
       <LocationDayContent
         key={day}
@@ -62,7 +61,7 @@ export function LocationTimeline({
         target={target?.day === day ? target : undefined}
         openVisit={openVisit}
         chooseDay={openDay}
-        setSearchPin={setSearchPin}
+        setSearchMap={setSearchMap}
         historyChanged={(next) => {
           if (next) openVisit(next);
           else setTarget(undefined);
@@ -78,14 +77,14 @@ function LocationDayContent({
   target,
   openVisit,
   chooseDay,
-  setSearchPin,
+  setSearchMap,
   historyChanged,
 }: {
   day: string;
   target?: VisitTarget;
   openVisit: (target: VisitTarget) => void;
   chooseDay: (day: string) => void;
-  setSearchPin: (pin?: SearchPin) => void;
+  setSearchMap: (map?: SearchMapContext) => void;
   historyChanged: (target?: VisitTarget) => void;
 }) {
   const [report, setReport] = useState<LocationDay>();
@@ -146,13 +145,12 @@ function LocationDayContent({
     chosen?.shapes.length === 1 && chosen.shapes[0].length === 1
       ? chosen.shapes[0][0]
       : undefined;
-  const searchPoint =
-    !error && !manualEditor && !editingPosition && report?.hasNearbyVisitSearch
-      ? pin
-      : undefined;
+  const allowMapSearch = !error && !manualEditor && !editingPosition && !!report?.hasNearbyVisitSearch;
+  const localBasemap = !!report?.localBasemap;
+  const supportsRadius = !!report?.hasNearbyVisitSearchRadius;
   useEffect(() => {
-    setSearchPin(searchPoint ? { day, point: searchPoint } : undefined);
-  }, [day, searchPoint, setSearchPin]);
+    setSearchMap(allowMapSearch ? { day, items: markers, pin, selected: chosen?.id, localBasemap, supportsRadius } : undefined);
+  }, [allowMapSearch, day, markers, pin, chosen?.id, localBasemap, supportsRadius, setSearchMap]);
   if (error) return <p role="status">{labels.locationDayFailed}</p>;
   if (report?.day !== day) return null;
   if (manualEditor)

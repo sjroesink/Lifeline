@@ -70,7 +70,8 @@ internal fun ServerVisitPositionEditor(phone: PhoneConnection, day: LocalDate, i
 }
 
 @Composable
-internal fun VisitPinMap(items: List<HistoryItem>, focus: String?, region: File?, onReady: (RouteMapView) -> Unit) {
+internal fun VisitPinMap(items: List<HistoryItem>, focus: String?, region: File?, initialPosition: HistoryCoordinate? = null,
+    onReady: (RouteMapView) -> Unit) {
     val mapDescription = stringResource(R.string.server_location_map)
     Box(Modifier.fillMaxWidth().height(220.dp), contentAlignment = Alignment.Center) {
         AndroidView(
@@ -81,7 +82,7 @@ internal fun VisitPinMap(items: List<HistoryItem>, focus: String?, region: File?
             } },
             modifier = Modifier.fillMaxSize(),
             onRelease = { it.destroyAll() },
-            update = { it.displayHistory(items, focus, focus, 0) {} },
+            update = { it.displayHistory(items, focus, focus, 0, initialPosition) {} },
         )
         Canvas(Modifier.size(24.dp)) {
             val horizontal = Offset(size.width / 2, 0f)

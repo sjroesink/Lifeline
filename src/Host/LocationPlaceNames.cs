@@ -8,7 +8,7 @@ internal readonly record struct PlaceSearchArea(double West, double South, doubl
 
 internal static class LocationPlaceNames
 {
-    internal const double RadiusMeters = 100;
+    internal const int RadiusMeters = 100;
     internal const double EarthRadiusMeters = 6_371_000;
     internal const int MaximumPlaces = 1000;
 
@@ -95,11 +95,11 @@ internal static class LocationPlaceNames
         return match;
     }
 
-    internal static IEnumerable<PlaceSearchArea> SearchAreas(double lat, double lon)
+    internal static IEnumerable<PlaceSearchArea> SearchAreas(double lat, double lon, int radiusMeters = RadiusMeters)
     {
         // Use an enclosing spherical box; the stop still has to pass the exact distance and accuracy checks.
         const double radians = Math.PI / 180;
-        const double angle = (RadiusMeters + 1) / EarthRadiusMeters;
+        var angle = (radiusMeters + 1) / EarthRadiusMeters;
         var south = Math.Max(-90, lat - angle / radians);
         var north = Math.Min(90, lat + angle / radians);
         if (south == -90 || north == 90)

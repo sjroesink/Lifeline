@@ -155,6 +155,7 @@ type Props = {
   localBasemap: boolean;
   selected: string | null;
   focus: { id: string } | null;
+  initialPosition?: Coordinate;
   select: (id: string) => void;
   picker?: {
     save: (coordinate: Coordinate) => void;
@@ -168,6 +169,7 @@ export default function LocationMap({
   localBasemap,
   selected,
   focus,
+  initialPosition,
   select,
   picker,
 }: Props) {
@@ -190,7 +192,7 @@ export default function LocationMap({
 
   useEffect(() => {
     const anchor =
-      items.find((item) => item.shapes.length)?.shapes[0][0][0] ?? 0;
+      initialPosition?.[0] ?? items.find((item) => item.shapes.length)?.shapes[0][0][0] ?? 0;
     if (!target.current) return;
     let active = true;
     const features = items.flatMap((item) =>
@@ -210,10 +212,10 @@ export default function LocationMap({
     for (const feature of features)
       extend(extent, feature.getGeometry()!.getExtent());
 
-    const initialCenter = project([anchor, 0], anchor);
+    const initialCenter = project(initialPosition ?? [anchor, 0], anchor);
     const view = new View({
       center: initialCenter,
-      zoom: 3,
+      zoom: initialPosition ? 15 : 3,
       minZoom: 1,
       maxZoom: 19,
       multiWorld: true,
@@ -260,7 +262,7 @@ export default function LocationMap({
       ],
     });
     runtime.current = { map, overlay, extent };
-    if (!isEmpty(extent))
+    if (!initialPosition && !isEmpty(extent))
       view.fit(extent, { padding: [40, 35, 40, 35], maxZoom: 16 });
     map.on("singleclick", (event) => {
       if (picking) return;
@@ -314,6 +316,7 @@ export default function LocationMap({
           const center = view.getCenter();
           if (
             picking &&
+            !initialPosition &&
             isEmpty(extent) &&
             !map.getView().getInteracting() &&
             view.getZoom() === 3 &&
@@ -342,7 +345,7 @@ export default function LocationMap({
       runtime.current = undefined;
       map.dispose();
     };
-  }, [items, localBasemap, picking]);
+  }, [items, localBasemap, picking, initialPosition]);
 
   useEffect(() => {
     selectedRef.current = selected;

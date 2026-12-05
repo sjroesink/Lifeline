@@ -295,6 +295,10 @@ static class RouteTrackChecks
         if (vicinity.Count != 2 || vicinity[0].Id != recognized.PhoneActivity[1].Id || vicinity[0].Name != null ||
             vicinity[1].Id != match.Id || vicinity[1].Name != knownPlace)
             throw new Exception("Map search finds unnamed phone stops within the circle and preserves available visit names.");
+        await RecordStay(3 * 1440 + 720, 52.003);
+        var wider = await Search(owner, search, areaQuery with { Near = areaQuery.Near! with { RadiusMeters = 500 } });
+        if (wider.Visits.Count != 3 || wider.Visits[0].Name != null || wider.Visits[1].Id != vicinity[0].Id || wider.Visits[2].Id != match.Id)
+            throw new Exception("Widening the map radius also finds farther estimated phone visits in chronological order.");
 
         await RecordStay(2 * 1440 + 600, 52.0005);
         var competingDay = new DateOnly(2026, 4, 7);
@@ -331,7 +335,12 @@ static class RouteTrackChecks
             { Near = new(recognizedPosition.Latitude + 0.0001, recognizedPosition.Longitude), Cursor = nearPage.NextCursor }))
             if (mismatch.StatusCode != HttpStatusCode.BadRequest)
                 throw new Exception("A map cursor is bound to the selected coordinates.");
-        if ((await Search(phone, "/api/mobile/v1/" + search, allNear with { Cursor = nearPage.NextCursor })).Visits.Count < 2)
+        using (var mismatch = await owner.PostAsJsonAsync(search, allNear with
+            { Near = areaQuery.Near! with { RadiusMeters = 500 }, Cursor = nearPage.NextCursor }))
+            if (mismatch.StatusCode != HttpStatusCode.BadRequest)
+                throw new Exception("A map cursor cannot be reused with a wider radius.");
+        if ((await Search(phone, "/api/mobile/v1/" + search, allNear with
+            { Near = areaQuery.Near! with { RadiusMeters = 100 }, Cursor = nearPage.NextCursor })).Visits.Count < 2)
             throw new Exception("Continuing a map search must include older phone stops.");
         var scan = await Search(owner, search, unfiltered);
         if (scan.Visits.Count != 0 || scan.NextCursor == null)

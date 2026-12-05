@@ -101,6 +101,7 @@ internal data class ServerLocationDay(
     val canManageManualVisits: Boolean,
     val canEraseGoogleRecords: Boolean,
     val hasNearbyVisitSearch: Boolean,
+    val hasNearbyVisitSearchRadius: Boolean,
     val previousRecordedDay: LocalDate?,
     val nextRecordedDay: LocalDate?,
 ) {
@@ -205,6 +206,7 @@ internal data class ServerLocationDay(
                 body.optBoolean("canEditLocationCorrections"), body.optBoolean("canEditVisitPosition"),
                 body.optBoolean("canReuseVisitNames"), body.optBoolean("hasLocationCalendar"),
                 body.optBoolean("canManageManualVisits"), body.optBoolean("canEraseGoogleRecords"), body.optBoolean("hasNearbyVisitSearch"),
+                body.optBoolean("hasNearbyVisitSearchRadius"),
                 navigation?.text("previous")?.let(LocalDate::parse)?.takeIf { it < day },
                 navigation?.text("next")?.let(LocalDate::parse)?.takeIf { it > day })
         }
@@ -292,11 +294,12 @@ internal data class PlaceSearchPage(val zone: ZoneId, val visits: List<PlaceSear
 }
 
 internal suspend fun loadServerPlaceSearch(phone: PhoneConnection, term: String?, from: LocalDate?, to: LocalDate?, cursor: String?,
-    near: HistoryCoordinate? = null) =
+    near: HistoryCoordinate? = null, radiusMeters: Int? = null) =
     fetchServerLocation(phone, { origin, token ->
         val criteria = JSONObject().put("term", term).put("from", from?.toString()).put("to", to?.toString())
             .put("cursor", cursor).put("includePhoneNames", true)
-        if (near != null) criteria.put("near", JSONObject().put("latitude", near.latitude).put("longitude", near.longitude))
+        if (near != null) criteria.put("near", JSONObject().put("latitude", near.latitude).put("longitude", near.longitude)
+            .put("radiusMeters", radiusMeters))
         MobileApi.locationSearch(origin, token, criteria)
     }, PlaceSearchPage::read)
 

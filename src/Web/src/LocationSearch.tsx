@@ -1,23 +1,49 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
 import { ownerApi, requireData, writeHeaders } from "./data";
 import type { components } from "./owner-api";
-import type { Coordinate } from "./locationHistory";
+import type { Coordinate, LocationItem } from "./locationHistory";
 import labels from "./locales/nl.json";
 
 type SearchQuery = components["schemas"]["LocationSearchQuery"];
 export type PlaceMatch = components["schemas"]["LocationSearchMatch"];
 type SearchPage = components["schemas"]["LocationSearchPage"];
+const LocationMap = lazy(() => import("./LocationMap"));
+
+export type PlaceSearchMap = {
+  items: LocationItem[];
+  localBasemap: boolean;
+  supportsRadius: boolean;
+  pin?: Coordinate;
+  selected?: string;
+};
 
 export function LocationSearch({
   open,
-  pin,
+  map,
 }: {
   open: (match: PlaceMatch) => void;
-  pin?: Coordinate;
+  map?: PlaceSearchMap;
 }) {
   const [term, setTerm] = useState("");
   const [usePin, setUsePin] = useState(false);
+  const [pickedPoint, setPickedPoint] = useState<Coordinate>();
+  const [picking, setPicking] = useState(false);
+  const [radius, setRadius] = useState(100);
+  const pin = map && (pickedPoint ?? map.pin);
   const near = usePin ? pin : undefined;
+  const selected = map?.selected;
+  const mapFocus = useMemo(
+    () => (!pickedPoint && selected ? { id: selected } : null),
+    [pickedPoint, selected],
+  );
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [query, setQuery] = useState<SearchQuery>();
@@ -69,7 +95,13 @@ export function LocationSearch({
     }
     void search({
       term: near ? null : term.trim(),
-      near: near ? { latitude: near[1], longitude: near[0] } : null,
+      near: near
+        ? {
+            latitude: near[1],
+            longitude: near[0],
+            radiusMeters: map?.supportsRadius ? radius : undefined,
+          }
+        : null,
       from: from || null,
       to: to || null,
     });
@@ -85,64 +117,126 @@ export function LocationSearch({
   return (
     <details className="location-search">
       <summary>{labels.locationSearch}</summary>
-      <form className="location-search-fields" onSubmit={submit}>
-        {pin && (
-          <label className="check location-reuse-option">
-            <input
-              type="checkbox"
-              checked={!!near}
-              onChange={(event) => setUsePin(event.target.checked)}
+      {picking && map ? (
+        <section aria-label={labels.locationSearchPickOnMap}>
+          <p>{labels.locationSearchPickInstruction}</p>
+          <Suspense fallback={<p role="status">{labels.locationMapLoading}</p>}>
+            <LocationMap
+              items={map.items}
+              localBasemap={map.localBasemap}
+              selected={selected ?? null}
+              focus={mapFocus}
+              initialPosition={pickedPoint}
+              select={() => {}}
+              picker={{
+                busy: false,
+                label: labels.locationSearchUseMapPoint,
+                save: (point) => {
+                  setPickedPoint(point);
+                  setUsePin(true);
+                  setPicking(false);
+                },
+              }}
             />
-            {labels.locationSearchNearPin}
-          </label>
-        )}
-        {!near && (
+          </Suspense>
+          <button type="button" onClick={() => setPicking(false)}>
+            {labels.cancel}
+          </button>
+        </section>
+      ) : (
+        <form className="location-search-fields" onSubmit={submit}>
+          {map && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => setPicking(true)}
+            >
+              {pickedPoint
+                ? labels.locationSearchChangeMapPoint
+                : labels.locationSearchPickOnMap}
+            </button>
+          )}
+          {pin && (
+            <label className="check location-reuse-option">
+              <input
+                type="checkbox"
+                checked={!!near}
+                onChange={(event) => setUsePin(event.target.checked)}
+              />
+              {pickedPoint
+                ? labels.locationSearchNearMapPoint
+                : labels.locationSearchNearPin}
+            </label>
+          )}
+          {near && map?.supportsRadius && (
+            <label>
+              {labels.locationSearchRadius}
+              <select
+                value={radius}
+                onChange={(event) => setRadius(Number(event.target.value))}
+              >
+                <option value={100}>{labels.locationSearchRadius100}</option>
+                <option value={500}>{labels.locationSearchRadius500}</option>
+                <option value={1000}>{labels.locationSearchRadius1000}</option>
+                <option value={5000}>{labels.locationSearchRadius5000}</option>
+              </select>
+            </label>
+          )}
+          {!near && (
+            <label>
+              {labels.locationSearchName}
+              <input
+                type="search"
+                autoComplete="off"
+                required
+                maxLength={160}
+                value={term}
+                onChange={(event) => setTerm(event.target.value)}
+              />
+            </label>
+          )}
           <label>
-            {labels.locationSearchName}
+            {labels.locationSearchFrom}
             <input
-              type="search"
-              autoComplete="off"
-              required
-              maxLength={160}
-              value={term}
-              onChange={(event) => setTerm(event.target.value)}
+              type="date"
+              min="1970-01-01"
+              max="9998-12-31"
+              value={from}
+              onChange={(event) => setFrom(event.target.value)}
             />
           </label>
-        )}
-        <label>
-          {labels.locationSearchFrom}
-          <input
-            type="date"
-            min="1970-01-01"
-            max="9998-12-31"
-            value={from}
-            onChange={(event) => setFrom(event.target.value)}
-          />
-        </label>
-        <label>
-          {labels.locationSearchTo}
-          <input
-            type="date"
-            min="1970-01-01"
-            max="9998-12-31"
-            value={to}
-            onChange={(event) => setTo(event.target.value)}
-          />
-        </label>
-        <button type="submit" disabled={(!near && !term.trim()) || busy}>
-          {labels.locationSearchSubmit}
-        </button>
-      </form>
-      <p>
-        {near
-          ? labels.locationSearchNearPinHint
-          : labels.locationRecognizedVisitSearchHint}
-      </p>
+          <label>
+            {labels.locationSearchTo}
+            <input
+              type="date"
+              min="1970-01-01"
+              max="9998-12-31"
+              value={to}
+              onChange={(event) => setTo(event.target.value)}
+            />
+          </label>
+          <button type="submit" disabled={(!near && !term.trim()) || busy}>
+            {labels.locationSearchSubmit}
+          </button>
+        </form>
+      )}
+      {!picking && (
+        <p>
+          {near
+            ? labels.locationSearchNearPinHint.replace(
+                "{radius}",
+                String(map?.supportsRadius ? radius : 100),
+              )
+            : labels.locationRecognizedVisitSearchHint}
+        </p>
+      )}
       {error && <p role="status">{error}</p>}
       {busy && <p role="status">{labels.locationSearchLoading}</p>}
       {report && !report.visits.length && (
         <p role="status">
-          {report.nextCursor ? labels.locationSearchPartial : labels.locationSearchEmpty}
+          {report.nextCursor
+            ? labels.locationSearchPartial
+            : labels.locationSearchEmpty}
         </p>
       )}
       {report && report.visits.length > 0 && (
@@ -167,7 +261,9 @@ export function LocationSearch({
           disabled={busy}
           onClick={() => void search({ ...query, cursor: report.nextCursor })}
         >
-          {report.visits.length ? labels.locationSearchMore : labels.locationSearchContinue}
+          {report.visits.length
+            ? labels.locationSearchMore
+            : labels.locationSearchContinue}
         </button>
       )}
     </details>
