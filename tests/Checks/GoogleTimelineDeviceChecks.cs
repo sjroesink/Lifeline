@@ -368,7 +368,7 @@ static class GoogleTimelineDeviceChecks
         return buffer.ToArray();
     }
 
-    static async Task<GoogleTimelineInventory> Upload(HttpClient api, string operation, byte[] bytes,
+    internal static async Task<GoogleTimelineInventory> Upload(HttpClient api, string operation, byte[] bytes,
         string? digest = null, string mediaType = "application/json")
     {
         using var response = await Send(api, operation, bytes, digest, mediaType);

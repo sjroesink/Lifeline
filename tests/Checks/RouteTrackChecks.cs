@@ -304,7 +304,66 @@ static class RouteTrackChecks
         (await owner.PostAsJsonAsync(names, overrideEdit with { Name = null, Revision = singleVisit.Revision })).EnsureSuccessStatusCode();
         if ((await Search(owner, search, recognizedQuery)).Visits.Single().Id != match.Id)
             throw new Exception("Resetting an explicit override restores recognition.");
-        Console.WriteLine("OK reusable place names support phone returns, uncertainty, overlapping places, explicit overrides and erasures");
+
+        var unfiltered = new LocationSearchQuery(knownPlace, IncludePhoneNames: true);
+        var candidateFixes = Enumerable.Range(40, 26).Select(offset =>
+            Point(offset * 1440 + 600, 52.0001) with { SessionId = Guid.NewGuid() }).ToArray();
+        await send(batch with { RequestId = Guid.NewGuid(), Points = candidateFixes });
+        var scan = await Search(owner, search, unfiltered);
+        if (scan.Visits.Count != 0 || scan.NextCursor == null)
+            throw new Exception("An empty page of nearby single fixes allows continuing to older visits without dates.");
+        var legacy = await Search(phone, "/api/mobile/v1/" + search, unfiltered);
+        if (legacy.Visits.Single().Day != new DateOnly(2026, 4, 4) || legacy.NextCursor != null)
+            throw new Exception("An older Android client can still see the named seed when the modern scan starts on an empty page.");
+        const string mobileFullSearch = "/api/mobile/v1/" + search + "?fullHistory=true";
+        var older = await Search(phone, mobileFullSearch, unfiltered with { Cursor = scan.NextCursor });
+        if (older.Visits.Select(visit => visit.Day).ToArray() is not [var returnDay, var seedDay] ||
+            returnDay != recurringDay || seedDay != new DateOnly(2026, 4, 4) || older.NextCursor != null || older.Visits[0].Id != match.Id)
+            throw new Exception("A private continuation can find both a recognized return and its named seed across a longer history.");
+        using (var mismatched = await owner.PostAsJsonAsync(search, unfiltered with { Cursor = scan.NextCursor, Term = "changed" }))
+            if (mismatched.StatusCode != HttpStatusCode.BadRequest)
+                throw new Exception("A continuation cannot be used with a different search term.");
+
+        var ends = candidateFixes.Select(fix => fix with
+        {
+            Id = Guid.NewGuid(), ObservedAt = fix.ObservedAt + 360_000, ReceivedAt = fix.ReceivedAt + 360_000,
+            ElapsedNanos = fix.ElapsedNanos + 360_000_000_000,
+        }).ToList();
+        var latest = candidateFixes[^1];
+        var additionalSession = Guid.NewGuid();
+        ends.AddRange(new[] { latest, ends[^1] }.Select(fix => fix with
+        {
+            Id = Guid.NewGuid(), SessionId = additionalSession, ObservedAt = fix.ObservedAt + 3_600_000,
+            ReceivedAt = fix.ReceivedAt + 3_600_000, ElapsedNanos = fix.ElapsedNanos + 3_600_000_000_000,
+        }));
+        await send(batch with { RequestId = Guid.NewGuid(), Points = ends.ToArray() });
+        var importBytes = JsonSerializer.SerializeToUtf8Bytes(new { semanticSegments = new[] { new
+        {
+            startTime = DateTimeOffset.FromUnixTimeMilliseconds(latest.ObservedAt),
+            endTime = DateTimeOffset.FromUnixTimeMilliseconds(latest.ObservedAt + 300_000),
+            visit = new { topCandidate = new { name = knownPlace } },
+        } } });
+        var preview = await GoogleTimelineDeviceChecks.Upload(owner, "preview", importBytes);
+        await GoogleTimelineDeviceChecks.Upload(owner, "import", importBytes, preview.Digest);
+        var page = await Search(owner, search, unfiltered);
+        if (page.Visits.Count != 25 || page.NextCursor == null || page.Visits[1].StartMs != page.Visits[2].StartMs ||
+            !LocationSearch.IsPhoneStopId(page.Visits[1].Id) || !LocationSearch.IsVisitId(page.Visits[2].Id))
+            throw new Exception("Recognized phone visits and imports share a stable order even at the same time.");
+        var all = page.Visits.ToList();
+        for (var i = 0; i < 4 && page.NextCursor != null; i++)
+        {
+            page = await Search(phone, mobileFullSearch, unfiltered with { Cursor = page.NextCursor });
+            all.AddRange(page.Visits);
+        }
+        if (page.NextCursor != null || all.Count != 30 || all.DistinctBy(visit => visit.Id).Count() != all.Count ||
+            !all.SequenceEqual(all.OrderByDescending(visit => visit.StartMs).ThenByDescending(visit => visit.Id, StringComparer.Ordinal)))
+            throw new Exception("Long-range pages return every visit exactly once, in descending time and identifier order.");
+        var deletedDay = all[0].Day;
+        (await owner.PostAsJsonAsync("routes/erase", new RoutePeriod(deletedDay, deletedDay))).EnsureSuccessStatusCode();
+        var afterDelete = await Search(owner, search, unfiltered with { From = deletedDay, To = deletedDay });
+        if (afterDelete.Visits.Count != 0 || afterDelete.NextCursor != null)
+            throw new Exception("Erasure removes both imported and recognized visits from the search results.");
+        Console.WriteLine("OK reusable place names support long-range search, partial and mixed pages, uncertain boundaries, overrides and erasures");
     }
 
     internal static void CheckTravelEvidence()

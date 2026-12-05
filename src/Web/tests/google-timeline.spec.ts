@@ -157,7 +157,7 @@ test("the day map makes two unnamed stops, their trip and a measurement gap sele
     .click();
   await report
     .locator(".location-search")
-    .getByRole("button", { name: new RegExp(place) })
+    .getByRole("button", { name: new RegExp(`${place} 24 okt`) })
     .click();
   await expect(page.getByLabel(labels.timelineDate)).toHaveValue(day);
   await expect(
@@ -176,11 +176,41 @@ test("the day map makes two unnamed stops, their trip and a measurement gap sele
   await expect(
     report.locator("button.location-item-body[aria-pressed=true]"),
   ).toContainText(labels.locationKnownPlace);
+  const noisyDays = await page.request.post("/api/mobile/v1/routes/batch", {
+    headers: { ...headers, Authorization: `Bearer ${token}` },
+    data: {
+      requestId: crypto.randomUUID(),
+      installationKey,
+      points: Array.from({ length: 25 }, (_, offset) => {
+        const at = Date.UTC(2003, 10, offset + 1, 8, 30);
+        return {
+          ...points[3],
+          id: crypto.randomUUID(),
+          sessionId: crypto.randomUUID(),
+          observedAt: at,
+          receivedAt: at,
+          gapBefore: true,
+        };
+      }),
+    },
+  });
+  expect(noisyDays.ok()).toBe(true);
   await report.getByLabel(labels.locationSearchFrom).fill("");
   await report.getByLabel(labels.locationSearchTo).fill("");
   await report
     .getByRole("button", { name: labels.locationSearchSubmit, exact: true })
     .click();
+  await expect(report.getByText(labels.locationSearchPartial)).toBeVisible();
+  await expect(report.getByText(labels.locationSearchEmpty, { exact: true })).toHaveCount(0);
+  await report.getByRole("button", { name: labels.locationSearchContinue }).click();
+  await report
+    .locator(".location-search")
+    .getByRole("button", { name: new RegExp(`${place} 28 okt`) })
+    .click();
+  await expect(page.getByLabel(labels.timelineDate)).toHaveValue(returnDay);
+  await expect(
+    report.locator("button.location-item-body[aria-pressed=true]"),
+  ).toContainText(labels.locationKnownPlace);
   await report
     .locator(".location-search")
     .getByRole("button", { name: new RegExp(`${place} 24 okt`) })

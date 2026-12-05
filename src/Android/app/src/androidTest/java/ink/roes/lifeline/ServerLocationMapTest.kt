@@ -85,6 +85,7 @@ class ServerLocationMapTest {
         val expectCorrections = args.getString("expectCorrections") == "true"
         val expectReuse = args.getString("expectReuse") == "true"
         val expectCalendar = args.getString("expectCalendar") == "true"
+        val expectLongSearch = args.getString("expectLongSearch") == "true"
         val instrument = InstrumentationRegistry.getInstrumentation()
         val app = instrument.targetContext
         val phone = PhoneConnection(app)
@@ -153,7 +154,7 @@ class ServerLocationMapTest {
                 val report = runBlocking {
                     withTimeout(20_000) {
                         var result = loadServerLocationDay(phone, day)
-                        while (result == ServerLocationState.Forbidden) {
+                        while (result == ServerLocationState.Forbidden || result == ServerLocationState.Unavailable) {
                             delay(100)
                             result = loadServerLocationDay(phone, day)
                         }
@@ -273,6 +274,26 @@ class ServerLocationMapTest {
                         click(app.getString(R.string.travel_train))
                         click(app.getString(R.string.server_location_correction_save))
                         waitFor(app.getString(R.string.travel_train) + " ·")
+                    }
+                }
+                if (expectLongSearch) {
+                    val place = "Fixture island return"
+                    click(app.getString(R.string.server_location_search))
+                    waitFor(app.getString(R.string.server_location_search_name))
+                    val field = requireNotNull(findNode { it.className == "android.widget.EditText" })
+                    assertTrue(field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply {
+                        putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "ISLAND return")
+                    }))
+                    click(app.getString(R.string.server_location_search_submit))
+                    waitFor(app.getString(R.string.server_location_search_partial))
+                    click(app.getString(R.string.server_location_search_continue))
+                    click(place)
+                    waitFor("$place ·")
+                    val returnDay = LocalDate.of(2000, 6, 5)
+                    waitFor(returnDay.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)))
+                    runBlocking {
+                        val opened = loadServerLocationDay(phone, returnDay) as ServerLocationState.Data
+                        assertTrue(opened.report.intervals.any { it.kind == HistoryKind.PHONE_STOP && it.reusedName == place })
                     }
                 }
                 signal("visible")

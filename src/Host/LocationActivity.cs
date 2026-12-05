@@ -19,7 +19,7 @@ internal static class LocationActivity
 
     internal static IReadOnlyList<LocationActivityInterval> Infer(IReadOnlyList<PhoneLocationPoint> points,
         IReadOnlyList<VisitNameRow> names, IReadOnlyList<TripModeRow> modes, long start, long end,
-        IReadOnlyList<ReusablePlaceName>? reusableNames = null)
+        IReadOnlyList<ReusablePlaceName>? reusableNames = null, bool includeTravel = true)
     {
         var result = new List<LocationActivityInterval>();
         var anchoredNames = names.ToDictionary(x => (x.DeviceId, x.PointId), x => x.Value);
@@ -32,17 +32,17 @@ internal static class LocationActivity
             var sameTrack = previous is not null && previous.DeviceId == point.DeviceId && previous.SessionId == point.SessionId;
             if (!sameTrack || point.GapBefore || !Usable(point))
             {
-                ReadSegment(segment, start, end, anchoredNames, anchoredModes, places, result);
+                ReadSegment(segment, start, end, anchoredNames, anchoredModes, places, result, includeTravel);
                 segment.Clear();
             }
-            if (sameTrack && point.GapBefore && previous is { Mock: false } && !point.Mock &&
+            if (includeTravel && sameTrack && point.GapBefore && previous is { Mock: false } && !point.Mock &&
                 point.ObservedAt > previous.ObservedAt && Overlaps(previous.ObservedAt, point.ObservedAt, start, end))
                 result.Add(new(Key("gap", point), "gap", previous.ObservedAt, point.ObservedAt, []));
             if (Usable(point))
                 segment.Add(point);
             previous = point;
         }
-        ReadSegment(segment, start, end, anchoredNames, anchoredModes, places, result);
+        ReadSegment(segment, start, end, anchoredNames, anchoredModes, places, result, includeTravel);
         var applied = result.Where(item => item.VisitName != null).Select(item => item.VisitName!.Id).ToHashSet();
         foreach (var name in names)
         {
@@ -63,7 +63,7 @@ internal static class LocationActivity
 
     static void ReadSegment(List<PhoneLocationPoint> points, long start, long end,
         IReadOnlyDictionary<(Guid Device, Guid Point), VisitName> names, ILookup<(Guid Device, Guid Point), TripModeRow> modes,
-        IReadOnlyList<ReusablePlaceName> places, List<LocationActivityInterval> result)
+        IReadOnlyList<ReusablePlaceName> places, List<LocationActivityInterval> result, bool includeTravel)
     {
         if (points.Count < 2)
             return;
@@ -106,7 +106,7 @@ internal static class LocationActivity
 
         void AddTrip(int from, int to)
         {
-            if (from >= to || !Overlaps(points[from].ObservedAt, points[to].ObservedAt, start, end))
+            if (!includeTravel || from >= to || !Overlaps(points[from].ObservedAt, points[to].ObservedAt, start, end))
                 return;
             var distance = 0d;
             var displacement = 0d;

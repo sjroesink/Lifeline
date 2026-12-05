@@ -158,6 +158,8 @@
     <string name="server_location_search_to">Tot en met datum</string>
     <string name="server_location_search_dates_clear">Datums wissen</string>
     <string name="server_location_search_more">Meer bezoeken</string>
+    <string name="server_location_search_continue">Verder terug zoeken</string>
+    <string name="server_location_search_partial">In dit deel van de tijdlijn zijn nog geen bezoeken gevonden.</string>
     <string name="server_location_search_empty">Geen bezoeken gevonden.</string>
     <string name="server_location_search_missing">Dit bezoek is niet meer beschikbaar op de gekozen dag.</string>
     <string name="server_location_search_dates_invalid">Kies een einddatum op of na de begindatum.</string>
@@ -172,7 +174,7 @@
     <string name="server_location_calendar_erased">Gegevens gewist</string>
     <string name="server_location_calendar_empty">Geen locatiegegevens</string>
     <string name="server_location_calendar_failed">Locatiedagen opnieuw laden</string>
-    <string name="server_location_recognized_search_hint">Kies een begin- en einddatum, maximaal 31 dagen, om ook herkende telefoonbezoeken te vinden.</string>
+    <string name="server_location_recognized_search_hint">Laat de datums leeg om in je hele tijdlijn te zoeken.</string>
     <string name="server_location_name_save">Plaatsnaam opslaan</string>
     <string name="server_location_name_reset">Oorspronkelijke naam herstellen</string>
     <string name="server_location_name_stale">Dit bezoek is gewijzigd. Vernieuw de tijdlijn en probeer opnieuw.</string>

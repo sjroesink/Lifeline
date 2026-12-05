@@ -16,10 +16,12 @@ internal sealed record LocationSearchPage(string Zone, IReadOnlyList<LocationSea
 internal static class LocationSearch
 {
     const int PageSize = 25;
-    const int PhoneVisitSearchDays = 31;
+    const int CandidateDaysPerPage = 24;
+    const int LegacyPhoneSearchDays = 31;
     const string Path = "/location-history/search";
     sealed record Row(string Id, string Name, long StartMs, long EndMs);
-    sealed record Position(long StartMs, string Id);
+    // A null ID resumes strictly before the first day already checked, even if it had no visits.
+    sealed record Position(long StartMs, string? Id);
 
     internal static void Map(RouteGroupBuilder owner) =>
         owner.MapPost(Path, Search).WithMetadata(new RequestSizeLimitAttribute(8192)).Produces(400);
@@ -32,12 +34,12 @@ internal static class LocationSearch
     {
         await using var connection = await db.OpenConnectionAsync(ct);
         await using var tx = await connection.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
-        var result = await Read(query, zone, protection, connection, tx, ct);
+        var result = await Read(query, true, zone, protection, connection, tx, ct);
         await tx.CommitAsync(ct);
         return result;
     }
 
-    static async Task<IResult> SearchMobile(LocationSearchQuery query, HttpContext context, TimeZoneInfo zone,
+    static async Task<IResult> SearchMobile(LocationSearchQuery query, bool? fullHistory, HttpContext context, TimeZoneInfo zone,
         IDataProtectionProvider protection, NpgsqlDataSource db, CancellationToken ct)
     {
         await using var connection = await db.OpenConnectionAsync(ct);
@@ -45,12 +47,12 @@ internal static class LocationSearch
         var grant = await MobileDevices.Access(context, connection, tx);
         if (grant == null) return Results.Unauthorized();
         if (!grant.LocationHistoryAccess) return Results.StatusCode(403);
-        var result = await Read(query, zone, protection, connection, tx, ct);
+        var result = await Read(query, fullHistory == true, zone, protection, connection, tx, ct);
         await tx.CommitAsync(ct);
         return Results.Ok(result);
     }
 
-    static async Task<LocationSearchPage> Read(LocationSearchQuery query, TimeZoneInfo zone,
+    static async Task<LocationSearchPage> Read(LocationSearchQuery query, bool fullHistory, TimeZoneInfo zone,
         IDataProtectionProvider protection, NpgsqlConnection connection, NpgsqlTransaction tx, CancellationToken ct)
     {
         var term = query.Term?.Trim() ?? "";
@@ -63,6 +65,12 @@ internal static class LocationSearch
         var scope = JsonSerializer.Serialize(new { term, from, to, zone.Id, query.IncludePhoneNames });
         var protector = protection.CreateProtector("location-search-v1", scope);
         var position = query.Cursor == null ? null : Decode(protector, query.Cursor);
+        // Older Android builds only render a continuation after a nonempty page.
+        var legacyRange = query.From != null && query.To != null && to.DayNumber - from.DayNumber < LegacyPhoneSearchDays;
+        var (phoneRows, searchedFrom) = query.IncludePhoneNames && (fullHistory || legacyRange)
+            ? await RecognizedPhoneVisits(term, start, end, position, fullHistory ? CandidateDaysPerPage : LegacyPhoneSearchDays,
+                zone, connection, tx, ct)
+            : (Array.Empty<Row>(), null as long?);
         var rows = (await connection.QueryAsync<Row>(new CommandDefinition($"""
             WITH in_scope AS ({GoogleTimelineImport.ScopedRecords}), matches AS (
                 SELECT g.id,coalesce(n.name,reused.name,g.place_name) AS name,
@@ -84,69 +92,90 @@ internal static class LocationSearch
             )
             SELECT id,name,start_ms AS StartMs,end_ms AS EndMs FROM matches
             WHERE strpos(lower(name),lower(@term)) > 0
-                AND (CAST(@beforeMs AS bigint) IS NULL OR (start_ms,id COLLATE "C") < (@beforeMs,@beforeId))
+                AND (CAST(@searchedFrom AS bigint) IS NULL OR start_ms>=@searchedFrom)
+                AND (CAST(@beforeMs AS bigint) IS NULL OR start_ms<@beforeMs
+                    OR (start_ms=@beforeMs AND id COLLATE "C"<@beforeId))
             ORDER BY start_ms DESC,id COLLATE "C" DESC LIMIT @limit
             """, new { term, start, end, beforeMs = position?.StartMs, beforeId = position?.Id,
-                limit = PageSize + 1, query.IncludePhoneNames }, tx, cancellationToken: ct))).AsList();
-        if (query.IncludePhoneNames && query.From != null && query.To != null && to.DayNumber - from.DayNumber < PhoneVisitSearchDays)
+                limit = PageSize + 1, query.IncludePhoneNames, searchedFrom }, tx, cancellationToken: ct))).AsList();
+        var matches = rows.Concat(phoneRows).OrderByDescending(row => row.StartMs).ThenByDescending(row => row.Id, StringComparer.Ordinal)
+            .Take(PageSize).Select(row =>
         {
-            rows.AddRange(await RecognizedPhoneVisits(term, from, to, start, end, position, zone, connection, tx, ct));
-            rows = rows.OrderByDescending(row => row.StartMs).ThenByDescending(row => row.Id, StringComparer.Ordinal).ToList();
-        }
-        var matches = rows.Take(PageSize).Select(row =>
-        {
-            var insideRange = DateTimeOffset.FromUnixTimeMilliseconds(Math.Max(row.StartMs, start));
-            var day = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(insideRange, zone).Date);
-            return new LocationSearchMatch(row.Id, row.Name, day, row.StartMs, row.EndMs);
+            return new LocationSearchMatch(row.Id, row.Name, DayAt(Math.Max(row.StartMs, start), zone), row.StartMs, row.EndMs);
         }).ToArray();
-        var cursor = rows.Count > PageSize
-            ? protector.Protect(JsonSerializer.Serialize(new Position(matches[^1].StartMs, matches[^1].Id)))
-            : null;
-        return new(zone.Id, matches, cursor);
+        var next = rows.Count + phoneRows.Length > PageSize ? new Position(matches[^1].StartMs, matches[^1].Id)
+            : searchedFrom is { } boundary ? new Position(boundary, null) : null;
+        return new(zone.Id, matches, next != null ? protector.Protect(JsonSerializer.Serialize(next)) : null);
     }
 
-    static async Task<IReadOnlyList<Row>> RecognizedPhoneVisits(string term, DateOnly from, DateOnly to, long start, long end,
-        Position? position, TimeZoneInfo zone, NpgsqlConnection c, NpgsqlTransaction tx, CancellationToken ct)
+    static DateOnly DayAt(long at, TimeZoneInfo zone) =>
+        DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTimeOffset.FromUnixTimeMilliseconds(at), zone).Date);
+
+    static async Task<(Row[] Rows, long? SearchedFrom)> RecognizedPhoneVisits(string term, long start, long end,
+        Position? position, int dayLimit, TimeZoneInfo zone, NpgsqlConnection c, NpgsqlTransaction tx, CancellationToken ct)
     {
-        var places = await LocationPlaceNames.Read(end, c, tx, ct);
-        var latitudes = places.Where(place => place.Latitude != null && place.Name.Contains(term, StringComparison.OrdinalIgnoreCase))
-            .Select(place => place.Latitude!.Value).Distinct().ToArray();
-        if (places.Count > LocationPlaceNames.MaximumPlaces || latitudes.Length == 0)
-            return [];
+        var upper = end;
+        if (position != null)
+        {
+            var day = DayAt(Math.Max(position.StartMs, start), zone);
+            // A result cursor can leave more visits on the same day. Keep its full trace for inference.
+            upper = position.Id == null ? position.StartMs : RouteTracks.Bounds(day, day, zone).End;
+        }
+        if (upper <= start) return ([], null);
+        var places = await LocationPlaceNames.Read(upper, c, tx, ct);
+        if (places.Count > LocationPlaceNames.MaximumPlaces) return ([], null);
+        var areas = places.Where(place => place.Latitude != null && place.Longitude != null &&
+                place.Name.Contains(term, StringComparison.OrdinalIgnoreCase))
+            .SelectMany(place => LocationPlaceNames.SearchAreas(place.Latitude!.Value, place.Longitude!.Value)
+                .Select(area => (Area: area, place.AfterMs)))
+            .GroupBy(item => item.Area).Select(group => (Area: group.Key, AfterMs: group.Min(item => item.AfterMs))).ToArray();
+        if (areas.Length == 0) return ([], null);
 
         var timezone = TimeZoneInfo.TryConvertWindowsIdToIanaId(zone.Id, out var iana) ? iana : zone.Id;
-        // A 100 m match always falls within 0.001° of the saved latitude. Corrections can move further.
-        var candidateDays = await c.QueryAsync<long>(new CommandDefinition("""
-            WITH candidate AS (
-                SELECT observed_ms AS at_ms FROM route_points
-                WHERE observed_ms>=@start AND observed_ms<@end AND NOT mock AND accuracy_meters<=50
-                    AND EXISTS (SELECT FROM unnest(@latitudes) lat WHERE latitude BETWEEN lat-0.001 AND lat+0.001)
+        var candidateDays = (await c.QueryAsync<long>(new CommandDefinition("""
+            WITH areas AS (SELECT box(point(west,south),point(east,north)) AS bounds, active_ms
+                FROM unnest(@west,@south,@east,@north,@active) AS boxes(west,south,east,north,active_ms)), candidate AS (
+                SELECT p.observed_ms AS at_ms FROM areas a JOIN route_points p
+                    ON point(p.longitude,p.latitude)<@a.bounds
+                WHERE p.observed_ms>=greatest(@start,a.active_ms) AND p.observed_ms<@upper
+                    AND NOT p.mock AND p.accuracy_meters BETWEEN 0 AND 50
                 UNION ALL
-                SELECT greatest(coalesce(arrival_ms,start_ms),@start) FROM location_visit_names
-                WHERE point_id IS NOT NULL AND name IS NULL AND corrected_latitude IS NOT NULL
-                    AND coalesce(arrival_ms,start_ms)<@end
-                    AND greatest(coalesce(departure_ms,end_ms),coalesce(arrival_ms,start_ms)+1)>@start
+                SELECT greatest(coalesce(n.arrival_ms,n.start_ms),@start) FROM location_visit_names n
+                JOIN route_points p ON p.device_id=n.device_id AND p.id=n.point_id
+                WHERE n.name IS NULL AND (n.corrected_latitude IS NOT NULL OR n.arrival_ms IS NOT NULL)
+                    AND coalesce(n.arrival_ms,n.start_ms)<@upper
+                    AND greatest(coalesce(n.departure_ms,n.end_ms),coalesce(n.arrival_ms,n.start_ms)+1)>@start
+                    AND EXISTS (SELECT FROM areas a WHERE coalesce(n.arrival_ms,n.start_ms)>=a.active_ms AND
+                        point(coalesce(n.corrected_longitude,p.longitude),coalesce(n.corrected_latitude,p.latitude))<@a.bounds)
             )
             SELECT min(at_ms) FROM candidate GROUP BY (to_timestamp(at_ms/1000.0) AT TIME ZONE @timezone)::date
-            """, new { start, end, latitudes, timezone }, tx, cancellationToken: ct));
-        DateOnly DayAt(long at) => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTimeOffset.FromUnixTimeMilliseconds(at), zone).Date);
+            ORDER BY min(at_ms) DESC LIMIT @limit
+            """, new { start, upper, timezone, limit = dayLimit + 1,
+                west = areas.Select(item => item.Area.West).ToArray(), south = areas.Select(item => item.Area.South).ToArray(),
+                east = areas.Select(item => item.Area.East).ToArray(), north = areas.Select(item => item.Area.North).ToArray(),
+                active = areas.Select(item => item.AfterMs).ToArray() },
+            tx, cancellationToken: ct))).Select(at => DayAt(at, zone)).Distinct().ToArray();
         var matches = new Dictionary<string, Row>();
-        foreach (var day in candidateDays.Select(DayAt).Distinct())
+        foreach (var day in candidateDays.Take(dayLimit))
         {
-            if (day < from || day > to) continue;
-            var report = await LocationTimeline.Read(day, null, zone, false, false, false, c, tx, ct, places);
-            foreach (var stop in report.PhoneActivity)
+            foreach (var stop in await LocationTimeline.ReadPhoneStops(day, zone, places, c, tx, ct))
             {
                 if (stop.ReusedName is not { } name || !name.Contains(term, StringComparison.OrdinalIgnoreCase)) continue;
                 var at = stop.VisitName?.ArrivalMs ?? stop.StartMs;
                 var until = stop.VisitName?.DepartureMs ?? stop.EndMs;
-                if (at >= end || Math.Max(until, at + 1) <= start || DayAt(Math.Max(at, start)) != day) continue;
+                if (at >= end || Math.Max(until, at + 1) <= start || DayAt(Math.Max(at, start), zone) != day) continue;
                 if (position != null && (at > position.StartMs ||
                     (at == position.StartMs && StringComparer.Ordinal.Compare(stop.Id, position.Id) >= 0))) continue;
                 matches.TryAdd(stop.Id, new(stop.Id, name, at, until));
             }
         }
-        return matches.Values.ToArray();
+        long? searchedFrom = null;
+        if (candidateDays.Length > dayLimit)
+        {
+            var oldest = candidateDays[dayLimit - 1];
+            searchedFrom = RouteTracks.Bounds(oldest, oldest, zone).Start;
+        }
+        return (matches.Values.ToArray(), searchedFrom);
     }
 
     static Position Decode(IDataProtector protector, string cursor)
@@ -157,7 +186,7 @@ internal static class LocationSearch
             {
                 var position = JsonSerializer.Deserialize<Position>(protector.Unprotect(cursor));
                 if (position != null && position.StartMs >= 0 &&
-                    (IsVisitId(position.Id) || IsPhoneStopId(position.Id) || LocationVisitNames.IsNameId(position.Id)))
+                    (position.Id == null || IsVisitId(position.Id) || IsPhoneStopId(position.Id) || LocationVisitNames.IsNameId(position.Id)))
                     return position;
             }
             catch (CryptographicException) { }

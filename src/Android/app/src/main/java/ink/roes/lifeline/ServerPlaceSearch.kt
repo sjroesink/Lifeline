@@ -107,7 +107,8 @@ internal fun ServerPlaceSearch(phone: PhoneConnection, day: LocalDate, onOpen: (
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 if (error != 0) Text(stringResource(error), color = MaterialTheme.colorScheme.error)
                 result?.let { matches ->
-                    if (matches.visits.isEmpty()) Text(stringResource(R.string.server_location_search_empty))
+                    if (matches.visits.isEmpty()) Text(stringResource(if (matches.nextCursor == null)
+                        R.string.server_location_search_empty else R.string.server_location_search_partial))
                     else LazyColumn(Modifier.fillMaxWidth().heightIn(max = 200.dp),
                         verticalArrangement = Arrangement.spacedBy(5.dp)) {
                         items(matches.visits, key = { it.id }) { match ->
@@ -119,12 +120,13 @@ internal fun ServerPlaceSearch(phone: PhoneConnection, day: LocalDate, onOpen: (
                                 }
                             }
                         }
-                        val cursor = matches.nextCursor
-                        val criteria = submitted
-                        if (cursor != null && criteria != null) item {
-                            TextButton(onClick = { search(criteria, cursor) }, enabled = !busy) {
-                                Text(stringResource(R.string.server_location_search_more))
-                            }
+                    }
+                    val cursor = matches.nextCursor
+                    val criteria = submitted
+                    if (cursor != null && criteria != null) {
+                        TextButton(onClick = { search(criteria, cursor) }, enabled = !busy) {
+                            Text(stringResource(if (matches.visits.isEmpty()) R.string.server_location_search_continue
+                                else R.string.server_location_search_more))
                         }
                     }
                 }

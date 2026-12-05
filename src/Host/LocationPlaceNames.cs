@@ -4,10 +4,12 @@ using Npgsql;
 namespace Life;
 
 internal sealed record ReusablePlaceName(string Name, long AfterMs, string? PlaceId, double? Latitude, double? Longitude);
+internal readonly record struct PlaceSearchArea(double West, double South, double East, double North);
 
 internal static class LocationPlaceNames
 {
     const double RadiusMeters = 100;
+    const double EarthRadiusMeters = 6_371_000;
     internal const int MaximumPlaces = 1000;
 
     internal static async Task<IReadOnlyList<ReusablePlaceName>> Read(long end,
@@ -93,6 +95,26 @@ internal static class LocationPlaceNames
         return match;
     }
 
+    internal static IEnumerable<PlaceSearchArea> SearchAreas(double lat, double lon)
+    {
+        // Use an enclosing spherical box; the stop still has to pass the exact distance and accuracy checks.
+        const double radians = Math.PI / 180;
+        const double angle = (RadiusMeters + 1) / EarthRadiusMeters;
+        var south = Math.Max(-90, lat - angle / radians);
+        var north = Math.Min(90, lat + angle / radians);
+        if (south == -90 || north == 90)
+        {
+            yield return new(-180, south, 180, north);
+            yield break;
+        }
+        var delta = Math.Asin(Math.Sin(angle) / Math.Cos(lat * radians)) / radians;
+        var west = lon - delta;
+        var east = lon + delta;
+        yield return new(Math.Max(-180, west), south, Math.Min(180, east), north);
+        if (west < -180) yield return new(west + 360, south, 180, north);
+        if (east > 180) yield return new(-180, south, east - 360, north);
+    }
+
     internal static double Distance(double lat1, double lon1, double lat2, double lon2)
     {
         const double radians = Math.PI / 180;
@@ -100,6 +122,6 @@ internal static class LocationPlaceNames
         var longitude = Math.Sin((lon2 - lon1) * radians / 2);
         var a = latitude * latitude + longitude * longitude *
             Math.Cos(lat1 * radians) * Math.Cos(lat2 * radians);
-        return 12_742_000 * Math.Asin(Math.Sqrt(Math.Clamp(a, 0, 1)));
+        return 2 * EarthRadiusMeters * Math.Asin(Math.Sqrt(Math.Clamp(a, 0, 1)));
     }
 }

@@ -115,7 +115,9 @@ export function LocationSearch({
       {error && <p role="status">{error}</p>}
       {busy && <p role="status">{labels.locationSearchLoading}</p>}
       {report && !report.visits.length && (
-        <p role="status">{labels.locationSearchEmpty}</p>
+        <p role="status">
+          {report.nextCursor ? labels.locationSearchPartial : labels.locationSearchEmpty}
+        </p>
       )}
       {report && report.visits.length > 0 && (
         <ol className="location-items">
@@ -139,7 +141,7 @@ export function LocationSearch({
           disabled={busy}
           onClick={() => void search({ ...query, cursor: report.nextCursor })}
         >
-          {labels.locationSearchMore}
+          {report.visits.length ? labels.locationSearchMore : labels.locationSearchContinue}
         </button>
       )}
     </details>

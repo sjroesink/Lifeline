@@ -68,12 +68,50 @@ internal static class LocationTimeline
 
     internal static async Task<LocationTimelineDay> Read(DateOnly day, string? visit, TimeZoneInfo zone,
         bool localBasemap, bool canEditNames, bool canEditCorrections,
-        NpgsqlConnection c, NpgsqlTransaction tx, CancellationToken ct, IReadOnlyList<ReusablePlaceName>? reusableNames = null)
+        NpgsqlConnection c, NpgsqlTransaction tx, CancellationToken ct)
     {
         if (visit != null && !LocationSearch.IsVisitId(visit) && !LocationSearch.IsPhoneStopId(visit) && !LocationVisitNames.IsNameId(visit))
             throw new ArgumentException("Invalid visit identifier.");
         var (start, end) = RouteTracks.Bounds(day, day, zone);
         var google = await GoogleTimelineImport.ReadDay(day, zone, start, end, c, tx, ct, visit);
+        var (phones, truncated) = await ReadPhones(start, end, c, tx, ct);
+        var phone = new List<PhoneLocationPoint>();
+        var previousInDay = false;
+        foreach (var point in phones)
+        {
+            if (point.ObservedAt < start || point.ObservedAt >= end)
+            {
+                previousInDay = false;
+                continue;
+            }
+            phone.Add(previousInDay ? point : point with { GapBefore = true });
+            previousInDay = true;
+        }
+        var names = await LocationVisitNames.PhoneNames(start - ContextMs, end + ContextMs, c, tx, ct);
+        var modes = await LocationTripModes.PhoneModes(start - ContextMs, end + ContextMs, c, tx, ct);
+        var places = await LocationPlaceNames.Read(end, c, tx, ct);
+        var placeOverflow = places.Count > LocationPlaceNames.MaximumPlaces;
+        if (placeOverflow) places = [];
+        return new(day, zone.Id, localBasemap, places.Count == 0 ? google.Records : google.Records
+                .Select(row => row with { ReusedName = LocationPlaceNames.Imported(row, places) }).ToArray(),
+            phone.Count > MaxPhonePoints ? phone.Take(MaxPhonePoints).Select(point => point with { GapBefore = true }).ToArray() : phone,
+            LocationActivity.Infer(truncated ? [] : phones, names, modes, start, end, places),
+            google.Truncated || truncated || placeOverflow,
+            canEditNames, canEditCorrections);
+    }
+
+    internal static async Task<IReadOnlyList<LocationActivityInterval>> ReadPhoneStops(DateOnly day, TimeZoneInfo zone,
+        IReadOnlyList<ReusablePlaceName> places, NpgsqlConnection c, NpgsqlTransaction tx, CancellationToken ct)
+    {
+        var (start, end) = RouteTracks.Bounds(day, day, zone);
+        var (phones, truncated) = await ReadPhones(start, end, c, tx, ct);
+        var names = await LocationVisitNames.PhoneNames(start - ContextMs, end + ContextMs, c, tx, ct);
+        return LocationActivity.Infer(truncated ? [] : phones, names, [], start, end, places, includeTravel: false);
+    }
+
+    static async Task<(IReadOnlyList<PhoneLocationPoint> Points, bool Truncated)> ReadPhones(long start, long end,
+        NpgsqlConnection c, NpgsqlTransaction tx, CancellationToken ct)
+    {
         var phones = (await c.QueryAsync<PhoneLocationPoint>(new CommandDefinition("""
             WITH in_day AS MATERIALIZED (
                 SELECT * FROM route_points WHERE observed_ms>=@start AND observed_ms<@end
@@ -104,36 +142,17 @@ internal static class LocationTimeline
             FROM ordered ORDER BY device_id,session_id,elapsed_nanos,id
             """, new { start, end, earliest = start - ContextMs, latest = end + ContextMs,
                 limit = MaxPhonePoints + 1, contextLimit = MaxContextPoints + 1 }, tx, cancellationToken: ct))).AsList();
-        var phone = new List<PhoneLocationPoint>();
-        PhoneLocationPoint? previousInDay = null;
         var before = 0;
         var after = 0;
+        var during = 0;
         foreach (var point in phones)
         {
-            if (point.ObservedAt < start || point.ObservedAt >= end)
-            {
-                if (point.ObservedAt < start) before++;
-                else after++;
-                previousInDay = null;
-                continue;
-            }
-            phone.Add(previousInDay is null ? point with { GapBefore = true } : point);
-            previousInDay = point;
+            if (point.ObservedAt < start) before++;
+            else if (point.ObservedAt >= end) after++;
+            else during++;
         }
         // A cap can drop points out of acquisition order after a clock reversal. Use points only in that case.
-        var dayTruncated = phone.Count > MaxPhonePoints;
-        var truncated = dayTruncated || before > MaxContextPoints || after > MaxContextPoints;
-        var names = await LocationVisitNames.PhoneNames(start - ContextMs, end + ContextMs, c, tx, ct);
-        var modes = await LocationTripModes.PhoneModes(start - ContextMs, end + ContextMs, c, tx, ct);
-        var places = reusableNames ?? await LocationPlaceNames.Read(end, c, tx, ct);
-        var placeOverflow = places.Count > LocationPlaceNames.MaximumPlaces;
-        if (placeOverflow) places = [];
-        return new(day, zone.Id, localBasemap, places.Count == 0 ? google.Records : google.Records
-                .Select(row => row with { ReusedName = LocationPlaceNames.Imported(row, places) }).ToArray(),
-            dayTruncated ? phone.Take(MaxPhonePoints).Select(point => point with { GapBefore = true }).ToArray() : phone,
-            LocationActivity.Infer(truncated ? [] : phones, names, modes, start, end, places),
-            google.Truncated || truncated || placeOverflow,
-            canEditNames, canEditCorrections);
+        return (phones, during > MaxPhonePoints || before > MaxContextPoints || after > MaxContextPoints);
     }
 
     static FileInfo BasemapFile(IConfiguration cfg) => new(cfg["BASEMAP_FILE"] is { Length: > 0 } path ? path : "/maps/basemap.pmtiles");
