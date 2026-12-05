@@ -39,6 +39,7 @@ export type LocationItem = {
   travelEstimate?: components["schemas"]["LocationTravelEstimate"];
   sourceStart?: number;
   sourceEnd?: number;
+  sourceOffsets?: [start: number, end: number];
   sourcePosition?: Coordinate;
   reusedName?: string;
   canReuseName?: boolean;
@@ -51,6 +52,127 @@ const estimatedModes = new Map(Object.entries(labels.locationEstimatedModes));
 
 export function estimatedModeLabel(mode: string | null | undefined) {
   return estimatedModes.get(mode ?? "") ?? labels.locationEstimatedModeUnknown;
+}
+
+function offsets(
+  start: number | string | null | undefined,
+  end: typeof start,
+): [number, number] | undefined {
+  if (start == null || end == null) return;
+  const first = Number(start);
+  const last = Number(end);
+  if (
+    [first, last].every(
+      (value) => Number.isInteger(value) && Math.abs(value) <= 840,
+    )
+  )
+    return [first, last];
+}
+
+const sourceDate = new Intl.DateTimeFormat("nl-NL", {
+  timeZone: "UTC",
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+});
+const sourceClock = new Intl.DateTimeFormat("nl-NL", {
+  timeZone: "UTC",
+  hour: "2-digit",
+  minute: "2-digit",
+});
+const sourceSeconds = new Intl.DateTimeFormat("nl-NL", {
+  timeZone: "UTC",
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+});
+
+function offsetSuffix(offset: number) {
+  const absolute = Math.abs(offset);
+  const hours = String(Math.floor(absolute / 60)).padStart(2, "0");
+  const minutes = String(absolute % 60).padStart(2, "0");
+  return offset === 0 ? "" : `${offset < 0 ? "-" : "+"}${hours}:${minutes}`;
+}
+
+function sourceTime(ms: number, offset: number, seconds = false) {
+  const wallTime = ms + offset * 60_000;
+  const clock = seconds ? sourceSeconds : sourceClock;
+  return `${sourceDate.format(wallTime)}, ${clock.format(wallTime)} UTC${offsetSuffix(offset)}`;
+}
+
+function elapsed(ms: number) {
+  const seconds = Math.floor(ms / 1000);
+  if (ms > 0 && seconds === 0) return labels.locationDurationSubsecond;
+  if (seconds < 60)
+    return labels.locationDurationSeconds.replace("{value}", String(seconds));
+  const minutes = Math.floor(seconds / 60);
+  const hours = Math.floor(minutes / 60);
+  const minuteLabel = labels.locationDurationMinutes.replace(
+    "{value}",
+    String(minutes % 60),
+  );
+  if (hours === 0) return minuteLabel;
+  const hourLabel = labels.locationDurationHours.replace(
+    "{value}",
+    String(hours),
+  );
+  return minutes % 60 === 0 ? hourLabel : `${hourLabel} ${minuteLabel}`;
+}
+
+const durationLabels: Partial<Record<LocationKind, string>> = {
+  visit: labels.locationStayDuration,
+  "manual-visit": labels.locationStayDuration,
+  "phone-stop": labels.locationStayDuration,
+  "google-trip": labels.locationTripDuration,
+  "phone-trip": labels.locationTrackDuration,
+};
+
+export function locationItemDetails(
+  item: LocationItem,
+  timelineClock: Intl.DateTimeFormat,
+) {
+  const details: string[] = [];
+  const durationLabel =
+    item.kind === "phone-stop" && item.visitName?.arrivalMs == null
+      ? labels.locationPhoneObservedWindow
+      : durationLabels[item.kind];
+  if (item.kind === "manual-visit" && item.start === item.end)
+    details.push(labels.locationDepartureUnknown);
+  else if (durationLabel && item.end >= item.start)
+    details.push(
+      durationLabel.replace("{duration}", elapsed(item.end - item.start)),
+    );
+
+  if (
+    item.sourceOffsets &&
+    item.sourceStart != null &&
+    item.sourceEnd != null
+  ) {
+    const [first, last] = item.sourceOffsets;
+    const reportOffset = (ms: number) =>
+      timelineClock
+        .formatToParts(ms)
+        .find((part) => part.type === "timeZoneName")?.value;
+    if (
+      `GMT${offsetSuffix(first)}` !== reportOffset(item.sourceStart) ||
+      `GMT${offsetSuffix(last)}` !== reportOffset(item.sourceEnd)
+    ) {
+      const start = sourceTime(item.sourceStart, first);
+      const end = sourceTime(item.sourceEnd, last);
+      const window =
+        item.sourceStart === item.sourceEnd && first === last
+          ? start
+          : start === end
+            ? `${sourceTime(item.sourceStart, first, true)} – ${sourceTime(item.sourceEnd, last, true)}`
+            : `${start} – ${end}`;
+      const label =
+        item.kind === "visit" || item.kind === "google-trip"
+          ? labels.locationGoogleSourceTimes
+          : labels.locationPhoneSourceTimes;
+      details.push(label.replace("{window}", window));
+    }
+  }
+  return details;
 }
 
 function coordinate(
@@ -195,6 +317,7 @@ export function locationItems(report: LocationDay) {
         sourceMode: row.category,
         sourceStart: at,
         sourceEnd: Number(row.endMs),
+        sourceOffsets: offsets(row.startOffsetMinutes, row.endOffsetMinutes),
         sourcePosition: visit ? position : undefined,
       });
     }
@@ -264,6 +387,10 @@ export function locationItems(report: LocationDay) {
       travelEstimate,
       sourceStart: Number(activity.startMs),
       sourceEnd: Number(activity.endMs),
+      sourceOffsets: offsets(
+        activity.startOffsetMinutes,
+        activity.endOffsetMinutes,
+      ),
       shapes: corrected ? [[corrected]] : path.length ? [path] : [],
       sourcePosition: kind === "stop" ? path[0] : undefined,
       arrivalAfter:

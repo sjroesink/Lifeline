@@ -13,6 +13,8 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -137,6 +139,8 @@ private fun ColumnScope.ServerLocationContent(report: ServerLocationDay, region:
     var target by remember(report, visit) { mutableStateOf(initial?.id?.takeIf { initial.displayPaths.isNotEmpty() }) }
     var fit by remember(report) { mutableIntStateOf(0) }
     val plotted = remember(report) { (report.intervals + report.positions).filter { it.displayPaths.isNotEmpty() } }
+    val list = rememberLazyListState()
+    var listFocusRequest by remember(report) { mutableIntStateOf(0) }
     val selectedItem = (report.intervals + report.positions).firstOrNull { it.id == selected }
     var editing by remember(report, selected) { mutableStateOf(false) }
     var correcting by remember(report, selected) { mutableStateOf(false) }
@@ -190,12 +194,16 @@ private fun ColumnScope.ServerLocationContent(report: ServerLocationDay, region:
                 } },
                 modifier = Modifier.weight(1.25f).fillMaxWidth().clipToBounds(),
                 onRelease = { it.destroyAll() },
-                update = { it.displayHistory(plotted, selected, target, fit) { id -> selected = id } },
+                update = { it.displayHistory(plotted, selected, target, fit) { id ->
+                    selected = id
+                    listFocusRequest++
+                } },
             )
         }
     }
     if (selectedItem != null) {
-        Text("${selectedItem.title()} · ${selectedItem.times(report.zone)}", Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+        val caption = listOfNotNull(selectedItem.title(), selectedItem.times(report.zone), locationDurationText(selectedItem))
+        Text(caption.joinToString(" · "), Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
         key(selectedItem.id) {
             FlowRow(Modifier.padding(horizontal = 8.dp)) {
@@ -239,11 +247,14 @@ private fun ColumnScope.ServerLocationContent(report: ServerLocationDay, region:
         Modifier.padding(horizontal = 16.dp, vertical = 3.dp), style = MaterialTheme.typography.bodySmall)
 
     if (report.intervals.isNotEmpty()) {
-        val list = rememberLazyListState()
-        LaunchedEffect(initial) {
-            if (initial != null) list.scrollToItem(report.intervals.indexOf(initial))
+        val listDescription = stringResource(R.string.server_location_event_list)
+        LaunchedEffect(initial, listFocusRequest) {
+            val requested = if (listFocusRequest == 0) initial?.id else selected
+            val index = report.intervals.indexOfFirst { item -> item.id == requested }
+            if (index >= 0) list.scrollToItem(index)
         }
-        LazyColumn(Modifier.fillMaxWidth().weight(1f), state = list, contentPadding = PaddingValues(12.dp),
+        LazyColumn(Modifier.fillMaxWidth().weight(1f).semantics { contentDescription = listDescription },
+            state = list, contentPadding = PaddingValues(12.dp),
             verticalArrangement = Arrangement.spacedBy(7.dp)) {
             items(report.intervals, key = { it.id }) { item ->
                 val focus: () -> Unit = {
@@ -291,10 +302,8 @@ private fun TimelineItem(item: HistoryItem, zone: ZoneId) {
         if (item.visitName?.arrivalMs != null)
             Text(stringResource(R.string.server_location_original_times, historyTimes(item.startMs, item.endMs, zone)),
                 style = MaterialTheme.typography.labelSmall)
-        if (item.kind == HistoryKind.PHONE_STOP && item.visitName?.arrivalMs == null) {
-            Text(stringResource(R.string.server_location_observed_window, (item.endMs - item.startMs) / 60_000),
-                style = MaterialTheme.typography.labelSmall)
-        }
+        for (detail in locationTimeDetails(item, zone))
+            Text(detail, style = MaterialTheme.typography.labelSmall)
         item.arrivalAfterMs?.takeIf { item.visitName?.arrivalMs == null }?.let {
             Text(stringResource(R.string.server_location_arrival, historyTimes(it, item.startMs, zone)),
                 style = MaterialTheme.typography.labelSmall)

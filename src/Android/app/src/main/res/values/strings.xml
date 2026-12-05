@@ -156,6 +156,7 @@
     <string name="server_location_empty">Geen locatiegegevens op deze dag.</string>
     <string name="server_location_truncated">Een deel van de locatiegegevens van deze dag valt buiten dit overzicht.</string>
     <string name="server_location_map">Kaart met bezochte plekken en routes</string>
+    <string name="server_location_event_list">Lijst met bezoeken en routes</string>
     <string name="server_location_fit">Toon alle locaties</string>
     <string name="server_location_search">Plek zoeken</string>
     <string name="server_location_search_name">Plaatsnaam</string>
@@ -222,7 +223,15 @@
     <string name="server_location_travel_mixed">Verplaatsing met meerdere vervoerswijzen</string>
     <string name="server_location_travel_vehicle">Gemotoriseerd vervoer</string>
     <string name="server_location_travel_estimate_truncated">Dit overzicht toont de eerste 64 deeltrajecten.</string>
-    <string name="server_location_observed_window">%1$d min tussen eerste en laatste meting</string>
+    <string name="server_location_observed_window">%1$s tussen eerste en laatste meting</string>
+    <string name="server_location_stay_duration">Verblijfsduur · %1$s</string>
+    <string name="server_location_trip_duration">Reisduur · %1$s</string>
+    <string name="server_location_track_duration">Duur van het getoonde traject · %1$s</string>
+    <string name="server_location_departure_unknown">Vertrektijd onbekend</string>
+    <string name="server_location_subsecond">Minder dan 1 sec</string>
+    <string name="server_location_duration_hours">%1$d uur</string>
+    <string name="server_location_google_source_times">Tijden in Google-export · %1$s</string>
+    <string name="server_location_phone_source_times">Toesteltijden · %1$s</string>
     <string name="server_location_arrival">Aankomst tussen %1$s</string>
     <string name="server_location_departure">Vertrek tussen %1$s</string>
     <string name="server_location_google">Google-import</string>

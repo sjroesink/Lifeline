@@ -6,6 +6,7 @@ import { LocationCorrectionEditor } from "./LocationCorrectionEditor";
 import { LocationVisitNameEditor } from "./LocationVisitNameEditor";
 import {
   estimatedModeLabel,
+  locationItemDetails,
   locationItems,
   manualVisitKey,
   type LocationDay,
@@ -167,6 +168,11 @@ function LocationDayContent({
     ...clockOptions,
     second: "2-digit",
   });
+  const timelineClock = new Intl.DateTimeFormat("en", {
+    timeZone: report.zone,
+    timeZoneName: "longOffset",
+    hour: "numeric",
+  });
   const chosen = [...items, ...fixes].find((item) => item.id === selected);
   const pin =
     chosen?.shapes.length === 1 && chosen.shapes[0].length === 1
@@ -240,6 +246,11 @@ function LocationDayContent({
                 · {pin[1].toFixed(5)}, {pin[0].toFixed(5)}
               </small>
             )}
+            {locationItemDetails(chosen, timelineClock).map((detail) => (
+              <span className="location-selection-detail" key={detail}>
+                {detail}
+              </span>
+            ))}
           </p>
         )}
       </div>
@@ -312,6 +323,9 @@ function LocationDayContent({
                   <small>{item.source}</small>
                 </span>
                 <span>{displayTime(item.start, item.end)}</span>
+                {locationItemDetails(item, timelineClock).map((detail) => (
+                  <small key={detail}>{detail}</small>
+                ))}
                 {item.reusedName && <small>{labels.locationKnownPlace}</small>}
                 {(item.visitName?.arrivalMs != null ||
                   item.visitName?.position ||
@@ -332,15 +346,6 @@ function LocationDayContent({
                       {labels.locationOriginalTimes.replace(
                         "{window}",
                         displayTime(item.sourceStart, item.sourceEnd),
-                      )}
-                    </small>
-                  )}
-                {item.kind === "phone-stop" &&
-                  item.visitName?.arrivalMs == null && (
-                    <small>
-                      {labels.locationPhoneObservedWindow.replace(
-                        "{minutes}",
-                        String(Math.floor((item.end - item.start) / 60000)),
                       )}
                     </small>
                   )}

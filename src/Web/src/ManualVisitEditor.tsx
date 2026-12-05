@@ -41,7 +41,9 @@ export default function ManualVisitEditor({
   );
   const [departure, setDeparture] = useState(() =>
     momentAt(
-      visit ? new Date(Number(visit.endMs)).toISOString() : null,
+      visit && Number(visit.endMs) > Number(visit.startMs)
+        ? new Date(Number(visit.endMs)).toISOString()
+        : null,
       timeZone,
     ),
   );

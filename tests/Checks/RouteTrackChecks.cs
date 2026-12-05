@@ -127,7 +127,7 @@ static class RouteTrackChecks
 
         var samples = new[]
         {
-            Point(-12, 52), Point(-6, 52.0001), Point(1, 52.0001), Point(2, 52.004),
+            Point(-12, 52) with { Zone = "Europe/London" }, Point(-6, 52.0001), Point(1, 52.0001), Point(2, 52.004),
             Point(4, 52.009), Point(10, 52.0091), Point(16, 52.0091),
             Point(20, 52.017, gap: true), Point(26, 52.017, accuracy: 85), Point(32, 52.017, mock: true),
         };
@@ -146,6 +146,9 @@ static class RouteTrackChecks
             second.DepartureBeforeMs is not null || trip.Path.Count != 3 || trip.DistanceMeters is not > 500 ||
             gap.StartMs != At(16) || gap.EndMs != At(20) || gap.Path.Count != 0 || gap.TravelEstimate != null)
             throw new Exception("Only continuous accurate samples should support a location or time estimate.");
+        if (first.StartOffsetMinutes != 60 || first.EndOffsetMinutes != 120 ||
+            trip.StartOffsetMinutes != 120 || trip.EndOffsetMinutes != 120 || gap.StartOffsetMinutes != null)
+            throw new Exception("The actual device offsets travel with interval endpoints and do not invent evidence for gaps.");
         if (trip.TravelEstimate is not { Mode: "CYCLING", Mixed: false, Version: 1, Legs: [{ Mode: "CYCLING" }] })
             throw new Exception("The cycling estimate requires continuous, unambiguous displacement.");
         var previousDay = (await owner.GetFromJsonAsync<LocationTimelineDay>(reportPath + "2026-04-04"))!;

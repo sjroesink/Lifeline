@@ -78,11 +78,14 @@ internal data class HistoryItem(
     val hasKnownPlaceId: Boolean = false,
     val travelEstimate: TravelEstimateInfo? = null,
     val manualVersion: ManualVisitVersion? = null,
+    val sourceOffsets: SourceOffsets? = null,
 ) {
     val displayStart get() = visitName?.arrivalMs ?: startMs
     val displayEnd get() = visitName?.departureMs ?: endMs
     val displayPaths get() = visitName?.position?.let { listOf(listOf(it)) } ?: paths
 }
+
+internal data class SourceOffsets(val start: Int, val end: Int)
 
 internal data class ServerLocationDay(
     val zone: ZoneId,
@@ -133,7 +136,8 @@ internal data class ServerLocationDay(
                     "visit" -> intervals += HistoryItem("visit-$id", HistoryKind.VISIT, start, end,
                         listOfNotNull(point?.let(::listOf)), name = row.text("placeName"), visitId = id,
                         visitName = row.optJSONObject("visitName")?.let(VisitNameInfo::read),
-                        reusedName = row.text("reusedName"), hasKnownPlaceId = row.text("placeId") != null)
+                        reusedName = row.text("reusedName"), hasKnownPlaceId = row.text("placeId") != null,
+                        sourceOffsets = row.offsets())
                     "trip" -> {
                         val shape = split(row.optJSONObject("routeEvidence")?.objects("waypoints") ?: emptySequence(),
                             { it.optJSONObject("position")?.coordinate() }, { it.optBoolean("gapBefore") })
@@ -142,7 +146,7 @@ internal data class ServerLocationDay(
                             shape + listOfNotNull(point, endPoint).map(::listOf), category = row.text("category"),
                             distanceMeters = row.optDouble("distanceMeters").takeIf { it.isFinite() && it >= 0 },
                             untimed = shape.isNotEmpty(), tripId = id,
-                            tripMode = row.optJSONObject("tripMode")?.let(TripModeInfo::read))
+                            tripMode = row.optJSONObject("tripMode")?.let(TripModeInfo::read), sourceOffsets = row.offsets())
                     }
                     "path" -> {
                         val track = row.text("trackId")
@@ -187,7 +191,8 @@ internal data class ServerLocationDay(
                     tripId = id.takeIf { kind == HistoryKind.PHONE_TRIP },
                     tripMode = row.optJSONObject("tripMode")?.let(TripModeInfo::read),
                     reusedName = row.text("reusedName"),
-                    travelEstimate = row.optJSONObject("travelEstimate")?.let(TravelEstimateInfo::read))
+                    travelEstimate = row.optJSONObject("travelEstimate")?.let(TravelEstimateInfo::read),
+                    sourceOffsets = row.offsets())
             }
             return ServerLocationDay(zone, intervals.sortedWith(compareBy(HistoryItem::displayStart, HistoryItem::id)),
                 positions, body.optBoolean("truncated"), body.optBoolean("canEditVisitNames"),
@@ -219,6 +224,11 @@ internal data class ServerLocationDay(
         }
         private fun JSONObject.text(key: String) = (opt(key) as? String)?.takeIf(String::isNotBlank)
         private fun JSONObject.millis(key: String) = optLong(key, -1).takeIf { it in 0..253402300799999L }
+        private fun JSONObject.offsets(): SourceOffsets? {
+            val first = optString("startOffsetMinutes").toIntOrNull()?.takeIf { it in -840..840 } ?: return null
+            val last = optString("endOffsetMinutes").toIntOrNull()?.takeIf { it in -840..840 } ?: return null
+            return SourceOffsets(first, last)
+        }
         private fun JSONObject.coordinate(latitude: String = "latitude", longitude: String = "longitude"): HistoryCoordinate? {
             val lat = optDouble(latitude)
             val lon = optDouble(longitude)

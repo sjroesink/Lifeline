@@ -16,8 +16,10 @@ import java.io.ByteArrayInputStream
 import java.security.KeyStore
 import java.security.cert.CertificateFactory
 import java.time.LocalDate
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import java.util.Locale
 import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLContext
 import javax.net.ssl.TrustManagerFactory
@@ -29,6 +31,7 @@ import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.mapsforge.core.model.LatLong
 import org.mapsforge.map.layer.GroupLayer
 import org.mapsforge.map.layer.overlay.FixedPixelCircle
 import org.mapsforge.map.layer.overlay.Polyline
@@ -41,6 +44,7 @@ class ServerLocationMapTest {
         val report = ServerLocationDay.read(day, JSONObject("""
             {"day":"2024-10-27","zone":"Europe/Amsterdam","google":[
               {"id":"a","kind":"trip","startMs":1729988000000,"endMs":1729988120000,
+               "startOffsetMinutes":-300,"endOffsetMinutes":60,
                "latitude":52,"longitude":5,"endLatitude":52.01,"endLongitude":5.01},
               {"id":"b","kind":"trip","startMs":1729988200000,"endMs":1729988300000,
                "category":"IN_TRAIN","routeEvidence":{"waypoints":[
@@ -62,6 +66,11 @@ class ServerLocationMapTest {
         """))
         assertEquals("Europe/Amsterdam", report.zone.id)
         assertEquals(listOf(1, 1), report.intervals.single { it.id == "trip-a" }.paths.map { it.size })
+        val trip = report.intervals.single { it.id == "trip-a" }
+        assertEquals(SourceOffsets(-300, 60), trip.sourceOffsets)
+        val clocks = requireNotNull(trip.sourceTimes(ZoneId.of("Europe/Amsterdam"), Locale.UK))
+        assertTrue(clocks.contains("26 Oct 2024") && clocks.contains("27 Oct 2024") &&
+            clocks.contains("UTC-05:00") && clocks.endsWith("UTC+01:00"))
         val inferred = report.intervals.single { it.id == "trip-b" }
         assertTrue(inferred.untimed)
         assertEquals(2, inferred.paths.single().size)
@@ -265,21 +274,37 @@ class ServerLocationMapTest {
                         assertTrue(reloaded.report.intervals.none { it.name?.startsWith(title) == true })
                     }
                 }
+                if (args.getString("expectClockDetails") == "true") {
+                    val elapsed = app.getString(R.string.server_location_duration_hours, 1) + " " +
+                        app.getString(R.string.duration_minutes, 5)
+                    waitFor(app.getString(R.string.server_location_stay_duration, elapsed))
+                    waitFor(app.getString(R.string.server_location_google_source_times, "").trim())
+                }
                 click("Fixture meeting point")
                 if (args.getString("expectActivities") == "true") {
                     val cycle = app.getString(R.string.travel_cycle)
-                    val scrollForward = AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
-                    repeat(5) {
-                        if (find(cycle) == null) {
-                            val list = requireNotNull(findNode { node ->
-                                node.isScrollable && node.actionList.any { it.id == scrollForward }
-                            })
-                            assertTrue(list.performAction(scrollForward))
-                            SystemClock.sleep(250)
-                        }
+                    val trip = report.intervals.single { it.kind == HistoryKind.PHONE_TRIP && it.travelEstimate?.mode == "CYCLING" }
+                    click(app.getString(R.string.server_location_fit))
+                    instrument.waitForIdleSync()
+                    lateinit var tap: Pair<Float, Float>
+                    scenario.onActivity { activity ->
+                        val map = requireNotNull(mapView(activity.window.decorView))
+                        val point = trip.displayPaths.single()[1]
+                        val pixel = requireNotNull(map.mapViewProjection.toPixels(LatLong(point.latitude, point.longitude)))
+                        assertTrue(pixel.x in 0.0..map.width.toDouble() && pixel.y in 0.0..map.height.toDouble())
+                        val origin = IntArray(2).also(map::getLocationOnScreen)
+                        tap = (pixel.x + origin[0]).toFloat() to (pixel.y + origin[1]).toFloat()
                     }
-                    click(cycle)
+                    val time = SystemClock.uptimeMillis()
+                    for (action in intArrayOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+                        val event = MotionEvent.obtain(time, SystemClock.uptimeMillis(), action, tap.first, tap.second, 0)
+                        event.source = InputDevice.SOURCE_TOUCHSCREEN
+                        try { assertTrue(instrument.uiAutomation.injectInputEvent(event, true)) }
+                        finally { event.recycle() }
+                    }
                     waitFor("$cycle ·")
+                    val minutes = (trip.displayEnd - trip.displayStart) / 60_000
+                    waitFor(app.getString(R.string.server_location_track_duration, app.getString(R.string.duration_minutes, minutes)))
                     click(app.getString(R.string.server_location_travel_estimate))
                     waitFor("· $cycle")
                     click(app.getString(R.string.map_done))

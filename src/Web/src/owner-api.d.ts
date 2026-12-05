@@ -6085,12 +6085,16 @@ export interface components {
             distanceMeters?: null | number | string;
             /** Format: int64 */
             endMs: number | string;
+            /** Format: int32 */
+            endOffsetMinutes?: null | number | string;
             id: string;
             kind: string;
             path: components["schemas"]["ActivityCoordinate"][];
             reusedName?: null | string;
             /** Format: int64 */
             startMs: number | string;
+            /** Format: int32 */
+            startOffsetMinutes?: null | number | string;
             travelEstimate?: null | components["schemas"]["LocationTravelEstimate"];
             tripMode?: null | components["schemas"]["TripMode"];
             visitName?: null | components["schemas"]["VisitName"];

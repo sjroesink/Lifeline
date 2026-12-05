@@ -8,7 +8,9 @@ internal sealed record LocationActivityInterval(string Id, string Kind, long Sta
     IReadOnlyList<ActivityCoordinate> Path, long? ArrivalAfterMs = null, long? DepartureBeforeMs = null,
     double? DistanceMeters = null, VisitName? VisitName = null, TripMode? TripMode = null,
     [property: JsonIgnore] Guid? EndPointId = null, string? ReusedName = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] LocationTravelEstimate? TravelEstimate = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] LocationTravelEstimate? TravelEstimate = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? StartOffsetMinutes = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? EndOffsetMinutes = null);
 
 internal static class LocationActivity
 {
@@ -97,7 +99,8 @@ internal static class LocationActivity
                     result.Add(new(Key("stop", anchor), "stop", anchor.ObservedAt, points[last].ObservedAt,
                         [Position(best)], first > 0 ? points[first - 1].ObservedAt : null,
                         next < points.Count ? points[next].ObservedAt : null, VisitName: label,
-                        ReusedName: LocationPlaceNames.Observed(points, first, last, label, places)));
+                        ReusedName: LocationPlaceNames.Observed(points, first, last, label, places),
+                        StartOffsetMinutes: Offset(anchor), EndOffsetMinutes: Offset(points[last])));
                 tripStart = last;
             }
             first = next;
@@ -130,7 +133,8 @@ internal static class LocationActivity
                 }
             result.Add(new(Key("trip", points[from]), "trip", points[from].ObservedAt, points[to].ObservedAt,
                 points.Skip(from).Take(to - from + 1).Select(Position).ToArray(), DistanceMeters: distance,
-                TripMode: mode, EndPointId: points[to].Id, TravelEstimate: LocationTravelEstimate.From(points, from, to)));
+                TripMode: mode, EndPointId: points[to].Id, TravelEstimate: LocationTravelEstimate.From(points, from, to),
+                StartOffsetMinutes: Offset(points[from]), EndOffsetMinutes: Offset(points[to])));
         }
     }
 
@@ -138,6 +142,10 @@ internal static class LocationActivity
     static bool Usable(PhoneLocationPoint point) => !point.Mock && point.AccuracyMeters is >= 0 and <= MaximumAccuracyMeters;
     static string Key(string kind, PhoneLocationPoint point) => $"{kind}-{point.DeviceId:N}-{point.Id:N}";
     static ActivityCoordinate Position(PhoneLocationPoint point) => new(point.Latitude, point.Longitude);
+    static int? Offset(PhoneLocationPoint point) =>
+        point.Zone != null && TimeZoneInfo.TryFindSystemTimeZoneById(point.Zone, out var zone)
+            ? (int)zone.GetUtcOffset(DateTimeOffset.FromUnixTimeMilliseconds(point.ObservedAt)).TotalMinutes
+            : null;
 
     static double Distance(PhoneLocationPoint left, PhoneLocationPoint right) =>
         LocationPlaceNames.Distance(left.Latitude, left.Longitude, right.Latitude, right.Longitude);

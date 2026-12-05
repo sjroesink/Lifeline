@@ -359,6 +359,8 @@ The preview identifies exact duplicates and conflicting visits or trips with the
 
 Open **Tijdlijn** and select a day. **Locatietijdlijn** combines imported visits and trips with synchronized phone tracks in time order. Select a list item to center the map, or tap a marker or line to see its time and source. An imported trip with endpoints alone shows two markers. Estimated Takeout waypoints without times per point use a dashed line. Phone tracks break at detected gaps and across erasures.
 
+Both clients group days in the timeline time zone. If the Google export timestamps or the phone's timestamps use different offsets, the visit or trip also shows those source times. Durations use elapsed time across midnight and clock changes. An estimated phone stop shows the time between its first and last fix, and a manual visit with no departure shows **Vertrektijd onbekend**.
+
 Open **Locatiekalender** in the web timeline or tap the calendar icon on the Android **Lifeline-server** map to find days with location history. The markers identify Google data, phone measurements and erasures in the shared timeline time zone. Tap a date to open its map. The marks indicate available evidence and the day view shows the details.
 
 On the web, choose **Bezoek toevoegen** on any day to record a missed visit. Enter the place name and arrival time, supply a departure time if known, and choose the pin on the map. Web and Android show **Handmatig bezoek** on the map, in the calendar and in **Plek zoeken**. Select the visit on the web to edit it or erase it. Portable archive version 15 preserves manual visits and their deletions. A later erasure also applies when restoring an older archive.

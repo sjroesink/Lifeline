@@ -82,6 +82,7 @@
 .location-calendar .google { background: #7051a9; }
 .location-calendar .phone { background: #176451; }
 .location-calendar .manual { background: #8a671b; }
+.location-selection-detail { display: block; font-size: .85em; }
 .manual-visit-editor { display: grid; gap: .75rem; }
 .manual-visit-actions { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
 .location-calendar .erased { background: #b2431d; }

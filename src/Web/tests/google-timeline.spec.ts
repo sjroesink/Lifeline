@@ -1,6 +1,12 @@
 import { test, expect } from "./owner";
 import labels from "../src/locales/nl.json" with { type: "json" };
 
+const hoursAndMinutes = (hours: number, minutes: number) =>
+  labels.locationDurationHours.replace("{value}", String(hours)) + " " +
+  labels.locationDurationMinutes.replace("{value}", String(minutes));
+const googleSourceTimes = labels.locationGoogleSourceTimes.replace("{window}", "").trim();
+const phoneSourceTimes = labels.locationPhoneSourceTimes.replace("{window}", "").trim();
+
 test("the owner adds, finds, edits and erases a missed visit on the map", async ({
   page,
 }) => {
@@ -32,6 +38,7 @@ test("the owner adds, finds, edits and erases a missed visit on the map", async 
     .getByRole("button", { name: new RegExp(name) });
   await expect(row).toContainText(labels.locationManualVisit);
   await expect(row).toContainText("10:15");
+  await expect(row).toContainText(labels.locationStayDuration.replace("{duration}", hoursAndMinutes(1, 30)));
   await expect(row).toHaveAttribute("aria-pressed", "true");
   await report
     .getByRole("button", { name: labels.locationCalendar, exact: true })
@@ -48,8 +55,10 @@ test("the owner adds, finds, edits and erases a missed visit on the map", async 
     name: labels.locationEditManualVisit,
   });
   await edit.getByLabel(labels.locationSearchName).fill(name + " updated");
+  await edit.getByLabel(new RegExp(labels.locationDepartureTime)).fill("");
   await edit.getByRole("button", { name: labels.save, exact: true }).click();
   await expect(row).toContainText("updated");
+  await expect(row).toContainText(labels.locationDepartureUnknown);
 
   await page.getByLabel(labels.timelineDate).fill("2001-08-15");
   await report.getByText(labels.locationSearch, { exact: true }).click();
@@ -64,6 +73,7 @@ test("the owner adds, finds, edits and erases a missed visit on the map", async 
   await report
     .getByRole("button", { name: labels.locationEditManualVisit })
     .click();
+  await expect(edit.getByLabel(new RegExp(labels.locationDepartureTime))).toHaveValue("");
   await edit
     .getByRole("button", { name: labels.locationDeleteManualVisit })
     .click();
@@ -120,7 +130,7 @@ test("the day map makes two unnamed stops, their trip and a measurement gap sele
     provider: "fixture",
     precisePermission: true,
     gapBefore: index === 5,
-    zone: "Europe/Amsterdam",
+    zone: index <= 1 ? "Europe/London" : "Europe/Amsterdam",
     mock: false,
   }));
   const uploaded = await page.request.post("/api/mobile/v1/routes/batch", {
@@ -169,8 +179,11 @@ test("the day map makes two unnamed stops, their trip and a measurement gap sele
   });
   await expect(stops).toHaveCount(2);
   await expect(stops.first()).toContainText(
-    labels.locationPhoneObservedWindow.replace("{minutes}", "6"),
+    labels.locationPhoneObservedWindow.replace("{duration}", labels.locationDurationMinutes.replace("{value}", "6")),
   );
+  await expect(stops.first()).toContainText(phoneSourceTimes);
+  await expect(stops.first()).toContainText("09:30 UTC+01:00");
+  await expect(stops.last()).not.toContainText(phoneSourceTimes);
   await expect(stops.last()).toContainText(/Aankomst tussen .*10:38.*10:40/);
   const trip = report.getByRole("button", {
     name: new RegExp(labels.locationEstimatedModes.CYCLING),
@@ -388,8 +401,8 @@ test("the owner imports Google Timeline and selects it alongside a synced phone 
             },
           },
           {
-            startTime: `${day}T02:25:00+01:00`,
-            endTime: `${day}T03:00:00+01:00`,
+            startTime: `${day}T01:25:00Z`,
+            endTime: `${day}T04:00:00+01:00`,
             activity: {
               distanceMeters: 3000,
               topCandidate: { type: "IN_TRAIN" },
@@ -494,6 +507,12 @@ test("the owner imports Google Timeline and selects it alongside a synced phone 
       .getByRole("listitem")
       .filter({ hasText: labels.googleTravelModes.IN_TRAIN }),
   ).toContainText("3 km");
+  await expect(visit).toContainText(labels.locationStayDuration.replace("{duration}", hoursAndMinutes(1, 15)));
+  await expect(visit).not.toContainText(googleSourceTimes);
+  const trip = report.getByRole("listitem").filter({ hasText: labels.googleTravelModes.IN_TRAIN });
+  await expect(trip).toContainText(labels.locationTripDuration.replace("{duration}", hoursAndMinutes(1, 35)));
+  await expect(trip).toContainText(googleSourceTimes);
+  await expect(trip).toContainText(/01:25 UTC .*04:00 UTC\+01:00/);
   const map = report.getByRole("region", { name: labels.locationMap });
   await expect(map.locator("canvas").first()).toBeVisible();
   if (process.env.LIFE_TEST_BASEMAP === "1") {

@@ -7,7 +7,7 @@ namespace Life;
 
 internal sealed record PhoneLocationPoint(Guid Id, Guid DeviceId, Guid SessionId, long ObservedAt,
     double Latitude, double Longitude, float? AccuracyMeters, bool GapBefore, bool Mock,
-    [property: JsonIgnore] long ElapsedNanos = 0);
+    [property: JsonIgnore] long ElapsedNanos = 0, [property: JsonIgnore] string? Zone = null);
 
 internal sealed record LocationTimelineDay(DateOnly Day, string Zone, bool LocalBasemap,
     IReadOnlyList<GoogleTimelineRecord> Google, IReadOnlyList<PhoneLocationPoint> Phone,
@@ -143,7 +143,7 @@ internal static class LocationTimeline
                     OR abs(observed_ms-previous-(elapsed_nanos-previous_elapsed)/1000000)>5000
                     OR observed_ms-previous>(greatest(previous_interval,interval_seconds)*2+30)*1000 OR EXISTS (
                     SELECT FROM erased_route_periods e WHERE e.start_ms<observed_ms AND e.end_ms>previous
-                )) AS GapBefore,mock,elapsed_nanos AS ElapsedNanos
+                )) AS GapBefore,mock,elapsed_nanos AS ElapsedNanos,zone
             FROM ordered ORDER BY device_id,session_id,elapsed_nanos,id
             """, new { start, end, earliest = start - ContextMs, latest = end + ContextMs,
                 limit = MaxPhonePoints + 1, contextLimit = MaxContextPoints + 1 }, tx, cancellationToken: ct))).AsList();
