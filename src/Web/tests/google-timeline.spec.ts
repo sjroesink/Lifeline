@@ -399,7 +399,39 @@ test("the owner imports Google Timeline and selects it alongside a synced phone 
     "true",
   );
   await expect(phoneRoute).toHaveAttribute("aria-pressed", "false");
-  await page.getByLabel(labels.timelineDate).fill("2003-10-27");
+  await report
+    .getByRole("button", { name: labels.locationCalendar, exact: true })
+    .click();
+  const calendar = report.getByRole("region", {
+    name: labels.locationCalendar,
+    exact: true,
+  });
+  const jointDay = new RegExp(
+    `26 oktober 2003, ${labels.locationGoogle}, ${labels.locationCalendarPhone}`,
+  );
+  await expect(
+    calendar.getByRole("button", { name: jointDay }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await calendar
+    .getByRole("button", { name: labels.locationCalendarNext })
+    .click();
+  await expect(
+    calendar.getByRole("group", { name: "november 2003" }),
+  ).toBeVisible();
+  await expect(
+    calendar.getByRole("button", {
+      name: new RegExp(`26 november 2003, ${labels.locationCalendarEmpty}`),
+    }),
+  ).toBeVisible();
+  await calendar
+    .getByRole("button", { name: labels.locationCalendarPrevious })
+    .click();
+  await calendar
+    .getByRole("button", {
+      name: new RegExp(`27 oktober 2003, ${labels.locationCalendarEmpty}`),
+    })
+    .click();
+  await expect(page.getByLabel(labels.timelineDate)).toHaveValue("2003-10-27");
   await expect(report.getByText(labels.locationDayEmpty)).toBeVisible();
   await report.getByText(labels.locationSearch, { exact: true }).click();
   await report.getByLabel(labels.locationSearchName).fill("RAILWAY station");
@@ -428,6 +460,24 @@ test("the owner imports Google Timeline and selects it alongside a synced phone 
     panel.getByRole("button", { name: labels.googleConfirm }),
   ).toBeDisabled();
   await expect(await records()).toHaveLength(2);
+  const erased = await page.request.post("/api/v1/routes/erase", {
+    headers,
+    data: { from: day, to: day },
+  });
+  expect(erased.ok()).toBe(true);
+  await page
+    .getByRole("button", { name: labels.timeline, exact: true })
+    .click();
+  await page.getByLabel(labels.timelineDate).fill(day);
+  await report
+    .getByRole("button", { name: labels.locationCalendar, exact: true })
+    .click();
+  await expect(
+    calendar.getByRole("button", {
+      name: new RegExp(`26 oktober 2003, ${labels.locationCalendarErased}`),
+    }),
+  ).toBeVisible();
+  await expect(calendar.getByRole("button", { name: jointDay })).toHaveCount(0);
 });
 
 test("the owner previews a Takeout month and reads its route evidence by day", async ({

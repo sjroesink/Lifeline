@@ -3546,6 +3546,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/location-history/month": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query: {
+                    month: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LocationCalendarMonth"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Owner sign-in required. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/location-history/search": {
         parameters: {
             query?: never;
@@ -5824,6 +5875,19 @@ export interface components {
             tripMode?: null | components["schemas"]["TripMode"];
             visitName?: null | components["schemas"]["VisitName"];
         };
+        LocationCalendarDay: {
+            /** Format: int32 */
+            day: number | string;
+            erased: boolean;
+            google: boolean;
+            phone: boolean;
+        };
+        LocationCalendarMonth: {
+            days: components["schemas"]["LocationCalendarDay"][];
+            /** Format: date */
+            month: string;
+            zone: string;
+        };
         LocationHistoryAccess: {
             enabled: boolean;
         };
@@ -5860,6 +5924,7 @@ export interface components {
             /** Format: date */
             day: string;
             google: components["schemas"]["GoogleTimelineRecord"][];
+            hasLocationCalendar?: boolean;
             localBasemap: boolean;
             phone: components["schemas"]["PhoneLocationPoint"][];
             phoneActivity: components["schemas"]["LocationActivityInterval"][];

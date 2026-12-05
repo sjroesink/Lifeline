@@ -217,6 +217,7 @@ static class GoogleTimelineDeviceChecks
         if (matches.Count != 2 || matches[0].Day != new DateOnly(2002, 1, 13))
             throw new Exception("Place search finds later visits to the same explicit Google place.");
         await CheckRepeatedGoogleVisit(api, "Fixture retained alias");
+        await CheckMonth(api);
         Console.WriteLine("OK private place search matches literal names, pages by visit and opens a calendar day across midnight");
     }
 
@@ -300,6 +301,7 @@ static class GoogleTimelineDeviceChecks
             { Name: "Fixture retained alias", ArrivalMs: not null, Position: { Latitude: 51.9, Longitude: 5.2 }, ReuseName: true } alias)
             throw new Exception("Portable restore must retain the visit's own name, position and corrected times.");
         await CheckRepeatedGoogleVisit(api, "Fixture retained alias");
+        await CheckMonth(api);
         var restoredVisitId = restoredNames.Records.Single().Id;
         using var resetTime = await api.PostAsJsonAsync("location-history/visit-time", new VisitTimeEdit(restoredNames.Day,
             restoredVisitId, null, null, alias.Revision));
@@ -333,6 +335,18 @@ static class GoogleTimelineDeviceChecks
         if (day.Google.Single(row => row.PlaceId == "fixture-court") is not { PlaceName: "Fixture Google place" } visit
             || visit.ReusedName != expected || day.Google.Single(row => row.PlaceId == "fixture-other").ReusedName != null)
             throw new Exception("Google place identity must preserve the source name and exclude a neighboring place at the same coordinates.");
+    }
+
+    static async Task CheckMonth(HttpClient api)
+    {
+        using (var invalid = await api.GetAsync("location-history/month?month=2002-01-02"))
+            if (invalid.StatusCode != HttpStatusCode.BadRequest)
+                throw new Exception("Month discovery requires the first day of a month.");
+        var month = (await api.GetFromJsonAsync<LocationCalendarMonth>("location-history/month?month=2002-01-01"))!;
+        if (month.Month != new DateOnly(2002, 1, 1) || month.Days.Count != 31 ||
+            month.Days[9] is not { Day: 10, Google: false, Phone: false, Erased: true } ||
+            month.Days[10].Google || !month.Days[11].Google || !month.Days[12].Google)
+            throw new Exception("The calendar shows corrected Google visit dates and month boundaries without exposing erased records.");
     }
 
     static async Task NameVisit(HttpClient api, GoogleTimelineDay day, string name, bool? reuse = null)

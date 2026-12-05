@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { ownerApi, requireData } from "./data";
 import { LocationSearch } from "./LocationSearch";
+import { LocationCalendar } from "./LocationCalendar";
 import { LocationCorrectionEditor } from "./LocationCorrectionEditor";
 import { LocationVisitNameEditor } from "./LocationVisitNameEditor";
 import { locationItems, type LocationDay } from "./locationHistory";
@@ -28,6 +29,13 @@ export function LocationTimeline({
       aria-label={labels.locationTimeline}
     >
       <h2>{labels.locationTimeline}</h2>
+      <LocationCalendar
+        day={day}
+        chooseDay={(date) => {
+          setTarget(undefined);
+          chooseDay(date);
+        }}
+      />
       <LocationSearch open={openVisit} />
       <LocationDayContent
         key={day}

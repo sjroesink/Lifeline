@@ -59,6 +59,30 @@
 .location-search-fields input { min-width: 0; width: 100%; }
 .location-search-fields .location-reuse-option { display: flex; flex: 1 0 100%; align-items: center; gap: 0.45rem; }
 .location-search-fields .location-reuse-option input { width: auto; }
+.location-calendar { margin: 0.65rem 0; max-width: 24rem; }
+.location-calendar-navigation { display: flex; align-items: center; justify-content: space-between; gap: 0.4rem; margin-block: 0.55rem; }
+.location-calendar-navigation input { min-width: 0; max-width: 100%; }
+.location-calendar .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.location-calendar-days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 0.2rem;
+  text-align: center;
+}
+.location-calendar-days button {
+  padding: 0.18rem 0;
+  min-height: 2.45rem;
+  line-height: 1.15;
+  background: transparent;
+  color: inherit;
+}
+.location-calendar-days button[aria-pressed="true"] { border-color: currentColor; font-weight: 700; }
+.location-calendar-markers { display: flex; justify-content: center; gap: 0.16rem; min-height: 0.4rem; margin-top: 0.2rem; }
+.location-calendar i { display: inline-block; flex: none; width: 0.4rem; height: 0.4rem; border-radius: 50%; }
+.location-calendar .google { background: #7051a9; }
+.location-calendar .phone { background: #176451; }
+.location-calendar .erased { background: #b2431d; }
+.location-calendar-legend { padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 0.4rem 0.7rem; font-size: 0.82rem; }
 .location-search > button { margin: 0.55rem 0; }
 .location-fixes { color: var(--muted); font-size: 0.85rem; margin-top: 0.4rem; }
 .location-items { display: grid; gap: 0.4rem; margin: 0; padding: 0; list-style: none; }

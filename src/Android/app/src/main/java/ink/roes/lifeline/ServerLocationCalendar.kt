@@ -1,0 +1,151 @@
+package ink.roes.lifeline
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+import java.time.format.TextStyle
+import java.util.Locale
+import kotlinx.coroutines.awaitCancellation
+
+private val firstMonth = LocalDate.of(1970, 1, 1)
+private val lastMonth = LocalDate.of(9998, 12, 1)
+private val googleMark = Color(0xFF7051A9)
+private val phoneMark = Color(0xFF176451)
+private val erasedMark = Color(0xFFB2431D)
+
+@Composable
+internal fun ServerLocationCalendar(
+    phone: PhoneConnection, day: LocalDate, lifecycle: Lifecycle,
+    onDay: (LocalDate) -> Unit, onDismiss: () -> Unit, onAccessLost: (ServerLocationState<Nothing>) -> Unit,
+) {
+    var month by remember { mutableStateOf(day.withDayOfMonth(1).coerceIn(firstMonth, lastMonth)) }
+    var reload by remember { mutableIntStateOf(0) }
+    var coverage by remember(month, reload) { mutableStateOf<ServerLocationState<List<LocationCalendarDay>>>(ServerLocationState.Loading) }
+    val locale = Locale.getDefault()
+    val dayFormat = DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL)
+    val heading = month.format(DateTimeFormatter.ofPattern("LLLL yyyy", locale))
+    val google = stringResource(R.string.server_location_google)
+    val phoneLabel = stringResource(R.string.server_location_calendar_phone)
+    val erased = stringResource(R.string.server_location_calendar_erased)
+    val empty = stringResource(R.string.server_location_calendar_empty)
+
+    LaunchedEffect(month, reload, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            try {
+                val data = loadServerLocationMonth(phone, month)
+                coverage = data
+                when (data) {
+                    ServerLocationState.Forbidden -> onAccessLost(ServerLocationState.Forbidden)
+                    ServerLocationState.Unpaired -> onAccessLost(ServerLocationState.Unpaired)
+                    else -> awaitCancellation()
+                }
+            } finally {
+                coverage = ServerLocationState.Loading
+            }
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.server_location_calendar)) },
+        text = {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { month = month.minusMonths(1) }, enabled = month > firstMonth) {
+                        Icon(painterResource(R.drawable.ic_chevron_left),
+                            contentDescription = stringResource(R.string.server_location_calendar_previous))
+                    }
+                    Text(heading, Modifier.weight(1f), textAlign = TextAlign.Center)
+                    IconButton(onClick = { month = month.plusMonths(1) }, enabled = month < lastMonth) {
+                        Icon(painterResource(R.drawable.ic_chevron_right),
+                            contentDescription = stringResource(R.string.server_location_calendar_next))
+                    }
+                }
+                Row(Modifier.fillMaxWidth()) {
+                    for (weekday in DayOfWeek.values())
+                        Text(weekday.getDisplayName(TextStyle.SHORT, locale), Modifier.weight(1f),
+                            textAlign = TextAlign.Center, style = MaterialTheme.typography.labelSmall)
+                }
+                val report = (coverage as? ServerLocationState.Data)?.report
+                val first = month.dayOfWeek.value - 1
+                val weeks = (first + month.lengthOfMonth() + 6) / 7
+                repeat(weeks) { week ->
+                    Row(Modifier.fillMaxWidth()) {
+                        repeat(7) { column ->
+                            val number = week * 7 + column - first + 1
+                            if (number !in 1..month.lengthOfMonth()) {
+                                Spacer(Modifier.weight(1f))
+                            } else {
+                                val date = month.withDayOfMonth(number)
+                                val entry = report?.get(number - 1)
+                                val sources = buildList {
+                                    if (entry?.google == true) add(google to googleMark)
+                                    if (entry?.phone == true) add(phoneLabel to phoneMark)
+                                    if (entry?.erased == true) add(erased to erasedMark)
+                                }
+                                val description = buildList {
+                                    add(date.format(dayFormat))
+                                    addAll(sources.map { it.first })
+                                    if (entry != null && sources.isEmpty()) add(empty)
+                                }.joinToString(", ")
+                                val background = if (date == day) MaterialTheme.colorScheme.primaryContainer else Color.Transparent
+                                Box(Modifier.weight(1f).heightIn(min = 40.dp).background(background, CircleShape)
+                                    .semantics { contentDescription = description; selected = date == day }
+                                    .clickable(role = Role.Button, onClick = { onDay(date) }), contentAlignment = Alignment.Center) {
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Text(number.toString(), style = MaterialTheme.typography.bodyMedium)
+                                        Row(Modifier.height(6.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            for ((_, color) in sources) CalendarMark(color)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                for ((name, color) in listOf(google to googleMark, phoneLabel to phoneMark, erased to erasedMark)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                        CalendarMark(color)
+                        Text(name, style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+                when (coverage) {
+                    ServerLocationState.Loading -> LinearProgressIndicator(Modifier.fillMaxWidth())
+                    is ServerLocationState.Data -> Unit
+                    else -> TextButton(onClick = { reload++ }) {
+                        Text(stringResource(R.string.server_location_calendar_failed))
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.map_done)) } },
+    )
+}
+
+@Composable
+private fun CalendarMark(color: Color) {
+    Spacer(Modifier.size(5.dp).background(color, CircleShape))
+}

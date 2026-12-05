@@ -11,6 +11,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -32,12 +33,14 @@ internal fun ColumnScope.ServerLocationMap(
     trackOnly: Boolean,
     place: PlaceSearchMatch?,
     openPlace: (PlaceSearchMatch) -> Unit,
+    openDay: (LocalDate) -> Unit,
     showCredit: () -> Unit,
 ) {
     val context = LocalContext.current.applicationContext
     val phone = remember(context) { PhoneConnection(context) }
     var refresh by remember { mutableIntStateOf(0) }
     var search by remember { mutableStateOf(false) }
+    var calendar by remember { mutableStateOf(false) }
     var editedVisit by remember(place) { mutableStateOf<String?>(null) }
     var state by remember(day, place, refresh) { mutableStateOf<ServerLocationState<ServerLocationDay>>(ServerLocationState.Loading) }
     LaunchedEffect(day, place, refresh, lifecycle) {
@@ -59,6 +62,10 @@ internal fun ColumnScope.ServerLocationMap(
         if (current is ServerLocationState.Data) TextButton(onClick = { search = true }) {
             Text(stringResource(R.string.server_location_search))
         }
+        if (current is ServerLocationState.Data && current.report.hasLocationCalendar)
+            IconButton(onClick = { calendar = true }) {
+                Icon(painterResource(R.drawable.ic_calendar), contentDescription = stringResource(R.string.server_location_calendar))
+            }
         TextButton(onClick = { refresh++ }, enabled = current != ServerLocationState.Loading) {
             Text(stringResource(R.string.server_location_reload))
         }
@@ -76,6 +83,15 @@ internal fun ColumnScope.ServerLocationMap(
             if (place == match) refresh++ else openPlace(match)
         }, onDismiss = { search = false }, onAccessLost = { denied ->
             search = false
+            state = denied
+        })
+        if (calendar) ServerLocationCalendar(phone, day, lifecycle, onDay = { next ->
+            calendar = false
+            editedVisit = null
+            if (next == day) refresh++
+            openDay(next)
+        }, onDismiss = { calendar = false }, onAccessLost = { denied ->
+            calendar = false
             state = denied
         })
     } else {

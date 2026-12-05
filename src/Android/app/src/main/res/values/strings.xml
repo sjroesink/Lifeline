@@ -165,6 +165,13 @@
     <string name="server_location_name_visit">Bezoek benoemen</string>
     <string name="server_location_reuse_visit_name">Naam hergebruiken bij nieuwe bezoeken</string>
     <string name="server_location_known_place">Herkende plek</string>
+    <string name="server_location_calendar">Locatiekalender</string>
+    <string name="server_location_calendar_previous">Vorige maand</string>
+    <string name="server_location_calendar_next">Volgende maand</string>
+    <string name="server_location_calendar_phone">Telefoonmetingen</string>
+    <string name="server_location_calendar_erased">Gegevens gewist</string>
+    <string name="server_location_calendar_empty">Geen locatiegegevens</string>
+    <string name="server_location_calendar_failed">Locatiedagen opnieuw laden</string>
     <string name="server_location_recognized_search_hint">Kies een begin- en einddatum, maximaal 31 dagen, om ook herkende telefoonbezoeken te vinden.</string>
     <string name="server_location_name_save">Plaatsnaam opslaan</string>
     <string name="server_location_name_reset">Oorspronkelijke naam herstellen</string>

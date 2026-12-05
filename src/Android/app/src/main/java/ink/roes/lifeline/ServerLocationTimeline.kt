@@ -64,6 +64,7 @@ internal data class ServerLocationDay(
     val canEditLocationCorrections: Boolean,
     val canEditVisitPosition: Boolean,
     val canReuseVisitNames: Boolean,
+    val hasLocationCalendar: Boolean,
 ) {
     companion object {
         fun read(day: LocalDate, body: JSONObject): ServerLocationDay {
@@ -149,7 +150,7 @@ internal data class ServerLocationDay(
             return ServerLocationDay(zone, intervals.sortedWith(compareBy(HistoryItem::displayStart, HistoryItem::id)),
                 positions, body.optBoolean("truncated"), body.optBoolean("canEditVisitNames"),
                 body.optBoolean("canEditLocationCorrections"), body.optBoolean("canEditVisitPosition"),
-                body.optBoolean("canReuseVisitNames"))
+                body.optBoolean("canReuseVisitNames"), body.optBoolean("hasLocationCalendar"))
         }
 
         private data class TrackSample(val kind: HistoryKind, val at: Long, val point: HistoryCoordinate, val gap: Boolean)
@@ -196,6 +197,20 @@ internal sealed interface ServerLocationState<out T> {
 internal suspend fun loadServerLocationDay(phone: PhoneConnection, day: LocalDate, visit: String? = null) =
     fetchServerLocation(phone, { origin, token -> MobileApi.locationDay(origin, token, day, visit) }) {
         ServerLocationDay.read(day, it)
+    }
+
+internal data class LocationCalendarDay(val day: Int, val google: Boolean, val phone: Boolean, val erased: Boolean)
+
+internal suspend fun loadServerLocationMonth(phone: PhoneConnection, month: LocalDate) =
+    fetchServerLocation(phone, { origin, token -> MobileApi.locationMonth(origin, token, month) }) { body ->
+        require(body.getString("month") == month.toString())
+        val days = body.getJSONArray("days")
+        require(days.length() == month.lengthOfMonth())
+        List(days.length()) { index ->
+            val row = days.getJSONObject(index)
+            require(row.getInt("day") == index + 1)
+            LocationCalendarDay(index + 1, row.getBoolean("google"), row.getBoolean("phone"), row.getBoolean("erased"))
+        }
     }
 
 internal data class PlaceSearchMatch(val id: String, val name: String, val day: LocalDate, val startMs: Long)

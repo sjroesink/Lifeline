@@ -16,6 +16,8 @@ import java.io.ByteArrayInputStream
 import java.security.KeyStore
 import java.security.cert.CertificateFactory
 import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLContext
 import javax.net.ssl.TrustManagerFactory
@@ -82,6 +84,7 @@ class ServerLocationMapTest {
         val expectNames = args.getString("expectNames") == "true"
         val expectCorrections = args.getString("expectCorrections") == "true"
         val expectReuse = args.getString("expectReuse") == "true"
+        val expectCalendar = args.getString("expectCalendar") == "true"
         val instrument = InstrumentationRegistry.getInstrumentation()
         val app = instrument.targetContext
         val phone = PhoneConnection(app)
@@ -136,6 +139,9 @@ class ServerLocationMapTest {
             HttpsURLConnection.setDefaultSSLSocketFactory(tls.socketFactory)
             phone.pair("https://localhost:$port", requireNotNull(code))
             runBlocking { assertEquals(ServerLocationState.Forbidden, loadServerLocationDay(phone, day)) }
+            if (expectCalendar) runBlocking {
+                assertEquals(ServerLocationState.Forbidden, loadServerLocationMonth(phone, day.withDayOfMonth(1)))
+            }
             if (expectSearch) runBlocking {
                 assertEquals(ServerLocationState.Forbidden, loadServerPlaceSearch(phone, "pavilion", null, null, null))
             }
@@ -164,6 +170,19 @@ class ServerLocationMapTest {
                 }
                 click(app.getString(R.string.server_location_reload))
                 waitFor("Fixture meeting point")
+                if (expectCalendar) {
+                    val format = DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL)
+                    val previous = day.minusDays(1)
+                    val google = app.getString(R.string.server_location_google)
+                    click(app.getString(R.string.server_location_calendar))
+                    if (previous.month != day.month) click(app.getString(R.string.server_location_calendar_previous))
+                    click("${previous.format(format)}, $google")
+                    waitFor("Fixture riverside pavilion")
+                    click(app.getString(R.string.server_location_calendar))
+                    if (previous.month != day.month) click(app.getString(R.string.server_location_calendar_next))
+                    click("${day.format(format)}, $google, ${app.getString(R.string.server_location_calendar_phone)}")
+                    waitFor("Fixture meeting point")
+                }
                 scenario.onActivity { activity ->
                     val map = requireNotNull(mapView(activity.window.decorView))
                     assertTrue(map.isShown && map.height > 0)
@@ -246,6 +265,9 @@ class ServerLocationMapTest {
                 click(app.getString(R.string.server_location_reload))
                 waitFor(app.getString(R.string.server_location_forbidden))
                 assertNull(find("Fixture meeting point"))
+                if (expectCalendar) runBlocking {
+                    assertEquals(ServerLocationState.Forbidden, loadServerLocationMonth(phone, day.withDayOfMonth(1)))
+                }
                 if (expectSearch) runBlocking {
                     assertEquals(ServerLocationState.Forbidden, loadServerPlaceSearch(phone, "pavilion", null, null, null))
                 }

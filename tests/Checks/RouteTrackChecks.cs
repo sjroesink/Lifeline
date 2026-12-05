@@ -51,9 +51,11 @@ static class RouteTrackChecks
         Check(timeline.LocalBasemap && timeline.Phone.Select(p => p.Id).SequenceEqual([start.Id,end.Id])
             && timeline.Phone.All(p => p.GapBefore && p.Mock), "The location day respects the DST boundaries and separates long gaps and mock fixes.");
         const string mobileDay = "/api/mobile/v1/location-history/day?day=2026-03-29";
+        const string mobileMonth = "/api/mobile/v1/location-history/month?month=2026-03-01";
         var permission = $"mobile-devices/{deviceId}/location-history";
         Check((await owner.GetAsync(mobileDay)).StatusCode == HttpStatusCode.Unauthorized
-            && (await phone.GetAsync(mobileDay)).StatusCode == HttpStatusCode.Forbidden,
+            && (await phone.GetAsync(mobileDay)).StatusCode == HttpStatusCode.Forbidden
+            && (await phone.GetAsync(mobileMonth)).StatusCode == HttpStatusCode.Forbidden,
             "Location history requires an explicit read grant in addition to mobile pairing.");
         const string search = "/api/mobile/v1/location-history/search";
         var searchQuery = new LocationSearchQuery("Fixture");
@@ -64,6 +66,12 @@ static class RouteTrackChecks
             Check((await phone.SendAsync(attempt)).StatusCode == HttpStatusCode.Unauthorized,
                 "A paired phone cannot grant itself access to personal location history.");
         (await owner.PutAsJsonAsync(permission, new LocationHistoryAccess(true))).EnsureSuccessStatusCode();
+        using (var response = await phone.GetAsync(mobileMonth))
+        {
+            var month = (await response.Content.ReadFromJsonAsync<LocationCalendarMonth>())!;
+            Check(response.Headers.CacheControl?.NoStore == true && month.Days.Count == 31 &&
+                month.Days.All(day => !day.Phone), "The private calendar omits simulated points.");
+        }
         using (var mobileResponse = await phone.GetAsync(mobileDay))
         {
             var shared = (await mobileResponse.Content.ReadFromJsonAsync<LocationTimelineDay>())!;
@@ -77,6 +85,8 @@ static class RouteTrackChecks
         (await owner.PutAsJsonAsync(permission, new LocationHistoryAccess(false))).EnsureSuccessStatusCode();
         Check((await phone.GetAsync(mobileDay)).StatusCode == HttpStatusCode.Forbidden,
             "Revoking a phone's location access blocks further reads immediately.");
+        Check((await phone.GetAsync(mobileMonth)).StatusCode == HttpStatusCode.Forbidden,
+            "Revoked devices cannot read location availability by month.");
         Check((await phone.PostAsJsonAsync(search, searchQuery)).StatusCode == HttpStatusCode.Forbidden,
             "Revoked devices cannot find location information through search.");
         (await owner.PutAsJsonAsync(permission, new LocationHistoryAccess(true))).EnsureSuccessStatusCode();
@@ -89,6 +99,9 @@ static class RouteTrackChecks
         await Task.WhenAll(Send(batch), Erase());
         Check((await owner.GetFromJsonAsync<LocationTimelineDay>(mapDay))!.Phone.Count == 0,
             "Erased fixes disappear from the location map.");
+        var afterErasure = (await owner.GetFromJsonAsync<LocationCalendarMonth>("location-history/month?month=2026-03-01"))!;
+        Check(afterErasure.Days[28] is { Day: 29, Phone: false, Erased: true },
+            "The 23-hour erased date appears on its correct calendar day.");
         var replay = await Send(batch);
         Check(replay.GetProperty("erased").EnumerateArray().Select(p => p.GetGuid()).ToHashSet().SetEquals([start.Id,end.Id]), "Erased points stay erased on replay.");
         var exclusions = await phone.GetFromJsonAsync<JsonElement>("/api/mobile/v1/routes/exclusions");
@@ -207,6 +220,9 @@ static class RouteTrackChecks
             correctedVisit.ArrivalMs != At(1450) || movedDay.PhoneActivity.Single().Path.Single().Latitude == 52.003 ||
             moved.Day != new DateOnly(2026, 4, 6) || moved.StartMs != At(1450))
             throw new Exception("Correcting an arrival moves the same phone visit to the correct day and updates search.");
+        var month = (await phone.GetFromJsonAsync<LocationCalendarMonth>("/api/mobile/v1/location-history/month?month=2026-04-01"))!;
+        if (month.Days[4] is not { Day: 5, Phone: true } || month.Days[5] is not { Day: 6, Phone: true })
+            throw new Exception("The calendar finds both retained GPS evidence and a visit moved onto a day without a GPS fix.");
         var modeEdit = new TripModeEdit(new(2026, 4, 5), trip.Id, "IN_TRAIN", null);
         using (var invalid = await phone.PostAsJsonAsync(mobileMode, modeEdit with { Mode = "other" }))
             if (invalid.StatusCode != HttpStatusCode.BadRequest)
@@ -225,6 +241,9 @@ static class RouteTrackChecks
             throw new Exception("Erasing an overlapping day removes the label even if its anchor on the previous day survives.");
         if ((await owner.GetFromJsonAsync<LocationTimelineDay>(reportPath + "2026-04-06"))!.PhoneActivity.Count != 0)
             throw new Exception("The corrected date cannot disclose a visit whose source day was erased.");
+        var erasedMonth = (await owner.GetFromJsonAsync<LocationCalendarMonth>("location-history/month?month=2026-04-01"))!;
+        if (erasedMonth.Days[4] is not { Phone: false, Erased: true } || erasedMonth.Days[5].Phone)
+            throw new Exception("Month availability resolves a moved visit against the erased source without retaining a marker.");
         var retained = (await owner.GetFromJsonAsync<LocationTimelineDay>(reportPath + "2026-04-04"))!.PhoneActivity.Single(row => row.Kind == "stop");
         const string knownPlace = "Fixture retained phone name";
         (await owner.PostAsJsonAsync(names, new VisitNameEdit(new(2026, 4, 4), retained.Id,

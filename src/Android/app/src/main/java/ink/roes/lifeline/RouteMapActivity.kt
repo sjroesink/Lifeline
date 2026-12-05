@@ -156,7 +156,8 @@ class RouteMapActivity : ComponentActivity() {
 
                     if (server) {
                         ServerLocationMap(day, lifecycle, region, trackOnly, targetPlace?.takeIf { it.day == day },
-                            openPlace = { targetPlace = it; epochDay = it.day.toEpochDay() }) {
+                            openPlace = { targetPlace = it; epochDay = it.day.toEpochDay() },
+                            openDay = { targetPlace = null; epochDay = it.toEpochDay() }) {
                             openLink("https://www.openstreetmap.org/copyright")
                         }
                     } else if (visits) {

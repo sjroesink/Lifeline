@@ -95,6 +95,8 @@ internal object MobileApi {
     fun locationDay(origin: String, token: String, day: java.time.LocalDate, visit: String?) =
         request(origin, "location-history/day?day=$day" + (visit?.let { "&visit=${android.net.Uri.encode(it)}" } ?: ""),
             null, token, 12 * 1024 * 1024)
+    fun locationMonth(origin: String, token: String, month: java.time.LocalDate) =
+        request(origin, "location-history/month?month=$month", null, token, 8192)
     fun locationSearch(origin: String, token: String, criteria: JSONObject) =
         request(origin, "location-history/search", criteria, token, 512 * 1024)
     fun exclusions(origin: String, token: String, after: java.util.UUID?) =

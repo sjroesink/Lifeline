@@ -177,6 +177,9 @@ ready 5081
 [[ $(retained_locations) == "$original_locations" ]]
 location_day 2025-01-02 | jq -e '.google | length == 0'
 location_day 2025-01-03 | jq -e 'all(.google[]; .placeName != "Fixture erased visit")'
+"${request[@]}" "$base/location-history/month?month=2025-01-01" |
+  jq -e 'any(.days[]; .day == 2 and .erased and (.phone | not) and (.google | not)) and
+    any(.days[]; .day == 3 and .phone and .google)'
 [[ $(app_image) == "$original_image" ]]
 [[ $(sleep_summary) == "$original_summary" ]]
 # The original session also verifies that the application restored its encryption keys.

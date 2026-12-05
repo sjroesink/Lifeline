@@ -13,6 +13,7 @@ internal sealed record LocationTimelineDay(DateOnly Day, string Zone, bool Local
 {
     public bool CanEditVisitPosition => CanEditLocationCorrections;
     public bool CanReuseVisitNames => CanEditVisitNames;
+    public bool HasLocationCalendar => true;
 }
 
 internal static class LocationTimeline
@@ -25,6 +26,7 @@ internal static class LocationTimeline
     {
         api.MapGet("/location-history/day", Day);
         api.MapGet("/location-history/basemap.pmtiles", Basemap).WithBinaryDownload("application/octet-stream").Produces(404);
+        LocationCalendar.Map(api);
         LocationSearch.Map(api);
         LocationVisitNames.Map(api);
         LocationTripModes.Map(api);
@@ -33,6 +35,7 @@ internal static class LocationTimeline
     internal static void MapMobile(RouteGroupBuilder mobile)
     {
         mobile.MapGet("/location-history/day", MobileDay).ExcludeFromDescription();
+        LocationCalendar.MapMobile(mobile);
         LocationSearch.MapMobile(mobile);
         LocationVisitNames.MapMobile(mobile);
         LocationTripModes.MapMobile(mobile);
