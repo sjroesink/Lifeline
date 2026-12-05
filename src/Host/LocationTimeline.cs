@@ -8,11 +8,14 @@ internal sealed record PhoneLocationPoint(Guid Id, Guid DeviceId, Guid SessionId
     double Latitude, double Longitude, float? AccuracyMeters, bool GapBefore, bool Mock);
 
 internal sealed record LocationTimelineDay(DateOnly Day, string Zone, bool LocalBasemap,
-    IReadOnlyList<GoogleTimelineRecord> Google, IReadOnlyList<PhoneLocationPoint> Phone, bool Truncated);
+    IReadOnlyList<GoogleTimelineRecord> Google, IReadOnlyList<PhoneLocationPoint> Phone,
+    IReadOnlyList<LocationActivityInterval> PhoneActivity, bool Truncated);
 
 internal static class LocationTimeline
 {
     const int MaxPhonePoints = 10_000;
+    const int MaxContextPoints = 4_000;
+    const long ContextMs = (2 * 7200 + 30) * 1000L;
 
     internal static void Map(RouteGroupBuilder api)
     {
@@ -52,28 +55,57 @@ internal static class LocationTimeline
         var (start, end) = RouteTracks.Bounds(day, day, zone);
         var google = await GoogleTimelineImport.ReadDay(day, zone, start, end, c, tx, ct);
         var phones = (await c.QueryAsync<PhoneLocationPoint>(new CommandDefinition("""
-            WITH selected AS MATERIALIZED (
+            WITH in_day AS MATERIALIZED (
                 SELECT * FROM route_points WHERE observed_ms>=@start AND observed_ms<@end
                 ORDER BY observed_ms,device_id,id LIMIT @limit
+            ), selected AS (
+                SELECT * FROM in_day
+                UNION ALL
+                (SELECT * FROM route_points WHERE observed_ms>=@earliest AND observed_ms<@start
+                    AND EXISTS (SELECT FROM in_day)
+                    ORDER BY observed_ms DESC,device_id,id LIMIT @contextLimit)
+                UNION ALL
+                (SELECT * FROM route_points WHERE observed_ms>=@end AND observed_ms<@latest
+                    AND EXISTS (SELECT FROM in_day)
+                    ORDER BY observed_ms,device_id,id LIMIT @contextLimit)
             ), ordered AS (
-                SELECT *,lag(observed_ms) OVER route_order AS previous,lag(interval_seconds) OVER route_order AS previous_interval
+                SELECT *,lag(observed_ms) OVER route_order AS previous,lag(interval_seconds) OVER route_order AS previous_interval,
+                    lag(elapsed_nanos) OVER route_order AS previous_elapsed
                 FROM selected
                 WINDOW route_order AS (PARTITION BY device_id,session_id ORDER BY elapsed_nanos,id)
             )
             SELECT id,device_id AS DeviceId,session_id AS SessionId,observed_ms AS ObservedAt,
                 latitude,longitude,accuracy_meters AS AccuracyMeters,
-                (gap_before OR previous IS NULL OR observed_ms<=previous
+                (gap_before OR previous IS NULL OR observed_ms<=previous OR elapsed_nanos<=previous_elapsed
+                    OR abs(observed_ms-previous-(elapsed_nanos-previous_elapsed)/1000000)>5000
                     OR observed_ms-previous>(greatest(previous_interval,interval_seconds)*2+30)*1000 OR EXISTS (
                     SELECT FROM erased_route_periods e WHERE e.start_ms<observed_ms AND e.end_ms>previous
                 )) AS GapBefore,mock
             FROM ordered ORDER BY device_id,session_id,elapsed_nanos,id
-            """, new { start, end, limit = MaxPhonePoints + 1 }, tx, cancellationToken: ct))).AsList();
+            """, new { start, end, earliest = start - ContextMs, latest = end + ContextMs,
+                limit = MaxPhonePoints + 1, contextLimit = MaxContextPoints + 1 }, tx, cancellationToken: ct))).AsList();
+        var phone = new List<PhoneLocationPoint>();
+        PhoneLocationPoint? previousInDay = null;
+        var before = 0;
+        var after = 0;
+        foreach (var point in phones)
+        {
+            if (point.ObservedAt < start || point.ObservedAt >= end)
+            {
+                if (point.ObservedAt < start) before++;
+                else after++;
+                previousInDay = null;
+                continue;
+            }
+            phone.Add(previousInDay is null ? point with { GapBefore = true } : point);
+            previousInDay = point;
+        }
         // A cap can drop points out of acquisition order after a clock reversal. Use points only in that case.
-        var truncated = phones.Count > MaxPhonePoints;
-        IReadOnlyList<PhoneLocationPoint> phone = truncated
-            ? phones.Take(MaxPhonePoints).Select(point => point with { GapBefore = true }).ToArray()
-            : phones;
-        return new(day, zone.Id, localBasemap, google.Records, phone, google.Truncated || truncated);
+        var dayTruncated = phone.Count > MaxPhonePoints;
+        var truncated = dayTruncated || before > MaxContextPoints || after > MaxContextPoints;
+        return new(day, zone.Id, localBasemap, google.Records,
+            dayTruncated ? phone.Take(MaxPhonePoints).Select(point => point with { GapBefore = true }).ToArray() : phone,
+            truncated ? [] : LocationActivity.Infer(phones, start, end), google.Truncated || truncated);
     }
 
     static FileInfo BasemapFile(IConfiguration cfg) => new(cfg["BASEMAP_FILE"] is { Length: > 0 } path ? path : "/maps/basemap.pmtiles");

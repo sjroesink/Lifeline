@@ -111,7 +111,12 @@ internal class RouteMapView(context: Context, region: File?) : MapView(context) 
         if (changed || historySelection != selected) {
             val replacement = GroupLayer()
             val order = items.sortedBy { item ->
-                when { item.id == selected -> 2; item.kind == HistoryKind.VISIT -> 1; else -> 0 }
+                when {
+                    item.id == selected -> 3
+                    item.kind == HistoryKind.VISIT || item.kind == HistoryKind.PHONE_STOP -> 2
+                    item.kind == HistoryKind.PHONE_TRIP -> 1
+                    else -> 0
+                }
             }
             for (item in order) {
                 val highlighted = item.id == selected
@@ -144,15 +149,15 @@ internal class RouteMapView(context: Context, region: File?) : MapView(context) 
     private fun paints(kind: HistoryKind, highlighted: Boolean): HistoryPaints {
         val density = resources.displayMetrics.density
         val color = when (kind) {
-            HistoryKind.VISIT -> 0xFF176451
-            HistoryKind.PHONE -> 0xFFAA461D
-            HistoryKind.SIMULATION -> 0xFF68717E
+            HistoryKind.VISIT, HistoryKind.PHONE_STOP -> 0xFF176451
+            HistoryKind.PHONE, HistoryKind.PHONE_TRIP -> 0xFFAA461D
+            HistoryKind.SIMULATION, HistoryKind.PHONE_GAP -> 0xFF68717E
             else -> 0xFF6741A4
         }.toInt()
         val line = graphics.createPaint().apply {
             this.color = color
             setStyle(Style.STROKE)
-            strokeWidth = (if (highlighted) 5f else 3.2f) * density
+            strokeWidth = (if (highlighted) 5f else if (kind == HistoryKind.PHONE) 2f else 3.2f) * density
             if (kind == HistoryKind.TRIP || kind == HistoryKind.SIMULATION)
                 setDashPathEffect(floatArrayOf(7f * density, 5f * density))
         }
@@ -171,7 +176,7 @@ internal class RouteMapView(context: Context, region: File?) : MapView(context) 
             val position = points.single()
             val size = when {
                 highlighted -> 8f
-                item.kind == HistoryKind.VISIT -> 6.5f
+                item.kind == HistoryKind.VISIT || item.kind == HistoryKind.PHONE_STOP -> 6.5f
                 item.kind == HistoryKind.POSITION -> 3f
                 else -> 4.5f
             }

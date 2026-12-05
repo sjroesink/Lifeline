@@ -163,6 +163,11 @@
     <string name="server_location_running">Hardlopen</string>
     <string name="server_location_flight">Vlucht</string>
     <string name="server_location_phone">Android-telefoon</string>
+    <string name="server_location_gap">Meetgat</string>
+    <string name="server_location_phone_estimate">Schatting uit Android-metingen</string>
+    <string name="server_location_observed_window">%1$d min tussen eerste en laatste meting</string>
+    <string name="server_location_arrival">Aankomst tussen %1$s</string>
+    <string name="server_location_departure">Vertrek tussen %1$s</string>
     <string name="server_location_google">Google-import</string>
     <string name="server_location_distance">%1$.2f km</string>
     <string name="server_location_untimed">Afgeleide route uit Google, met tijden voor de hele rit</string>

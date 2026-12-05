@@ -1,10 +1,6 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { ownerApi, requireData } from "./data";
-import {
-  locationItems,
-  type LocationDay,
-  type LocationItem,
-} from "./locationHistory";
+import { locationItems, type LocationDay } from "./locationHistory";
 import labels from "./locales/nl.json";
 
 const LocationMap = lazy(() => import("./LocationMap"));
@@ -62,16 +58,16 @@ export function LocationTimeline({ day }: { day: string }) {
     chosen?.shapes.length === 1 && chosen.shapes[0].length === 1
       ? chosen.shapes[0][0]
       : null;
-  function displayTime(item: LocationItem) {
-    const first = date.format(item.start),
-      last = date.format(item.end);
-    if (item.start === item.end) return `${first}, ${clock.format(item.start)}`;
+  function displayTime(start: number, end: number) {
+    const first = date.format(start),
+      last = date.format(end);
+    if (start === end) return `${first}, ${clock.format(start)}`;
     const formatter =
-      first === last && clock.format(item.start) === clock.format(item.end)
+      first === last && clock.format(start) === clock.format(end)
         ? clockWithSeconds
         : clock;
     const suffix = first === last ? "" : `${last}, `;
-    return `${first}, ${formatter.format(item.start)} – ${suffix}${formatter.format(item.end)}`;
+    return `${first}, ${formatter.format(start)} – ${suffix}${formatter.format(end)}`;
   }
 
   return (
@@ -94,8 +90,8 @@ export function LocationTimeline({ day }: { day: string }) {
           <div className="location-selection" aria-live="polite">
             {chosen && (
               <p>
-                <strong>{chosen.title}</strong> · {displayTime(chosen)} ·{" "}
-                {chosen.source}
+                <strong>{chosen.title}</strong> ·{" "}
+                {displayTime(chosen.start, chosen.end)} · {chosen.source}
                 {pin && (
                   <small>
                     {" "}
@@ -122,7 +118,31 @@ export function LocationTimeline({ day }: { day: string }) {
                   <strong>{item.title}</strong>
                   <small>{item.source}</small>
                 </span>
-                <span>{displayTime(item)}</span>
+                <span>{displayTime(item.start, item.end)}</span>
+                {item.kind === "phone-stop" && (
+                  <small>
+                    {labels.locationPhoneObservedWindow.replace(
+                      "{minutes}",
+                      String(Math.floor((item.end - item.start) / 60000)),
+                    )}
+                  </small>
+                )}
+                {item.arrivalAfter != null && (
+                  <small>
+                    {labels.locationPhoneArrival.replace(
+                      "{window}",
+                      displayTime(item.arrivalAfter, item.start),
+                    )}
+                  </small>
+                )}
+                {item.departureBefore != null && (
+                  <small>
+                    {labels.locationPhoneDeparture.replace(
+                      "{window}",
+                      displayTime(item.end, item.departureBefore),
+                    )}
+                  </small>
+                )}
                 {item.distance != null && (
                   <small>
                     {(item.distance / 1000).toLocaleString("nl-NL", {

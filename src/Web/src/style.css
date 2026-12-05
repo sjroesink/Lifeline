@@ -44,8 +44,8 @@
 .location-items { display: grid; gap: 0.4rem; margin: 0; padding: 0; list-style: none; }
 .location-item { --item-accent: #176451; }
 .location-google-trip, .location-google-path { --item-accent: #7051a9; }
-.location-phone { --item-accent: #aa461d; }
-.location-simulation { --item-accent: #68717e; }
+.location-phone, .location-phone-trip { --item-accent: #aa461d; }
+.location-simulation, .location-phone-gap { --item-accent: #68717e; }
 .location-item-body {
   width: 100%;
   display: grid;

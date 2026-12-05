@@ -1,6 +1,95 @@
 import { test, expect } from "./owner";
 import labels from "../src/locales/nl.json" with { type: "json" };
 
+test("the day map makes two unnamed stops, their trip and a measurement gap selectable where applicable", async ({
+  page,
+}) => {
+  const day = "2003-10-24";
+  const headers = { "X-Life-Request": "1" };
+  await page.goto("/");
+  const pairing = await page.request.post("/api/v1/mobile-devices/pairing", {
+    headers,
+    data: { label: "Fixture phone activity" },
+  });
+  expect(pairing.ok()).toBe(true);
+  const { code } = await pairing.json();
+  const paired = await page.request.post("/api/mobile/v1/pair", {
+    headers,
+    data: { code },
+  });
+  expect(paired.ok()).toBe(true);
+  const { token } = await paired.json();
+  const start = Date.parse(`${day}T08:30:00Z`);
+  const sessionId = crypto.randomUUID();
+  const samples = [
+    [0, 52],
+    [6, 52],
+    [8, 52.004],
+    [10, 52.009],
+    [16, 52.009],
+    [20, 52.015],
+  ];
+  const points = samples.map(([minute, latitude], index) => ({
+    id: crypto.randomUUID(),
+    sessionId,
+    latitude,
+    longitude: 5,
+    observedAt: start + minute * 60_000,
+    receivedAt: start + minute * 60_000,
+    elapsedNanos: (minute + 1) * 60_000_000_000,
+    accuracyMeters: 3,
+    profile: "MOVING",
+    intervalSeconds: 360,
+    provider: "fixture",
+    precisePermission: true,
+    gapBefore: index === 5,
+    zone: "Europe/Amsterdam",
+    mock: false,
+  }));
+  const uploaded = await page.request.post("/api/mobile/v1/routes/batch", {
+    headers: { ...headers, Authorization: `Bearer ${token}` },
+    data: {
+      requestId: crypto.randomUUID(),
+      installationKey: crypto.randomUUID().replaceAll("-", "").repeat(2),
+      points,
+    },
+  });
+  expect(uploaded.ok()).toBe(true);
+
+  await page
+    .getByRole("button", { name: labels.timeline, exact: true })
+    .click();
+  await page.getByLabel(labels.timelineDate).fill(day);
+  const report = page.getByRole("region", { name: labels.locationTimeline });
+  await expect(
+    report
+      .getByRole("region", { name: labels.locationMap })
+      .locator("canvas")
+      .first(),
+  ).toBeVisible();
+  const stops = report.getByRole("button", {
+    name: new RegExp(labels.locationPhoneStop),
+  });
+  await expect(stops).toHaveCount(2);
+  await expect(stops.first()).toContainText(
+    labels.locationPhoneObservedWindow.replace("{minutes}", "6"),
+  );
+  await expect(stops.last()).toContainText(/Aankomst tussen .*10:38.*10:40/);
+  const trip = report.getByRole("button", {
+    name: new RegExp(labels.locationPhoneTrip),
+  });
+  await trip.click();
+  await expect(trip).toHaveAttribute("aria-pressed", "true");
+  await stops.last().click();
+  await expect(stops.last()).toHaveAttribute("aria-pressed", "true");
+  await expect(trip).toHaveAttribute("aria-pressed", "false");
+  const gap = report
+    .getByRole("listitem")
+    .filter({ hasText: labels.locationPhoneGap });
+  await expect(gap).toContainText(/10:46.*10:50/);
+  await expect(gap.getByRole("button")).toHaveCount(0);
+});
+
 test("the owner imports Google Timeline and selects it alongside a synced phone track on a private map", async ({
   page,
 }) => {

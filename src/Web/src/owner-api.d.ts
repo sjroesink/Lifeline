@@ -4843,6 +4843,12 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        ActivityCoordinate: {
+            /** Format: double */
+            latitude: number | string;
+            /** Format: double */
+            longitude: number | string;
+        };
         AnomalyReference: {
             /** Format: date */
             day: string;
@@ -5306,6 +5312,21 @@ export interface components {
             total: null | string;
         };
         JsonElement: unknown;
+        LocationActivityInterval: {
+            /** Format: int64 */
+            arrivalAfterMs?: null | number | string;
+            /** Format: int64 */
+            departureBeforeMs?: null | number | string;
+            /** Format: double */
+            distanceMeters?: null | number | string;
+            /** Format: int64 */
+            endMs: number | string;
+            id: string;
+            kind: string;
+            path: components["schemas"]["ActivityCoordinate"][];
+            /** Format: int64 */
+            startMs: number | string;
+        };
         LocationHistoryAccess: {
             enabled: boolean;
         };
@@ -5315,6 +5336,7 @@ export interface components {
             google: components["schemas"]["GoogleTimelineRecord"][];
             localBasemap: boolean;
             phone: components["schemas"]["PhoneLocationPoint"][];
+            phoneActivity: components["schemas"]["LocationActivityInterval"][];
             truncated: boolean;
             zone: string;
         };

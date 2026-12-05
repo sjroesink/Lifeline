@@ -66,6 +66,7 @@ static class RouteTrackChecks
                 && shared.Zone == timeline.Zone && shared.Phone.SequenceEqual(timeline.Phone),
                 "An enabled phone reads the same private time and location data as the web timeline.");
         }
+        await CheckActivity(owner, phone, Send, batch.InstallationKey);
         (await owner.PutAsJsonAsync(permission, new LocationHistoryAccess(false))).EnsureSuccessStatusCode();
         Check((await phone.GetAsync(mobileDay)).StatusCode == HttpStatusCode.Forbidden,
             "Revoking a phone's location access blocks further reads immediately.");
@@ -83,5 +84,63 @@ static class RouteTrackChecks
         XNamespace ns = "http://www.topografix.com/GPX/1/1";
         Check(gpx.Descendants(ns+"trkseg").Count()==2 && gpx.Descendants(ns+"trkpt").Count()==2,
             "GPX preserves both retained fixes and breaks the segment across a deletion.");
+    }
+
+    static async Task CheckActivity(HttpClient owner, HttpClient phone, Func<RouteBatch, Task<JsonElement>> send, string key)
+    {
+        const string day = "2026-04-05";
+        const string reportPath = "location-history/day?day=";
+        var midnight = DateTimeOffset.Parse("2026-04-04T22:00:00Z").ToUnixTimeMilliseconds();
+        long At(int minutes) => midnight + minutes * 60_000L;
+        var session = Guid.NewGuid();
+        RouteSample Point(int minute, double latitude, bool gap = false, float accuracy = 4, bool mock = false) =>
+            new(Guid.NewGuid(), session, At(minute), At(minute) + 10, (minute + 30) * 60_000_000_000L,
+                latitude, 5, accuracy, "fixture", true, "STATIONARY", 360, gap, "Europe/Amsterdam", mock);
+
+        var samples = new[]
+        {
+            Point(-12, 52), Point(-6, 52.0001), Point(1, 52.0001), Point(2, 52.004),
+            Point(4, 52.009), Point(10, 52.0091), Point(16, 52.0091),
+            Point(20, 52.017, gap: true), Point(26, 52.017, accuracy: 85), Point(32, 52.017, mock: true),
+        };
+        var batch = new RouteBatch(Guid.NewGuid(), key, samples);
+        await send(batch);
+        var report = (await owner.GetFromJsonAsync<LocationTimelineDay>(reportPath + day))!;
+        var activities = report.PhoneActivity;
+        if (report.Phone.Count != 8 || activities.Select(item => item.Kind).ToArray() is not ["stop", "trip", "stop", "gap"])
+            throw new Exception("Two unnamed stops and a trip remain visible beside a track gap and the eight raw day points.");
+        var first = activities[0];
+        var second = activities[2];
+        var trip = activities[1];
+        var gap = activities[3];
+        if (first.StartMs != At(-12) || first.EndMs != At(1) || first.DepartureBeforeMs != At(2) ||
+            second.ArrivalAfterMs != At(2) || second.StartMs != At(4) || second.EndMs != At(16) ||
+            second.DepartureBeforeMs is not null || trip.Path.Count != 3 || trip.DistanceMeters is not > 500 ||
+            gap.StartMs != At(16) || gap.EndMs != At(20) || gap.Path.Count != 0)
+            throw new Exception("Only continuous accurate samples should support a location or time estimate.");
+        var previousDay = (await owner.GetFromJsonAsync<LocationTimelineDay>(reportPath + "2026-04-04"))!;
+        if (previousDay.PhoneActivity.Single().Id != first.Id || previousDay.Phone.Count != 2)
+            throw new Exception("The same overnight stay is visible on both calendar days with the adjacent fixes as context.");
+        var mobile = (await phone.GetFromJsonAsync<LocationTimelineDay>("/api/mobile/v1/" + reportPath + day))!;
+        if (JsonSerializer.Serialize(mobile.PhoneActivity) != JsonSerializer.Serialize(activities))
+            throw new Exception("Web and authorized Android receive identical derived intervals and geometry.");
+        await send(batch);
+        var replay = (await owner.GetFromJsonAsync<LocationTimelineDay>(reportPath + day))!;
+        if (!replay.PhoneActivity.Select(item => item.Id).SequenceEqual(activities.Select(item => item.Id)))
+            throw new Exception("The same uploaded fixes keep the same activity identities.");
+        var shiftedSession = Guid.NewGuid();
+        var clockShift = new[]
+        {
+            Point(60, 52) with { SessionId = shiftedSession },
+            Point(66, 52) with { SessionId = shiftedSession, ElapsedNanos = Point(60, 52).ElapsedNanos + 1_000_000_000 },
+        };
+        await send(batch with { RequestId = Guid.NewGuid(), Points = clockShift });
+        var shifted = (await owner.GetFromJsonAsync<LocationTimelineDay>(reportPath + day))!;
+        if (shifted.PhoneActivity.Single(item => item.StartMs >= At(60)).Kind != "gap")
+            throw new Exception("A wall-clock jump cannot turn nearby fixes into a multi-minute stay.");
+        (await owner.PostAsJsonAsync("routes/erase", new RoutePeriod(new(2026, 4, 5), new(2026, 4, 5)))).EnsureSuccessStatusCode();
+        var erased = (await owner.GetFromJsonAsync<LocationTimelineDay>(reportPath + day))!;
+        if (erased.PhoneActivity.Count != 0 || erased.Phone.Count != 0)
+            throw new Exception("The location timeline cannot resurrect derived geometry from erased fixes.");
     }
 }

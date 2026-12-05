@@ -46,6 +46,10 @@ class ServerLocationMapTest {
               {"deviceId":"d","sessionId":"route","observedAt":1729988000001,"latitude":52,"longitude":5},
               {"deviceId":"d","sessionId":"route","observedAt":1729988000002,"latitude":52.05,"longitude":5,"gapBefore":true},
               {"deviceId":"d","sessionId":"route","observedAt":1729988000003,"latitude":52.1,"longitude":5,"mock":true}
+            ],"phoneActivity":[
+              {"kind":"stop","id":"p-stop","startMs":1729988000000,"endMs":1729988600000,
+               "arrivalAfterMs":1729987990000,"departureBeforeMs":1729988610000,"path":[{"latitude":52,"longitude":5}]},
+              {"kind":"gap","id":"p-gap","startMs":1729988600000,"endMs":1729988700000,"path":[]}
             ]}
         """))
         assertEquals("Europe/Amsterdam", report.zone.id)
@@ -56,6 +60,11 @@ class ServerLocationMapTest {
         assertEquals(listOf(1, 1), report.intervals.single { it.kind == HistoryKind.PHONE }.paths.map { it.size })
         assertEquals(1, report.intervals.count { it.kind == HistoryKind.SIMULATION })
         assertEquals(HistoryKind.POSITION, report.positions.single().kind)
+        val stop = report.intervals.single { it.kind == HistoryKind.PHONE_STOP }
+        assertEquals(1729987990000L, stop.arrivalAfterMs)
+        assertEquals(1729988610000L, stop.departureBeforeMs)
+        assertEquals(HistoryCoordinate(52.0, 5.0), stop.paths.single().single())
+        assertTrue(report.intervals.single { it.kind == HistoryKind.PHONE_GAP }.paths.isEmpty())
     }
 
     @Test
@@ -128,6 +137,11 @@ class ServerLocationMapTest {
                 assertEquals("Europe/Amsterdam", report.zone.id)
                 assertTrue(report.intervals.any { it.name == "Fixture meeting point" && it.paths.size == 1 })
                 assertTrue(report.intervals.any { it.kind == HistoryKind.PHONE })
+                if (args.getString("expectActivities") == "true") {
+                    assertEquals(2, report.intervals.count { it.kind == HistoryKind.PHONE_STOP && it.paths.size == 1 })
+                    assertTrue(report.intervals.any { it.kind == HistoryKind.PHONE_TRIP && it.paths.single().size >= 3 })
+                    assertTrue(report.intervals.any { it.kind == HistoryKind.PHONE_GAP && it.paths.isEmpty() })
+                }
                 click(app.getString(R.string.server_location_reload))
                 waitFor("Fixture meeting point")
                 scenario.onActivity { activity ->
@@ -136,6 +150,8 @@ class ServerLocationMapTest {
                     val shapes = (map.layerManager.layers.get(map.layerManager.layers.size() - 1) as GroupLayer).layers
                     assertTrue(shapes.any { it is FixedPixelCircle })
                     assertTrue(shapes.any { it is Polyline })
+                    if (args.getString("expectActivities") == "true")
+                        assertTrue(shapes.count { it is FixedPixelCircle } >= 3)
                 }
                 click("Fixture meeting point")
                 signal("visible")

@@ -26,6 +26,9 @@ const colors: Record<LocationKind, string> = {
   "google-trip": "#7051a9",
   "google-path": "#6741a4",
   phone: "#aa461d",
+  "phone-stop": "#176451",
+  "phone-trip": "#aa461d",
+  "phone-gap": "#68717e",
   simulation: "#68717e",
   fix: "#75668f",
 };
@@ -34,31 +37,36 @@ const regularStyles = styles(false),
   selectedStyles = styles(true);
 function styles(selected: boolean) {
   return Object.fromEntries(
-    Object.entries(colors).map(([kind, color]) => [
-      kind,
-      new Style({
-        zIndex: selected ? 30 : kind === "fix" ? 0 : kind === "visit" ? 8 : 4,
-        stroke: new Stroke({
-          color,
-          width: selected ? 5 : 3.2,
-          lineDash:
-            kind === "google-trip" || kind === "simulation"
-              ? [7, 5]
-              : undefined,
+    Object.entries(colors).map(([kind, color]) => {
+      const stop = kind === "visit" || kind === "phone-stop";
+      return [
+        kind,
+        new Style({
+          zIndex: selected
+            ? 30
+            : stop
+              ? 8
+              : kind === "phone-trip"
+                ? 6
+                : kind === "fix"
+                  ? 0
+                  : 4,
+          stroke: new Stroke({
+            color,
+            width: selected ? 5 : kind === "phone" ? 2 : 3.2,
+            lineDash:
+              kind === "google-trip" || kind === "simulation"
+                ? [7, 5]
+                : undefined,
+          }),
+          image: new Circle({
+            radius: selected ? 8 : kind === "fix" ? 2.8 : stop ? 6.5 : 4.5,
+            fill: new Fill({ color }),
+            stroke: new Stroke({ color: "#fffefa", width: selected ? 3 : 1.4 }),
+          }),
         }),
-        image: new Circle({
-          radius: selected
-            ? 8
-            : kind === "fix"
-              ? 2.8
-              : kind === "visit"
-                ? 6.5
-                : 4.5,
-          fill: new Fill({ color }),
-          stroke: new Stroke({ color: "#fffefa", width: selected ? 3 : 1.4 }),
-        }),
-      }),
-    ]),
+      ];
+    }),
   ) as Record<LocationKind, Style>;
 }
 

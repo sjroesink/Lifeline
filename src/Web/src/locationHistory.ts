@@ -4,7 +4,15 @@ import labels from "./locales/nl.json";
 export type LocationDay = components["schemas"]["LocationTimelineDay"];
 export type Coordinate = [longitude: number, latitude: number];
 export type LocationKind =
-  "visit" | "google-trip" | "google-path" | "fix" | "phone" | "simulation";
+  | "visit"
+  | "google-trip"
+  | "google-path"
+  | "fix"
+  | "phone"
+  | "simulation"
+  | "phone-stop"
+  | "phone-trip"
+  | "phone-gap";
 export type LocationItem = {
   id: string;
   kind: LocationKind;
@@ -15,6 +23,8 @@ export type LocationItem = {
   shapes: Coordinate[][];
   distance?: number;
   untimed?: boolean;
+  arrivalAfter?: number;
+  departureBefore?: number;
 };
 
 const modes = new Map(Object.entries(labels.googleTravelModes));
@@ -147,6 +157,43 @@ export function locationItems(report: LocationDay) {
       point.mock ? "simulation" : "phone",
       { at: Number(point.observedAt), position, gap: !!point.gapBefore },
     );
+  }
+
+  for (const activity of report.phoneActivity ?? []) {
+    if (!activity.id || activity.startMs == null || activity.endMs == null)
+      continue;
+    const path = (activity.path ?? []).flatMap((point) => {
+      const position = coordinate(point.latitude, point.longitude);
+      return position ? [position] : [];
+    });
+    const display = {
+      stop: { kind: "phone-stop", title: labels.locationPhoneStop },
+      trip: { kind: "phone-trip", title: labels.locationPhoneTrip },
+      gap: { kind: "phone-gap", title: labels.locationPhoneGap },
+    } as const;
+    const kind = activity.kind;
+    if (kind !== "stop" && kind !== "trip" && kind !== "gap") continue;
+    items.push({
+      ...display[kind],
+      id: activity.id,
+      source:
+        kind === "gap" ? labels.locationPhone : labels.locationPhoneEstimate,
+      start: Number(activity.startMs),
+      end: Number(activity.endMs),
+      shapes: path.length ? [path] : [],
+      arrivalAfter:
+        activity.arrivalAfterMs == null
+          ? undefined
+          : Number(activity.arrivalAfterMs),
+      departureBefore:
+        activity.departureBeforeMs == null
+          ? undefined
+          : Number(activity.departureBeforeMs),
+      distance:
+        activity.distanceMeters == null
+          ? undefined
+          : Number(activity.distanceMeters),
+    });
   }
 
   for (const [id, track] of tracks) {

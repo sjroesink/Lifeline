@@ -9,7 +9,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 internal data class HistoryCoordinate(val latitude: Double, val longitude: Double)
-internal enum class HistoryKind { VISIT, TRIP, GOOGLE_PATH, POSITION, PHONE, SIMULATION }
+internal enum class HistoryKind { VISIT, TRIP, GOOGLE_PATH, POSITION, PHONE, SIMULATION, PHONE_STOP, PHONE_TRIP, PHONE_GAP }
 
 internal data class HistoryItem(
     val id: String,
@@ -21,6 +21,8 @@ internal data class HistoryItem(
     val category: String? = null,
     val distanceMeters: Double? = null,
     val untimed: Boolean = false,
+    val arrivalAfterMs: Long? = null,
+    val departureBeforeMs: Long? = null,
 )
 
 internal data class ServerLocationDay(
@@ -85,6 +87,22 @@ internal data class ServerLocationDay(
             tracks.forEach { (id, points) ->
                 intervals += HistoryItem(id, points.first().kind, points.minOf { it.at }, points.maxOf { it.at },
                     split(points.asSequence(), { it.point }, { it.gap }))
+            }
+            body.objects("phoneActivity").forEach { row ->
+                val id = row.text("id") ?: return@forEach
+                val start = row.millis("startMs") ?: return@forEach
+                val end = row.millis("endMs")?.takeIf { it > start } ?: return@forEach
+                val kind = when (row.text("kind")) {
+                    "stop" -> HistoryKind.PHONE_STOP
+                    "trip" -> HistoryKind.PHONE_TRIP
+                    "gap" -> HistoryKind.PHONE_GAP
+                    else -> return@forEach
+                }
+                val path = split(row.objects("path"), { it.coordinate() }, { false })
+                intervals += HistoryItem(id, kind, start, end, path,
+                    distanceMeters = row.optDouble("distanceMeters").takeIf { it.isFinite() && it >= 0 },
+                    arrivalAfterMs = row.millis("arrivalAfterMs")?.takeIf { it < start },
+                    departureBeforeMs = row.millis("departureBeforeMs")?.takeIf { it > end })
             }
             return ServerLocationDay(zone, intervals.sortedWith(compareBy(HistoryItem::startMs, HistoryItem::id)),
                 positions, body.optBoolean("truncated"))

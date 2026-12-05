@@ -156,9 +156,25 @@ private fun TimelineItem(item: HistoryItem, zone: ZoneId) {
     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Text(item.title(), style = MaterialTheme.typography.titleSmall)
         Text(item.times(zone), style = MaterialTheme.typography.bodySmall)
-        val phone = item.kind == HistoryKind.PHONE || item.kind == HistoryKind.SIMULATION
-        Text(stringResource(if (phone) R.string.server_location_phone else R.string.server_location_google),
+        val source = when (item.kind) {
+            HistoryKind.PHONE, HistoryKind.SIMULATION, HistoryKind.PHONE_GAP -> R.string.server_location_phone
+            HistoryKind.PHONE_STOP, HistoryKind.PHONE_TRIP -> R.string.server_location_phone_estimate
+            else -> R.string.server_location_google
+        }
+        Text(stringResource(source),
             style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (item.kind == HistoryKind.PHONE_STOP) {
+            Text(stringResource(R.string.server_location_observed_window, (item.endMs - item.startMs) / 60_000),
+                style = MaterialTheme.typography.labelSmall)
+        }
+        item.arrivalAfterMs?.let {
+            Text(stringResource(R.string.server_location_arrival, historyTimes(it, item.startMs, zone)),
+                style = MaterialTheme.typography.labelSmall)
+        }
+        item.departureBeforeMs?.let {
+            Text(stringResource(R.string.server_location_departure, historyTimes(item.endMs, it, zone)),
+                style = MaterialTheme.typography.labelSmall)
+        }
         item.distanceMeters?.let { Text(stringResource(R.string.server_location_distance, it / 1000), style = MaterialTheme.typography.labelSmall) }
         if (item.untimed) Text(stringResource(R.string.server_location_untimed), style = MaterialTheme.typography.labelSmall)
     }
@@ -166,11 +182,13 @@ private fun TimelineItem(item: HistoryItem, zone: ZoneId) {
 
 @StringRes
 private fun HistoryItem.titleKey(): Int = when (kind) {
-    HistoryKind.VISIT -> R.string.server_location_visit
+    HistoryKind.VISIT, HistoryKind.PHONE_STOP -> R.string.server_location_visit
     HistoryKind.GOOGLE_PATH -> R.string.server_location_google_path
     HistoryKind.POSITION -> R.string.server_location_fix
     HistoryKind.PHONE -> R.string.server_location_phone_route
     HistoryKind.SIMULATION -> R.string.server_location_simulation
+    HistoryKind.PHONE_TRIP -> R.string.server_location_trip
+    HistoryKind.PHONE_GAP -> R.string.server_location_gap
     HistoryKind.TRIP -> when (category) {
         "WALKING", "ON_FOOT" -> R.string.travel_walk
         "CYCLING" -> R.string.travel_cycle
@@ -188,7 +206,9 @@ private fun HistoryItem.titleKey(): Int = when (kind) {
 @Composable
 private fun HistoryItem.title() = name ?: stringResource(titleKey())
 
-private fun HistoryItem.times(zone: ZoneId): String {
+private fun HistoryItem.times(zone: ZoneId) = historyTimes(startMs, endMs, zone)
+
+private fun historyTimes(startMs: Long, endMs: Long, zone: ZoneId): String {
     val locale = Locale.getDefault()
     val day = DateTimeFormatter.ofPattern("d MMM", locale).withZone(zone)
     val clock = DateTimeFormatter.ofPattern("HH:mm O", locale).withZone(zone)
