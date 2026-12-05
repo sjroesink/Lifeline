@@ -41,6 +41,19 @@ static class SeriesPatternChecks
         var daily = (await api.GetFromJsonAsync<SeriesPatternReport>($"series/{garmin}/patterns?dataset=daily&{period}&unit="))!;
         if (daily.Cells.Length != 7 || daily.Cells.Any(cell => cell.Band != -1) || daily.Cells.Single(cell => cell.Weekday == 7).Reported != 1)
             throw new Exception("Date-only datasets must retain coverage without implying a clock time.");
+        foreach (var (kind, dataset, unit) in new[] { ("weather", "weather-era5", "°C"), ("air", "air-hourly", "µg/m³") })
+        {
+            var source = Guid.NewGuid();
+            await sql.ExecuteAsync("""
+                INSERT INTO sources(id,kind,label,base_url,secret,entity,interval_minutes,start_day,paused,backfill_day)
+                VALUES(@source,@kind,'Fixture','','','0.0,0.0',60,'2024-10-06',true,'2024-10-06');
+                INSERT INTO points(source_id,dataset,day,metric,observed_at,value,unit)
+                VALUES(@source,@dataset,'2024-10-06','fixture.pattern','2024-10-06T14:00Z',42,@unit);
+                """, new { source, kind, dataset, unit });
+            var timed = (await api.GetFromJsonAsync<SeriesPatternReport>($"series/{source}/patterns?dataset={dataset}&{period}&unit={Uri.EscapeDataString(unit)}"))!;
+            if (timed.Cells.Length != 35 || timed.Cells.Single(cell => cell.Band == 2 && cell.Weekday == 7).Reported != 1)
+                throw new Exception("Both weather and air quality must use their local observation clocks.");
+        }
         foreach (var invalid in new[] { path, path + "&unit=&unit=", $"series/{ha}/patterns?dataset=history&from=2024-01-01&to=2025-01-01&metric=fixture.pattern&unit=" })
         {
             using var response = await api.GetAsync(invalid);

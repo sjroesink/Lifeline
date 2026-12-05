@@ -18,7 +18,8 @@ static class SeriesPatterns
         var cells = await connection.QueryAsync<SeriesPatternCell>(new CommandDefinition("""
             WITH selection AS (
                 SELECT id, (kind='ha' AND @dataset IN ('history','hourly'))
-                    OR (kind='weather' AND @dataset IN ('weather-era5','air-hourly')) AS timed
+                    OR (kind='weather' AND @dataset='weather-era5')
+                    OR (kind='air' AND @dataset='air-hourly') AS timed
                 FROM sources WHERE id=@source
             ), calendar AS (
                 SELECT @from::date+offset_days AS day, x.day IS NOT NULL AS excluded
