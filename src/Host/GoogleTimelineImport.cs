@@ -62,7 +62,7 @@ internal static class GoogleTimelineImport
 
     internal static void Map(RouteGroupBuilder api)
     {
-        api.MapPost("/location-history/google/{operation}", Upload)
+        api.MapPost("/location-history/google/{operation}", UploadOwner)
             .WithBinaryBody("application/json", "application/octet-stream", "application/zip")
             .WithMatchHeader("Import requires the quoted digest of the previewed file.", required: false)
             .WithMetadata(new RequestSizeLimitAttribute(MaxUpload))
@@ -70,9 +70,42 @@ internal static class GoogleTimelineImport
         api.MapGet("/location-history/google/day", Day);
     }
 
+    internal static void MapMobile(RouteGroupBuilder mobile)
+    {
+        mobile.MapGet("/location-history/google/access", CheckMobile).ExcludeFromDescription();
+        mobile.MapPost("/location-history/google/{operation}", UploadMobile)
+            .WithMetadata(new RequestSizeLimitAttribute(MaxUpload))
+            .ExcludeFromDescription();
+    }
+
+    static async Task<IResult> CheckMobile(HttpContext phone, NpgsqlDataSource db, CancellationToken ct)
+    {
+        await using var connection = await db.OpenConnectionAsync(ct);
+        return await CheckGrant(phone, connection, ct) ?? Results.NoContent();
+    }
+
+    static async Task<IResult?> CheckGrant(HttpContext phone, NpgsqlConnection connection, CancellationToken ct)
+    {
+        await using var tx = await connection.BeginTransactionAsync(ct);
+        return await Denied(phone, connection, tx);
+    }
+
+    static async Task<IResult?> Denied(HttpContext phone, NpgsqlConnection connection, NpgsqlTransaction tx)
+    {
+        var grant = await MobileDevices.Access(phone, connection, tx);
+        if (grant == null) return Results.Unauthorized();
+        return grant.LocationHistoryAccess && grant.GoogleTimelineImport ? null : Results.StatusCode(403);
+    }
+
+    static Task<IResult> UploadOwner(string operation, HttpRequest request, TimeZoneInfo zone,
+        NpgsqlDataSource db, CancellationToken ct) => Upload(operation, request, false, zone, db, ct);
+
+    static Task<IResult> UploadMobile(string operation, HttpRequest request, TimeZoneInfo zone,
+        NpgsqlDataSource db, CancellationToken ct) => Upload(operation, request, true, zone, db, ct);
+
     internal static string Digest<T>(T value) => Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(value)));
 
-    static async Task<IResult> Upload(string operation, HttpRequest request, TimeZoneInfo zone,
+    static async Task<IResult> Upload(string operation, HttpRequest request, bool mobile, TimeZoneInfo zone,
         NpgsqlDataSource db, CancellationToken ct)
     {
         if (operation is not ("preview" or "import")) return Results.NotFound();
@@ -84,6 +117,7 @@ internal static class GoogleTimelineImport
             return Results.StatusCode(415);
 
         await using var connection = await db.OpenConnectionAsync(ct);
+        if (mobile && await CheckGrant(request.HttpContext, connection, ct) is { } denied) return denied;
         await using var tx = await connection.BeginTransactionAsync(ct);
         await connection.ExecuteAsync(new CommandDefinition($"""
             CREATE TEMP TABLE google_timeline_stage (
@@ -112,6 +146,8 @@ internal static class GoogleTimelineImport
         var digest = Convert.ToHexString(sha.Hash!);
         if (apply && expected != $"\"{digest}\"")
             return Results.StatusCode(412);
+        // Check the grant again after streaming, then hold it until the import commits.
+        if (mobile && await Denied(request.HttpContext, connection, tx) is { } revoked) return revoked;
         if (apply) await RouteTracks.Lock(connection, tx);
 
         // Erasures and live duplicates are checked again at confirmation, under the shared location lock.

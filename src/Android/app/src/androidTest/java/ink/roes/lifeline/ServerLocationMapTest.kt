@@ -150,6 +150,15 @@ class ServerLocationMapTest {
             findNode { node -> node.text?.toString()?.let(labels::add); false }
             throw AssertionError("Expected an enabled fixture location action: $text. Visible labels: $labels")
         }
+        fun tap(x: Float, y: Float) {
+            val time = SystemClock.uptimeMillis()
+            for (action in intArrayOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+                val event = MotionEvent.obtain(time, SystemClock.uptimeMillis(), action, x, y, 0)
+                event.source = InputDevice.SOURCE_TOUCHSCREEN
+                try { assertTrue(instrument.uiAutomation.injectInputEvent(event, true)) }
+                finally { event.recycle() }
+            }
+        }
         fun mapView(view: View): RouteMapView? {
             if (view is RouteMapView) return view
             if (view is ViewGroup) for (index in 0 until view.childCount) mapView(view.getChildAt(index))?.let { return it }
@@ -295,13 +304,7 @@ class ServerLocationMapTest {
                         val origin = IntArray(2).also(map::getLocationOnScreen)
                         tap = (pixel.x + origin[0]).toFloat() to (pixel.y + origin[1]).toFloat()
                     }
-                    val time = SystemClock.uptimeMillis()
-                    for (action in intArrayOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
-                        val event = MotionEvent.obtain(time, SystemClock.uptimeMillis(), action, tap.first, tap.second, 0)
-                        event.source = InputDevice.SOURCE_TOUCHSCREEN
-                        try { assertTrue(instrument.uiAutomation.injectInputEvent(event, true)) }
-                        finally { event.recycle() }
-                    }
+                    tap(tap.first, tap.second)
                     waitFor("$cycle ·")
                     val minutes = (trip.displayEnd - trip.displayStart) / 60_000
                     waitFor(app.getString(R.string.server_location_track_duration, app.getString(R.string.duration_minutes, minutes)))
@@ -391,6 +394,39 @@ class ServerLocationMapTest {
                         val opened = loadServerLocationDay(phone, returnDay) as ServerLocationState.Data
                         assertTrue(opened.report.intervals.any { it.kind == HistoryKind.PHONE_STOP && it.reusedName == place })
                     }
+                }
+                if (args.getString("expectGoogleImport") == "true") {
+                    val export = "lifeline-test-timeline.json"
+                    val importedDay = LocalDate.of(2001, 8, 20)
+                    val name = "Fixture imported Android garden"
+                    click(app.getString(R.string.google_import_action))
+                    click(app.getString(R.string.google_import_select))
+                    waitFor("Show roots")
+                    SystemClock.sleep(900)
+                    if (find(export) == null) {
+                        click("Show roots")
+                        val downloads = (1..40).firstNotNullOfOrNull {
+                            SystemClock.sleep(100)
+                            findNode { node -> node.text?.toString() == "Downloads" && node.viewIdResourceName == "android:id/title" }
+                        } ?: error("The document chooser did not offer the Downloads root.")
+                        val bounds = Rect().also(downloads::getBoundsInScreen)
+                        tap(bounds.exactCenterX(), bounds.exactCenterY())
+                    }
+                    waitFor(export)
+                    signal("pick-google-file")
+                    waitFor(app.getString(R.string.google_import_title), 30_000)
+                    waitFor(export)
+                    click(app.getString(R.string.google_import_preview))
+                    waitFor(app.getString(R.string.google_import_new, 1))
+                    runBlocking {
+                        val before = loadServerLocationDay(phone, importedDay) as ServerLocationState.Data
+                        assertTrue(before.report.intervals.none { it.name == name })
+                    }
+                    click(app.getString(R.string.google_import_confirm))
+                    waitFor(app.getString(R.string.google_import_saved, 1))
+                    click(app.getString(R.string.google_import_open_day))
+                    waitFor(importedDay.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)))
+                    waitFor(name)
                 }
                 signal("visible")
                 runBlocking {

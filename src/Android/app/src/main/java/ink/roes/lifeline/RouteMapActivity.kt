@@ -64,6 +64,8 @@ class RouteMapActivity : ComponentActivity() {
         val day = LocalDate.ofEpochDay(epochDay)
         var settings by rememberSaveable { mutableStateOf(false) }
         var server by rememberSaveable { mutableStateOf(false) }
+        var googleImport by rememberSaveable { mutableStateOf(false) }
+        var serverRevision by remember { mutableIntStateOf(0) }
         var targetPlace by remember { mutableStateOf<PlaceSearchMatch?>(null) }
         var trackOnly by rememberSaveable { mutableStateOf(false) }
         var linkFailed by remember { mutableStateOf(false) }
@@ -153,9 +155,12 @@ class RouteMapActivity : ComponentActivity() {
                                 style = MaterialTheme.typography.labelMedium,
                             )
                         }
+                        if (server) TextButton(onClick = { googleImport = true }) {
+                            Text(stringResource(R.string.google_import_action))
+                        }
                     }
 
-                    if (server) {
+                    if (server) key(serverRevision) {
                         ServerLocationMap(day, lifecycle, region, trackOnly, targetPlace?.takeIf { it.day == day },
                             openPlace = { targetPlace = it; epochDay = it.day.toEpochDay() },
                             openDay = { targetPlace = null; epochDay = it.toEpochDay() }) {
@@ -194,6 +199,13 @@ class RouteMapActivity : ComponentActivity() {
                 }
             }
         }
+
+        if (googleImport) GoogleTimelineImportDialog(dismiss = { googleImport = false }, openDay = {
+            googleImport = false
+            targetPlace = null
+            epochDay = it.toEpochDay()
+            serverRevision++
+        })
 
         editId?.let { id ->
             val place = newLatitude?.let { NamedPlace(id, "", it, newLongitude, 100) } ?: places.find { it.id == id }

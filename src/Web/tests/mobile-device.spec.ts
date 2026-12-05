@@ -30,6 +30,10 @@ test("the owner pairs and revokes a phone from settings", async ({ page, request
     .getByRole("checkbox", { name: labels.phoneLocationAccess });
   const nameAccess = section.getByRole("checkbox", { name: labels.phoneLocationNameEdit });
   const manualAccess = section.getByRole("checkbox", { name: labels.phoneLocationManualEdit });
+  const importAccess = section.getByRole("checkbox", { name: labels.phoneGoogleTimelineImport });
+  const googleAccess = () => request.get("/api/mobile/v1/location-history/google/access", {
+    headers: { Authorization: "Bearer " + token },
+  });
   await expect(locationAccess).not.toBeChecked();
   await expect(nameAccess).toHaveCount(0);
   await expect(manualAccess).toHaveCount(0);
@@ -41,6 +45,11 @@ test("the owner pairs and revokes a phone from settings", async ({ page, request
   await expect(manualAccess).not.toBeChecked();
   await manualAccess.click();
   await expect(manualAccess).toBeChecked();
+  await expect(importAccess).not.toBeChecked();
+  expect((await googleAccess()).status()).toBe(403);
+  await importAccess.click();
+  await expect(importAccess).toBeChecked();
+  expect((await googleAccess()).status()).toBe(204);
   const report = await (await history()).json();
   expect(report.phone).toHaveLength(1);
   expect(report.canManageManualVisits).toBe(true);
@@ -50,6 +59,8 @@ test("the owner pairs and revokes a phone from settings", async ({ page, request
   expect((await history()).status()).toBe(403);
   await locationAccess.click();
   await expect(manualAccess).not.toBeChecked();
+  await expect(importAccess).not.toBeChecked();
+  expect((await googleAccess()).status()).toBe(403);
   expect((await (await history()).json()).canManageManualVisits).toBe(false);
   await locationAccess.click();
   await expect(locationAccess).not.toBeChecked();

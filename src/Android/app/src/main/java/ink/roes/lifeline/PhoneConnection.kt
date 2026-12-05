@@ -15,6 +15,8 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 import javax.net.ssl.HttpsURLConnection
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import org.json.JSONObject
 
 internal class PhoneConnection(context: Context) {
@@ -85,6 +87,7 @@ internal class PhoneConnection(context: Context) {
 
 internal object MobileApi {
     data class Reply(val status: Int, val body: JSONObject)
+    class GoogleExportTooLarge : IOException()
 
     fun post(origin: String, path: String, data: JSONObject, token: String? = null): Reply {
         return request(origin, path, data, token, 2048)
@@ -103,6 +106,8 @@ internal object MobileApi {
     fun eraseManualVisit(origin: String, token: String, id: java.util.UUID, revision: java.util.UUID) =
         request(origin, "location-history/manual-visits/$id", null, token, 2048, revision.toString())
     fun mapOffer(origin: String, token: String) = request(origin, "offline-map", null, token, 4096)
+    fun googleImportAccess(origin: String, token: String) =
+        request(origin, "location-history/google/access", null, token, 2048)
     fun exclusions(origin: String, token: String, after: java.util.UUID?) =
         request(origin, "routes/exclusions" + (after?.let { "?after=$it" } ?: ""), null, token, 32768)
 
@@ -131,6 +136,35 @@ internal object MobileApi {
             if (token != null) setRequestProperty("Authorization", "Bearer $token")
         }
 
+    suspend fun googleImport(origin: String, token: String, input: InputStream, zip: Boolean, digest: String?): Reply {
+        val operation = if (digest == null) "preview" else "import"
+        val connection = connect(origin, "location-history/google/$operation", token)
+        try {
+            connection.requestMethod = "POST"
+            connection.doOutput = true
+            connection.setChunkedStreamingMode(64 * 1024)
+            connection.readTimeout = 120_000
+            connection.setRequestProperty("Content-Type", if (zip) "application/zip" else "application/json")
+            connection.setRequestProperty("X-Life-Request", "1")
+            if (digest != null) connection.setRequestProperty("If-Match", "\"$digest\"")
+            connection.outputStream.use { target ->
+                val chunk = ByteArray(64 * 1024)
+                var bytes = 0L
+                while (true) {
+                    currentCoroutineContext().ensureActive()
+                    val count = input.read(chunk)
+                    if (count < 0) break
+                    bytes += count
+                    if (bytes > 1_073_741_824L) throw GoogleExportTooLarge()
+                    target.write(chunk, 0, count)
+                }
+            }
+            return readReply(connection, 8192)
+        } finally {
+            connection.disconnect()
+        }
+    }
+
     private fun request(origin: String, path: String, data: JSONObject?, token: String?, limit: Int,
         deleteRevision: String? = null): Reply {
         val connection = connect(origin, path, token)
@@ -146,21 +180,25 @@ internal object MobileApi {
                 connection.setRequestProperty("X-Life-Request", "1")
                 connection.outputStream.use { it.write(data.toString().toByteArray()) }
             }
-            val status = connection.responseCode
-            val body = if (status == 200) connection.inputStream.bufferedReader().use {
-                val text = StringBuilder()
-                val buffer = CharArray(2048)
-                while (true) {
-                    val read = it.read(buffer)
-                    if (read < 0) break
-                    if (text.length + read > limit) throw IOException("Oversized mobile API response.")
-                    text.append(buffer, 0, read)
-                }
-                JSONObject(text.toString())
-            } else JSONObject()
-            return Reply(status, body)
+            return readReply(connection, limit)
         } finally {
             connection.disconnect()
         }
+    }
+
+    private fun readReply(connection: HttpsURLConnection, limit: Int): Reply {
+        val status = connection.responseCode
+        val body = if (status == 200) connection.inputStream.bufferedReader().use {
+            val text = StringBuilder()
+            val buffer = CharArray(2048)
+            while (true) {
+                val read = it.read(buffer)
+                if (read < 0) break
+                if (text.length + read > limit) throw IOException("Oversized mobile API response.")
+                text.append(buffer, 0, read)
+            }
+            JSONObject(text.toString())
+        } else JSONObject()
+        return Reply(status, body)
     }
 }

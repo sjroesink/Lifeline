@@ -5,6 +5,8 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Life;
+using Dapper;
+using Npgsql;
 
 static class GoogleTimelineDeviceChecks
 {
@@ -75,6 +77,109 @@ static class GoogleTimelineDeviceChecks
     const string ErasedDay = "2024-10-27";
     const string TakeoutDay = "2017-01-21";
     const string TakeoutErasedDay = "2017-01-22";
+
+    internal static async Task CheckPhoneImport(HttpClient owner, HttpClient phone, Guid deviceId, NpgsqlConnection sql)
+    {
+        const string path = "/api/mobile/v1/location-history/google/";
+        const string date = "2001-08-20";
+        var day = DateOnly.Parse(date, System.Globalization.CultureInfo.InvariantCulture);
+        var bytes = Encoding.UTF8.GetBytes("""
+            {"semanticSegments":[{"startTime":"2001-08-20T08:30:00Z","endTime":"2001-08-20T09:30:00Z","visit":{
+                "topCandidate":{"name":"Fixture phone import","placeLocation":{"latLng":"52°, 5°"}}
+            }}]}
+            """);
+        async Task<HttpStatusCode> Set(string grant, bool enabled) =>
+            (await owner.PutAsJsonAsync($"mobile-devices/{deviceId}/{grant}", new LocationHistoryAccess(enabled))).StatusCode;
+
+        async Task<HttpResponseMessage> Send(string operation, byte[] payload, string? digest = null)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, path + operation) { Content = new ByteArrayContent(payload) };
+            request.Content.Headers.ContentType = new("application/json");
+            if (digest != null) request.Headers.IfMatch.ParseAdd($"\"{digest}\"");
+            return await phone.SendAsync(request);
+        }
+
+        if (await Set("google-timeline-import", true) != HttpStatusCode.Conflict ||
+            await Set("location-history", true) != HttpStatusCode.NoContent ||
+            (await phone.GetAsync(path + "access")).StatusCode != HttpStatusCode.Forbidden ||
+            (await Send("preview", bytes)).StatusCode != HttpStatusCode.Forbidden ||
+            await Set("google-timeline-import", true) != HttpStatusCode.NoContent ||
+            (await phone.GetAsync(path + "access")).StatusCode != HttpStatusCode.NoContent)
+            throw new Exception("Google upload requires independent, explicit permission.");
+
+        var preview = (await (await Send("preview", bytes)).EnsureSuccessStatusCode().Content
+            .ReadFromJsonAsync<GoogleTimelineInventory>())!;
+        if (preview is not { Visits: 1, Importable: 1 } ||
+            (await Day(owner, date)).Records.Count != 0 ||
+            (await Send("import", [..bytes, (byte)' '], preview.Digest)).StatusCode != HttpStatusCode.PreconditionFailed)
+            throw new Exception("The paired device can preview, and can only apply the exact previewed file.");
+
+        var upload = new PausedUpload(bytes);
+        using var confirmation = new HttpRequestMessage(HttpMethod.Post, path + "import") { Content = upload };
+        confirmation.Content.Headers.ContentType = new("application/json");
+        confirmation.Headers.IfMatch.ParseAdd($"\"{preview.Digest}\"");
+        var pending = phone.SendAsync(confirmation);
+        try
+        {
+            await upload.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            const string staging = """
+                SELECT EXISTS(SELECT FROM pg_stat_activity WHERE datname=current_database()
+                    AND pid<>pg_backend_pid() AND state='idle in transaction' AND query LIKE '%CREATE TEMP TABLE google_timeline_stage%')
+                """;
+            var deadline = DateTime.UtcNow.AddSeconds(10);
+            while (!await sql.ExecuteScalarAsync<bool>(staging))
+            {
+                if (DateTime.UtcNow >= deadline)
+                    throw new Exception("The streamed import did not reach its staging transaction.");
+                await Task.Delay(50);
+            }
+            if (await Set("location-history", false) != HttpStatusCode.NoContent)
+                throw new Exception("Reading and import permission can be revoked while a file is transferring.");
+        }
+        finally
+        {
+            upload.Continue.TrySetResult();
+        }
+        if ((await pending).StatusCode != HttpStatusCode.Forbidden ||
+            (await Day(owner, date)).Records.Count != 0 ||
+            await Set("location-history", true) != HttpStatusCode.NoContent ||
+            (await phone.GetAsync(path + "access")).StatusCode != HttpStatusCode.Forbidden)
+            throw new Exception("Revocation during upload prevents the write and clearing read access resets the import grant.");
+
+        (await owner.PutAsJsonAsync($"mobile-devices/{deviceId}/google-timeline-import", new LocationHistoryAccess(true)))
+            .EnsureSuccessStatusCode();
+        var applied = (await (await Send("import", bytes, preview.Digest)).EnsureSuccessStatusCode().Content
+            .ReadFromJsonAsync<GoogleTimelineInventory>())!;
+        var repeated = (await (await Send("import", bytes, preview.Digest)).EnsureSuccessStatusCode().Content
+            .ReadFromJsonAsync<GoogleTimelineInventory>())!;
+        if (applied.Importable != 1 || repeated.Duplicates != 1 || (await Day(owner, date)).Records.Single().PlaceName != "Fixture phone import")
+            throw new Exception("A phone confirm stores the same deduplicated record as the owner importer.");
+        (await owner.PostAsJsonAsync("routes/erase", new RoutePeriod(day, day))).EnsureSuccessStatusCode();
+        if (await Set("location-history", false) != HttpStatusCode.NoContent)
+            throw new Exception("The phone fixture's access could not be reset.");
+        Console.WriteLine("OK phone Google preview, digest, deduplication and revocation during a streamed import");
+    }
+
+    sealed class PausedUpload(byte[] payload) : HttpContent
+    {
+        internal TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal TaskCompletionSource Continue { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        protected override bool TryComputeLength(out long length)
+        {
+            length = payload.Length;
+            return true;
+        }
+
+        protected override async Task SerializeToStreamAsync(Stream stream, TransportContext? context)
+        {
+            await stream.WriteAsync(payload.AsMemory(0, 10));
+            await stream.FlushAsync();
+            Started.TrySetResult();
+            await Continue.Task.WaitAsync(TimeSpan.FromSeconds(20));
+            await stream.WriteAsync(payload.AsMemory(10));
+        }
+    }
     const string Locations = """
         {"locations":[
           {"latitudeE7":522000001,"longitudeE7":50000008,"accuracy":13,"altitude":-7,"velocity":2,

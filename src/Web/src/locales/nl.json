@@ -1082,6 +1082,7 @@
   "phoneLocationNameEdit": "Plaatsnamen laten wijzigen",
   "phoneLocationCorrectionEdit": "Bezoeken en ritten laten corrigeren",
   "phoneLocationManualEdit": "Handmatige bezoeken laten toevoegen, bewerken en wissen",
+  "phoneGoogleTimelineImport": "Google Maps-tijdlijn laten importeren",
   "phoneLocationAccessHelp": "Geef een telefoon alleen toegang als je daarop de hele locatietijdlijn wilt kunnen bekijken, inclusief import en routes van andere apparaten.",
   "locationDayFailed": "De locatiegegevens van deze dag konden niet worden geladen.",
   "locationDayEmpty": "Geen locatiegegevens op deze dag.",

@@ -127,6 +127,8 @@ Via **Beheer → Gekoppelde telefoons** kan de eigenaar een telefoon afzonderlij
 
 ### Google-gegevens exporteren en importeren
 
+**Importeren vanuit Android.** Open **Activiteit → Routes → Lifeline-server → Google-import** en selecteer de export. De native app stuurt het gekozen bestand via HTTPS naar de gekoppelde Lifeline-server. Controleer periode, aantallen en eventuele overlap voordat je bevestigt. De bevestiging geldt voor exact het bestand uit de voorvertoning. De eigenaar kan het aparte recht **Google Maps-tijdlijn laten importeren** per telefoon aanzetten onder **Beheer → Gekoppelde telefoons**. Het recht vervalt bij het intrekken van leesrecht.
+
 **Geverifieerde Google-stappen voor Android, 5 december 2026.** Open op de telefoon met de geschiedenis **Instellingen → Locatie → Locatieservices → Tijdlijn**. Kies de exportoptie voor tijdlijngegevens, ga verder en sla het bestand op. De geschiedenis kan per telefoon verschillen. Als de geschiedenis alleen in een Google-back-up staat, beschrijft Google hoe je die eerst in Maps op een Android-toestel terugzet. [Google Maps Help](https://support.google.com/maps/answer/6258979?co=GENIE.Platform%3DAndroid&hl=nl)
 
 **Eerder gemaakte Google Takeout-archieven.** Bewaar bestaande archieven met locatiegeschiedenis voor L1. Als je in Takeout nog een relevant product ziet, selecteer alleen die gegevens, maak het archief en download het. De dekking van tijdlijngegevens wordt per bestand gecontroleerd. De export via Android is de gedocumenteerde route voor de huidige tijdlijn op het toestel. [Google Takeout-instructies](https://support.google.com/accounts/answer/3024190?hl=nl)

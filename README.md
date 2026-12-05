@@ -349,6 +349,8 @@ Build from `src/Android` with JDK 17, Android SDK Platform 35 and `./gradlew :ap
 
 ### Import Google Maps Timeline
 
+On Android, open **Activiteit → Routes → Lifeline-server → Google-import** to select a Timeline file and preview it before confirming. Enable **Google Maps-tijdlijn laten importeren** for that phone under **Beheer → Gekoppelde telefoons**. The app streams the selected file to your paired Lifeline server over HTTPS. Both entry points use the same import and deduplication rules.
+
 On the phone that holds the history, open Android **Instellingen → Locatie → Locatieservices → Tijdlijn** and export the Timeline data to a file. In Lifeline, open **Beheer → Google Maps-tijdlijn importeren**, select that JSON file and choose **Voorvertoning maken**. Review the date range and counts before confirming. The importer accepts the Android device format with `semanticSegments` and `rawSignals`. [Google Timeline export instructions](https://support.google.com/maps/answer/6258979?co=GENIE.Platform%3DAndroid&hl=nl)
 
 You can also select an older Google Takeout ZIP with Location History, or a standalone `Records.json`, `Location History.json` or monthly **Semantic Location History** JSON file. The preview identifies the formats by their JSON collections, such as `locations` and `timelineObjects`. The ZIP importer processes recognized location files and counts unrelated files without reading their content. Select the location history product if it is still offered in your Takeout account. [Google Takeout instructions](https://support.google.com/accounts/answer/3024190?hl=nl)

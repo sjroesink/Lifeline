@@ -146,6 +146,19 @@ export function MobileDevices() {
             });
           }} />{labels.phoneLocationManualEdit}
       </label>}
+      {device.locationHistoryAccess && <label className="check">
+        <input type="checkbox" checked={!!device.googleTimelineImport} disabled={busy}
+          onChange={event => {
+            const enabled = event.target.checked;
+            void act(async () => {
+              const result = await ownerApi.PUT("/api/v1/mobile-devices/{id}/google-timeline-import", {
+                params: { path: { id: device.id }, header: writeHeaders }, body: { enabled },
+              });
+              if (!result.response.ok) throw new Error("Device Google Timeline import permission update failed.");
+              await load();
+            });
+          }} />{labels.phoneGoogleTimelineImport}
+      </label>}
     </p>)}
     {failed && <p role="alert">{labels.phoneManagementFailed}</p>}
   </section>;
