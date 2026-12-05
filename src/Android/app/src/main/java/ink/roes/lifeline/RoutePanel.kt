@@ -3,9 +3,12 @@ package ink.roes.lifeline
 import android.Manifest
 import android.app.NotificationManager
 import android.content.Intent
+import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.database.SQLException
+import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
@@ -22,6 +25,9 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -37,6 +43,14 @@ internal fun RoutePanel() {
     val history = remember { JournalDatabase.open(context).routes() }
     val recent by remember { history.recent() }.collectAsState(initial = emptyList())
     val active = recent.firstOrNull { it.endedAt == null }
+    val automatic by rememberRouteAutomationEnabled()
+    val automationStatus by RouteAutomation.status.collectAsState()
+    val waiting = automatic && automationStatus == RouteAutomationStatus.WaitingForLocation
+    val recordingLabel = when {
+        waiting -> R.string.route_automation_waiting
+        active != null -> R.string.route_active
+        else -> R.string.route_status_idle
+    }
     val scope = rememberCoroutineScope()
     var configure by rememberSaveable { mutableStateOf(false) }
     var confirmErase by rememberSaveable { mutableStateOf(false) }
@@ -88,16 +102,15 @@ internal fun RoutePanel() {
                         TintedIconBadge(R.drawable.ic_route, size = 40.dp, iconSize = 20.dp)
                         Column {
                             Text(stringResource(R.string.routes), style = MaterialTheme.typography.titleMedium)
-                            Text(
-                                stringResource(if (active != null) R.string.route_active else R.string.route_status_idle),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
                         }
                     }
                     StatusBadge(
-                        text = stringResource(if (active != null) R.string.route_active else R.string.route_status_idle),
-                        tone = if (active != null) StatusTone.Positive else StatusTone.Neutral,
+                        text = stringResource(recordingLabel),
+                        tone = when {
+                            waiting -> StatusTone.Warning
+                            active != null -> StatusTone.Positive
+                            else -> StatusTone.Neutral
+                        },
                     )
                 }
 
@@ -141,7 +154,7 @@ internal fun RoutePanel() {
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    if (active == null) {
+                    if (active == null && !automatic) {
                         Button(
                             onClick = {
                                 val requested = mutableListOf<String>()
@@ -163,7 +176,7 @@ internal fun RoutePanel() {
                             Spacer(Modifier.width(6.dp))
                             Text(stringResource(R.string.route_start))
                         }
-                    } else {
+                    } else if (active != null) {
                         Button(
                             onClick = {
                                 context.startService(Intent(context, RouteService::class.java).setAction(RouteService.PAUSE))
@@ -207,6 +220,8 @@ internal fun RoutePanel() {
                 }
             }
         }
+
+        RouteAutomationCard(automatic, automationStatus)
 
         // Route sync panel
         PhoneSyncPanel(
@@ -276,6 +291,111 @@ internal fun RoutePanel() {
                 }
             },
         )
+    }
+}
+
+@Composable
+private fun rememberRouteAutomationEnabled(): State<Boolean> {
+    val context = LocalContext.current
+    val preferences = remember(context) { RouteAutomation.preferences(context) }
+    val enabled = remember(preferences) { mutableStateOf(RouteAutomation.enabled(context)) }
+    DisposableEffect(preferences) {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+            enabled.value = RouteAutomation.enabled(context)
+        }
+        preferences.registerOnSharedPreferenceChangeListener(listener)
+        enabled.value = RouteAutomation.enabled(context)
+        onDispose { preferences.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+    return enabled
+}
+
+@Composable
+private fun RouteAutomationCard(enabled: Boolean, status: RouteAutomationStatus) {
+    val context = LocalContext.current
+    val owner = LocalLifecycleOwner.current
+    var configuring by rememberSaveable { mutableStateOf(false) }
+    var issue by remember(context) { mutableStateOf(RouteAutomation.permissionIssue(context)) }
+    DisposableEffect(owner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) issue = RouteAutomation.permissionIssue(context)
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer) }
+    }
+
+    val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        issue = RouteAutomation.permissionIssue(context)
+    }
+    fun appSettings() = context.startActivity(
+        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
+    )
+    fun enableOrResume() {
+        RouteAutomation.setEnabled(context, true)
+        configuring = false
+        RouteAutomation.start(context)
+    }
+    val detail = when (issue ?: status) {
+        RouteAutomationStatus.Idle, RouteAutomationStatus.Interrupted ->
+            if (enabled) R.string.route_automation_interrupted else R.string.route_automation_detail
+        RouteAutomationStatus.Starting -> R.string.route_automation_starting
+        RouteAutomationStatus.Recording -> R.string.route_automation_active
+        RouteAutomationStatus.WaitingForLocation -> R.string.route_automation_waiting
+        RouteAutomationStatus.LocationPermission -> R.string.route_automation_location_permission
+        RouteAutomationStatus.BackgroundPermission -> R.string.route_automation_background_permission
+        RouteAutomationStatus.NotificationsDisabled -> R.string.route_automation_notification_permission
+        RouteAutomationStatus.LocationDisabled -> R.string.route_automation_location_disabled
+        RouteAutomationStatus.StorageError -> R.string.route_storage_error
+    }
+    val setup = enabled || configuring
+    val running = issue == null && status in listOf(
+        RouteAutomationStatus.Starting, RouteAutomationStatus.Recording, RouteAutomationStatus.WaitingForLocation,
+    )
+    LifelineCard(modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(stringResource(R.string.route_automation_title), style = MaterialTheme.typography.titleMedium)
+            Text(
+                when {
+                    !setup -> stringResource(R.string.route_automation_detail)
+                    detail == R.string.route_automation_background_permission ->
+                        stringResource(detail, context.packageManager.backgroundPermissionOptionLabel)
+                    else -> stringResource(detail)
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            when {
+                !setup -> FilledTonalButton(onClick = { configuring = true }) {
+                    Text(stringResource(R.string.route_automation_setup))
+                }
+                issue == RouteAutomationStatus.LocationPermission -> FilledTonalButton(onClick = {
+                    permissions.launch(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION))
+                }) { Text(stringResource(R.string.route_automation_grant_location)) }
+                issue == RouteAutomationStatus.BackgroundPermission -> FilledTonalButton(onClick = { appSettings() }) {
+                    Text(stringResource(R.string.route_automation_open_settings))
+                }
+                issue == RouteAutomationStatus.NotificationsDisabled -> FilledTonalButton(onClick = {
+                    if (Build.VERSION.SDK_INT >= 33 &&
+                        context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                    ) permissions.launch(arrayOf(Manifest.permission.POST_NOTIFICATIONS))
+                    else context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
+                }) { Text(stringResource(R.string.route_automation_grant_notifications)) }
+                !running -> Button(onClick = { enableOrResume() }) {
+                    Text(stringResource(if (enabled) R.string.route_automation_resume else R.string.route_automation_enable))
+                }
+            }
+            if (setup && issue in listOf(RouteAutomationStatus.LocationPermission, RouteAutomationStatus.NotificationsDisabled)) {
+                TextButton(onClick = { appSettings() }) { Text(stringResource(R.string.route_automation_open_settings)) }
+            }
+            if (enabled && !running) TextButton(onClick = {
+                RouteAutomation.setEnabled(context, false)
+                configuring = false
+                context.startService(Intent(context, RouteService::class.java).setAction(RouteService.PAUSE))
+            }) { Text(stringResource(R.string.route_automation_disable)) }
+            if (configuring && !enabled) TextButton(onClick = { configuring = false }) {
+                Text(stringResource(R.string.cancel))
+            }
+        }
     }
 }
 
