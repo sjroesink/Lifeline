@@ -77,6 +77,7 @@ class ServerLocationMapTest {
         val day = LocalDate.parse(requireNotNull(args.getString("serverDay")))
         val expectSearch = args.getString("expectSearch") == "true"
         val expectNames = args.getString("expectNames") == "true"
+        val expectCorrections = args.getString("expectCorrections") == "true"
         val instrument = InstrumentationRegistry.getInstrumentation()
         val app = instrument.targetContext
         val phone = PhoneConnection(app)
@@ -117,7 +118,9 @@ class ServerLocationMapTest {
                 if (button?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true) return
                 SystemClock.sleep(100)
             } while (SystemClock.uptimeMillis() < timeout)
-            throw AssertionError("Expected an enabled fixture location action: $text")
+            val labels = mutableListOf<String>()
+            findNode { node -> node.text?.toString()?.let(labels::add); false }
+            throw AssertionError("Expected an enabled fixture location action: $text. Visible labels: $labels")
         }
         fun mapView(view: View): RouteMapView? {
             if (view is RouteMapView) return view
@@ -189,6 +192,19 @@ class ServerLocationMapTest {
                         }))
                         click(app.getString(R.string.server_location_name_save))
                         waitFor("Fixture native alias ·")
+                    }
+                    if (expectCorrections) {
+                        click(app.getString(R.string.server_location_edit_times))
+                        waitFor(app.getString(R.string.server_location_arrival_time))
+                        click(app.getString(R.string.server_location_correction_save))
+                        waitFor(app.getString(R.string.server_location_corrected))
+                        click(app.getString(R.string.server_location_bus))
+                        waitFor(app.getString(R.string.server_location_bus) + " ·")
+                        click(app.getString(R.string.server_location_edit_mode))
+                        click(app.getString(R.string.server_location_bus))
+                        click(app.getString(R.string.travel_train))
+                        click(app.getString(R.string.server_location_correction_save))
+                        waitFor(app.getString(R.string.travel_train) + " ·")
                     }
                 }
                 signal("visible")

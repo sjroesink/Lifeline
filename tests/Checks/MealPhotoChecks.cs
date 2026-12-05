@@ -155,7 +155,7 @@ sealed class MealPhotoChecks
                 manifestData["format"] = format;
                 foreach (var e in zip.Entries.ToArray())
                     if (
-                        e.FullName is "manifest.json" or "location_visit_names.csv"
+                        e.FullName is "manifest.json" or "location_visit_names.csv" or "location_trip_modes.csv"
                         || (format != "lifeline-csv-10" && e.FullName == "google_timeline_evidence.csv")
                         || (format is not ("lifeline-csv-9" or "lifeline-csv-10") && e.FullName == "google_timeline_records.csv")
                         || (format is not ("lifeline-csv-8" or "lifeline-csv-9" or "lifeline-csv-10") && e.FullName == "night_corrections.csv")

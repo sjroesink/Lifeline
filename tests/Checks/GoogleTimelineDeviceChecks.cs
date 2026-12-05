@@ -184,6 +184,15 @@ static class GoogleTimelineDeviceChecks
             throw new Exception("Erased visits cannot remain discoverable by place name.");
         var retained = await Day(api, "2002-01-11");
         await NameVisit(api, retained, "Fixture retained alias");
+        var named = (await Day(api, "2002-01-11")).Records.Single();
+        var laterArrival = lower.AddDays(2).AddHours(1).ToUnixTimeMilliseconds();
+        (await api.PostAsJsonAsync("location-history/visit-time", new VisitTimeEdit(retained.Day,
+            named.Id, laterArrival, laterArrival + 60_000, named.VisitName!.Revision))).EnsureSuccessStatusCode();
+        var movedMatch = (await Search(new("Fixture retained alias"))).Visits.Single();
+        if ((await Day(api, "2002-01-11")).Records.Count != 0 ||
+            (await Day(api, "2002-01-12")).Records.Single().StartMs != named.StartMs ||
+            movedMatch.Day != new DateOnly(2002, 1, 12) || movedMatch.StartMs != laterArrival)
+            throw new Exception("An imported visit moves on the calendar and in search while retaining its source times.");
         Console.WriteLine("OK private place search matches literal names, pages by visit and opens a calendar day across midnight");
     }
 
@@ -207,6 +216,9 @@ static class GoogleTimelineDeviceChecks
         var timeline = (await api.GetFromJsonAsync<LocationTimelineDay>("location-history/day?day=" + TakeoutDay))!;
         if (timeline.Google.Count != 5 || !timeline.Google.Any(r => r.RouteEvidence?.Waypoints.Count == 2))
             throw new Exception("The combined day must preserve the evidence necessary to draw a map.");
+        var trip = timeline.Google.Single(row => row.Kind == "trip");
+        (await api.PostAsJsonAsync("location-history/trip-mode", new TripModeEdit(timeline.Day, trip.Id, "IN_TRAIN", null)))
+            .EnsureSuccessStatusCode();
 
         var records = Encoding.UTF8.GetBytes(Locations);
         var seen = await Upload(api, "preview", records);
@@ -256,11 +268,21 @@ static class GoogleTimelineDeviceChecks
             throw new Exception("Portable restore must keep Google history while applying newer location erasures.");
         await CheckTakeoutDay(api);
         Console.WriteLine("OK portable archive restores retained Google locations and honors newer location erasure");
-        var restoredNames = await Day(api, "2002-01-11");
-        if (restoredNames.Records.Single().VisitName is not { Name: "Fixture retained alias" } alias)
-            throw new Exception("Portable restore must retain a visit's own name and edit revision.");
-        (await api.PostAsJsonAsync("location-history/visit-name", new VisitNameEdit(restoredNames.Day,
-            restoredNames.Records.Single().Id, null, alias.Revision))).EnsureSuccessStatusCode();
+        var restoredMode = (await Day(api, TakeoutDay)).Records.Single(row => row.Kind == "trip");
+        if (restoredMode.TripMode?.Mode != "IN_TRAIN" || restoredMode.Category != "IN_BUS")
+            throw new Exception("Portable restore retains a manually corrected mode beside its source classification.");
+        var restoredNames = await Day(api, "2002-01-12");
+        if (restoredNames.Records.Single().VisitName is not { Name: "Fixture retained alias", ArrivalMs: not null } alias)
+            throw new Exception("Portable restore must retain both the visit's own name and corrected times.");
+        var restoredVisitId = restoredNames.Records.Single().Id;
+        using var resetTime = await api.PostAsJsonAsync("location-history/visit-time", new VisitTimeEdit(restoredNames.Day,
+            restoredVisitId, null, null, alias.Revision));
+        resetTime.EnsureSuccessStatusCode();
+        var reset = (await resetTime.Content.ReadFromJsonAsync<VisitName>())!;
+        if (reset.Name != alias.Name || (await Day(api, "2002-01-12")).Records.Count != 0)
+            throw new Exception("Resetting corrected times moves the visit back without discarding its custom name.");
+        (await api.PostAsJsonAsync("location-history/visit-name", new VisitNameEdit(new(2002, 1, 11),
+            restoredVisitId, null, reset.Revision))).EnsureSuccessStatusCode();
         if ((await Day(api, "2002-01-11")).Records.Single().PlaceName != "Fixture %_ Court next day")
             throw new Exception("Resetting a name must recover the imported source name without modifying it.");
         using var search = await api.PostAsJsonAsync("location-history/search", new LocationSearchQuery("Fixture private erased visit"));

@@ -65,7 +65,11 @@ internal fun ColumnScope.ServerLocationMap(
     }
     if (current is ServerLocationState.Data) {
         ServerLocationContent(current.report, region, trackOnly, editedVisit ?: place?.id, phone, day,
-            onSaved = { editedVisit = it; refresh++ }, showCredit)
+            onSaved = { editedVisit = it; refresh++ },
+            onCorrection = { id, nextDay ->
+                if (nextDay == day) { editedVisit = id; refresh++ }
+                else openPlace(PlaceSearchMatch(id, "", nextDay, 0))
+            }, showCredit)
         if (search) ServerPlaceSearch(phone, day, onOpen = { match ->
             search = false
             editedVisit = null
@@ -97,14 +101,18 @@ private fun ServerLocationState<ServerLocationDay>.zoneLabel(): String =
 
 @Composable
 private fun ColumnScope.ServerLocationContent(report: ServerLocationDay, region: OfflineRegion, trackOnly: Boolean,
-    visit: String?, phone: PhoneConnection, day: LocalDate, onSaved: (String) -> Unit, showCredit: () -> Unit) {
-    val initial = visit?.let { id -> report.intervals.firstOrNull { it.visitId == id || it.visitName?.id == id } }
+    visit: String?, phone: PhoneConnection, day: LocalDate, onSaved: (String) -> Unit,
+    onCorrection: (String, LocalDate) -> Unit, showCredit: () -> Unit) {
+    val initial = visit?.let { id -> report.intervals.firstOrNull {
+        it.visitId == id || it.visitName?.id == id || it.tripId == id || it.tripMode?.id == id
+    } }
     var selected by remember(report, visit) { mutableStateOf(initial?.id) }
     var target by remember(report, visit) { mutableStateOf(initial?.id?.takeIf { initial.paths.isNotEmpty() }) }
     var fit by remember(report) { mutableIntStateOf(0) }
     val plotted = remember(report) { (report.intervals + report.positions).filter { it.paths.isNotEmpty() } }
     val selectedItem = (report.intervals + report.positions).firstOrNull { it.id == selected }
     var editing by remember(report, selected) { mutableStateOf(false) }
+    var correcting by remember(report, selected) { mutableStateOf(false) }
     val withRegion = region.installed && !trackOnly
     val mapDescription = stringResource(R.string.server_location_map)
     var unreadable by remember(withRegion, region.generation) { mutableStateOf(false) }
@@ -148,12 +156,22 @@ private fun ColumnScope.ServerLocationContent(report: ServerLocationDay, region:
     if (selectedItem != null) {
         Text("${selectedItem.title()} · ${selectedItem.times(report.zone)}", Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
-        if (report.canEditVisitNames && selectedItem.visitId != null) {
-            TextButton(onClick = { editing = true }, modifier = Modifier.padding(horizontal = 10.dp)) {
-                Text(stringResource(R.string.server_location_name_visit))
+        key(selectedItem.id) {
+            Row(Modifier.padding(horizontal = 8.dp)) {
+                if (report.canEditVisitNames && selectedItem.visitId != null) {
+                    TextButton(onClick = { editing = true }) { Text(stringResource(R.string.server_location_name_visit)) }
+                }
+                if (report.canEditLocationCorrections && (selectedItem.visitId != null || selectedItem.tripId != null)) {
+                    val action = stringResource(
+                        if (selectedItem.visitId != null) R.string.server_location_edit_times else R.string.server_location_edit_mode,
+                    )
+                    TextButton(onClick = { correcting = true }) { Text(action) }
+                }
             }
             if (editing) ServerVisitNameEditor(phone, day, selectedItem, onDismiss = { editing = false },
                 onSaved = { id -> editing = false; onSaved(id) })
+            if (correcting) ServerLocationCorrectionEditor(phone, day, report.zone, selectedItem, onDismiss = { correcting = false },
+                onSaved = { id, nextDay -> correcting = false; onCorrection(id, nextDay) })
         }
     }
     if (report.truncated) Text(stringResource(R.string.server_location_truncated), Modifier.padding(horizontal = 16.dp),
@@ -176,7 +194,8 @@ private fun ColumnScope.ServerLocationContent(report: ServerLocationDay, region:
                 }
                 val colors = CardDefaults.cardColors(containerColor = if (selected == item.id)
                     MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
-                if (item.paths.isNotEmpty() || (report.canEditVisitNames && item.visitId != null))
+                if (item.paths.isNotEmpty() || (report.canEditVisitNames && item.visitId != null) ||
+                    (report.canEditLocationCorrections && (item.visitId != null || item.tripId != null)))
                     Card(onClick = focus, colors = colors, modifier = Modifier.fillMaxWidth()) {
                     TimelineItem(item, report.zone)
                 } else Card(colors = colors, modifier = Modifier.fillMaxWidth()) {
@@ -199,15 +218,20 @@ private fun TimelineItem(item: HistoryItem, zone: ZoneId) {
         }
         Text(stringResource(source),
             style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (item.kind == HistoryKind.PHONE_STOP) {
+        if (item.visitName?.arrivalMs != null || item.tripMode?.mode != null)
+            Text(stringResource(R.string.server_location_corrected), style = MaterialTheme.typography.labelSmall)
+        if (item.visitName?.arrivalMs != null)
+            Text(stringResource(R.string.server_location_original_times, historyTimes(item.startMs, item.endMs, zone)),
+                style = MaterialTheme.typography.labelSmall)
+        if (item.kind == HistoryKind.PHONE_STOP && item.visitName?.arrivalMs == null) {
             Text(stringResource(R.string.server_location_observed_window, (item.endMs - item.startMs) / 60_000),
                 style = MaterialTheme.typography.labelSmall)
         }
-        item.arrivalAfterMs?.let {
+        item.arrivalAfterMs?.takeIf { item.visitName?.arrivalMs == null }?.let {
             Text(stringResource(R.string.server_location_arrival, historyTimes(it, item.startMs, zone)),
                 style = MaterialTheme.typography.labelSmall)
         }
-        item.departureBeforeMs?.let {
+        item.departureBeforeMs?.takeIf { item.visitName?.departureMs == null }?.let {
             Text(stringResource(R.string.server_location_departure, historyTimes(item.endMs, it, zone)),
                 style = MaterialTheme.typography.labelSmall)
         }
@@ -240,9 +264,9 @@ private fun HistoryItem.titleKey(): Int = when (kind) {
 }
 
 @Composable
-private fun HistoryItem.title() = name ?: stringResource(titleKey())
+private fun HistoryItem.title() = name ?: stringResource(locationModeOptions[tripMode?.mode] ?: titleKey())
 
-private fun HistoryItem.times(zone: ZoneId) = historyTimes(startMs, endMs, zone)
+private fun HistoryItem.times(zone: ZoneId) = historyTimes(displayStart, displayEnd, zone)
 
 private fun historyTimes(startMs: Long, endMs: Long, zone: ZoneId): String {
     val locale = Locale.getDefault()

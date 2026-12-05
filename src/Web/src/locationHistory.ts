@@ -28,9 +28,16 @@ export type LocationItem = {
   visitId?: string;
   placeName?: string;
   visitName?: components["schemas"]["VisitName"] | null;
+  tripId?: string;
+  tripMode?: components["schemas"]["TripMode"] | null;
+  sourceMode?: string | null;
+  sourceStart?: number;
+  sourceEnd?: number;
 };
 
 const modes = new Map(Object.entries(labels.googleTravelModes));
+export const correctionModes = Object.entries(labels.locationModeOptions);
+const correctedModes = new Map(correctionModes);
 
 function coordinate(
   latitude: string | number | null | undefined,
@@ -134,9 +141,11 @@ export function locationItems(report: LocationDay) {
         kind: visit ? "visit" : "google-trip",
         title: visit
           ? row.placeName || labels.googleUnknownPlace
-          : (modes.get(row.category ?? "") ?? labels.googleUnknownMode),
-        start: at,
-        end: Number(row.endMs),
+          : (correctedModes.get(row.tripMode?.mode ?? "") ??
+            modes.get(row.category ?? "") ??
+            labels.googleUnknownMode),
+        start: Number(row.visitName?.arrivalMs ?? row.startMs),
+        end: Number(row.visitName?.departureMs ?? row.endMs),
         source: labels.locationGoogle,
         shapes: [...part, ...endpoints],
         distance:
@@ -145,6 +154,11 @@ export function locationItems(report: LocationDay) {
         visitId: visit ? row.id : undefined,
         visitName: visit ? row.visitName : undefined,
         placeName: visit ? (row.placeName ?? undefined) : undefined,
+        tripId: visit ? undefined : row.id,
+        tripMode: row.tripMode,
+        sourceMode: row.category,
+        sourceStart: at,
+        sourceEnd: Number(row.endMs),
       });
     }
   }
@@ -181,22 +195,30 @@ export function locationItems(report: LocationDay) {
     if (kind !== "stop" && kind !== "trip" && kind !== "gap") continue;
     items.push({
       ...display[kind],
-      title: activity.visitName?.name ?? display[kind].title,
+      title:
+        activity.visitName?.name ??
+        correctedModes.get(activity.tripMode?.mode ?? "") ??
+        display[kind].title,
       id: activity.id,
       visitId: kind === "stop" ? activity.id : undefined,
       visitName: activity.visitName,
       placeName: activity.visitName?.name ?? undefined,
       source:
         kind === "gap" ? labels.locationPhone : labels.locationPhoneEstimate,
-      start: Number(activity.startMs),
-      end: Number(activity.endMs),
+      start: Number(activity.visitName?.arrivalMs ?? activity.startMs),
+      end: Number(activity.visitName?.departureMs ?? activity.endMs),
+      tripId: kind === "trip" ? activity.id : undefined,
+      tripMode: activity.tripMode,
+      sourceStart: Number(activity.startMs),
+      sourceEnd: Number(activity.endMs),
       shapes: path.length ? [path] : [],
       arrivalAfter:
-        activity.arrivalAfterMs == null
+        activity.arrivalAfterMs == null || activity.visitName?.arrivalMs != null
           ? undefined
           : Number(activity.arrivalAfterMs),
       departureBefore:
-        activity.departureBeforeMs == null
+        activity.departureBeforeMs == null ||
+        activity.visitName?.departureMs != null
           ? undefined
           : Number(activity.departureBeforeMs),
       distance:

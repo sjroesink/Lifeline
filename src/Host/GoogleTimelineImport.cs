@@ -13,7 +13,8 @@ internal sealed record GoogleTimelineRecord(
     string? PlaceId, string? PlaceName, string? Category, double? Probability, double? DistanceMeters,
     double? AccuracyMeters, double? AltitudeMeters, double? SpeedMetersPerSecond, string? TrackId, bool GapBefore,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] TimelineRouteEvidence? RouteEvidence = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] VisitName? VisitName = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] VisitName? VisitName = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] TripMode? TripMode = null)
 {
     internal static GoogleTimelineRecord From(string kind, DateTimeOffset start, DateTimeOffset end,
         TimelineCoordinate? position, TimelineCoordinate? destination = null, string? placeId = null,
@@ -47,6 +48,15 @@ internal static class GoogleTimelineImport
     const string Table = "google_timeline_records";
     internal const string Columns = "id,kind,start_ms,end_ms,start_offset_minutes,end_offset_minutes,latitude,longitude,end_latitude,end_longitude,place_id,place_name,category,probability,distance_meters,accuracy_meters,altitude_meters,speed_meters_per_second,track_id,gap_before";
     internal const string Range = "int8range(start_ms, greatest(end_ms, start_ms + 1), '[)')";
+    internal const string ScopedRecords = $"""
+        SELECT * FROM {Table} WHERE {Range} && int8range(@start,@end,'[)')
+        UNION ALL
+        SELECT g.* FROM {Table} g JOIN (
+            SELECT google_id FROM location_visit_names WHERE google_id IS NOT NULL AND arrival_ms IS NOT NULL
+                AND {LocationVisitNames.CorrectedRange} && int8range(@start,@end,'[)')
+        ) corrected ON g.id=corrected.google_id
+        WHERE NOT ({Range} && int8range(@start,@end,'[)'))
+        """;
     static readonly JsonSerializerOptions StageJson = new() { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower };
 
     internal static void Map(RouteGroupBuilder api)
@@ -240,9 +250,9 @@ internal static class GoogleTimelineImport
         NpgsqlConnection connection, NpgsqlTransaction? tx, CancellationToken ct, string? focus = null)
     {
         const string sql = $"""
-            WITH within_day AS MATERIALIZED (
+            WITH in_scope AS ({ScopedRecords}), within_day AS MATERIALIZED (
                 SELECT *,lag(start_ms) OVER (PARTITION BY track_id ORDER BY start_ms,id) AS previous
-                FROM {Table} WHERE {Range} && int8range(@start,@end,'[)')
+                FROM in_scope
             ) SELECT row_to_json(day_record)::text FROM (
                 SELECT v.id,kind,v.start_ms AS "startMs",v.end_ms AS "endMs",
                     start_offset_minutes AS "startOffsetMinutes",end_offset_minutes AS "endOffsetMinutes",
@@ -254,11 +264,16 @@ internal static class GoogleTimelineImport
                             AND e.start_ms<v.start_ms AND e.end_ms>previous))) AS "gapBefore",
                     route_evidence AS "routeEvidence",
                     CASE WHEN n.id IS NOT NULL THEN jsonb_build_object(
-                        'id','named-'||replace(n.id::text,'-',''),'name',n.name,'revision',n.revision) END AS "visitName"
+                        'id','named-'||replace(n.id::text,'-',''),'name',n.name,'revision',n.revision,
+                        'arrivalMs',n.arrival_ms,'departureMs',n.departure_ms) END AS "visitName",
+                    CASE WHEN m.id IS NOT NULL THEN jsonb_build_object(
+                        'id','mode-'||replace(m.id::text,'-',''),'mode',m.mode,'revision',m.revision) END AS "tripMode"
                 FROM within_day v LEFT JOIN google_timeline_evidence ON v.id=record_id
                 LEFT JOIN location_visit_names n ON n.google_id=v.id
+                LEFT JOIN location_trip_modes m ON m.google_id=v.id
+                WHERE n.arrival_ms IS NULL OR {LocationVisitNames.CorrectedRange} && int8range(@start,@end,'[)')
                 ORDER BY coalesce(kind='visit' AND v.id=CAST(@focus AS text),false) DESC,
-                    (kind IN ('visit','trip')) DESC,v.start_ms,v.id LIMIT @limit
+                    (kind IN ('visit','trip')) DESC,coalesce(n.arrival_ms,v.start_ms),v.id LIMIT @limit
             ) day_record
             """;
         var rows = (await connection.QueryAsync<string>(new CommandDefinition(sql,

@@ -59,15 +59,17 @@ internal static class LocationSearch
         var protector = protection.CreateProtector("location-search-v1", scope);
         var position = query.Cursor == null ? null : Decode(protector, query.Cursor);
         var rows = (await connection.QueryAsync<Row>(new CommandDefinition($"""
-            WITH matches AS (
-                SELECT g.id,coalesce(n.name,g.place_name) AS name,g.start_ms,g.end_ms
-                FROM (SELECT * FROM google_timeline_records
-                    WHERE kind='visit' AND {GoogleTimelineImport.Range} && int8range(@start,@end,'[)')) g
+            WITH in_scope AS ({GoogleTimelineImport.ScopedRecords}), matches AS (
+                SELECT g.id,coalesce(n.name,g.place_name) AS name,
+                    coalesce(n.arrival_ms,g.start_ms) AS start_ms,coalesce(n.departure_ms,g.end_ms) AS end_ms
+                FROM in_scope g
                 LEFT JOIN location_visit_names n ON n.google_id=g.id
+                WHERE g.kind='visit' AND (n.arrival_ms IS NULL OR {LocationVisitNames.CorrectedRange} && int8range(@start,@end,'[)'))
                 UNION ALL
-                SELECT 'named-'||replace(id::text,'-',''),name,start_ms,end_ms
+                SELECT 'named-'||replace(id::text,'-',''),name,coalesce(arrival_ms,start_ms),coalesce(departure_ms,end_ms)
                 FROM location_visit_names WHERE @includePhoneNames AND point_id IS NOT NULL AND name IS NOT NULL
-                    AND {LocationVisitNames.Range} && int8range(@start,@end,'[)')
+                    AND (CASE WHEN arrival_ms IS NULL THEN {LocationVisitNames.Range}
+                        ELSE {LocationVisitNames.CorrectedRange} END) && int8range(@start,@end,'[)')
             )
             SELECT id,name,start_ms AS StartMs,end_ms AS EndMs FROM matches
             WHERE strpos(lower(name),lower(@term)) > 0

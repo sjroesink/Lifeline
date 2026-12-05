@@ -72,15 +72,17 @@ static class RouteTrackChecks
                 "An enabled phone reads the same private time and location data as the web timeline.");
         }
         var writePermission = $"mobile-devices/{deviceId}/location-name-edit";
-        await CheckActivity(owner, phone, Send, batch.InstallationKey, writePermission);
+        var correctionPermission = $"mobile-devices/{deviceId}/location-correction-edit";
+        await CheckActivity(owner, phone, Send, batch.InstallationKey, writePermission, correctionPermission);
         (await owner.PutAsJsonAsync(permission, new LocationHistoryAccess(false))).EnsureSuccessStatusCode();
         Check((await phone.GetAsync(mobileDay)).StatusCode == HttpStatusCode.Forbidden,
             "Revoking a phone's location access blocks further reads immediately.");
         Check((await phone.PostAsJsonAsync(search, searchQuery)).StatusCode == HttpStatusCode.Forbidden,
             "Revoked devices cannot find location information through search.");
         (await owner.PutAsJsonAsync(permission, new LocationHistoryAccess(true))).EnsureSuccessStatusCode();
-        Check(!(await phone.GetFromJsonAsync<LocationTimelineDay>(mobileDay))!.CanEditVisitNames,
-            "Revoking location reads also clears the separate name write grant.");
+        var reenabled = (await phone.GetFromJsonAsync<LocationTimelineDay>(mobileDay))!;
+        Check(!reenabled.CanEditVisitNames && !reenabled.CanEditLocationCorrections,
+            "Revoking location reads also clears the separate write grants.");
         (await owner.PutAsJsonAsync(permission, new LocationHistoryAccess(false))).EnsureSuccessStatusCode();
         var period = new RoutePeriod(new(2026,3,29), new(2026,3,29));
         async Task Erase() => (await owner.PostAsJsonAsync("routes/erase", period)).EnsureSuccessStatusCode();
@@ -99,7 +101,7 @@ static class RouteTrackChecks
     }
 
     static async Task CheckActivity(HttpClient owner, HttpClient phone, Func<RouteBatch, Task<JsonElement>> send,
-        string key, string writePermission)
+        string key, string writePermission, string correctionPermission)
     {
         const string day = "2026-04-05";
         const string reportPath = "location-history/day?day=";
@@ -180,10 +182,40 @@ static class RouteTrackChecks
         var hits = (await Search(phone, "/api/mobile/v1/" + search, query)).Visits;
         if (hits.Single().Id != name.Id || (await Search(owner, search, query with { IncludePhoneNames = false })).Visits.Count != 0)
             throw new Exception("Named phone visits are searchable by their stable identifier and compatible with older clients.");
+        var renamed = (await mobileEdit.Content.ReadFromJsonAsync<VisitName>())!;
+        var timing = new VisitTimeEdit(new(2026, 4, 5), named.Id, At(1450), At(1460), renamed.Revision);
+        const string mobileTime = "/api/mobile/v1/location-history/visit-time";
+        const string mobileMode = "/api/mobile/v1/location-history/trip-mode";
+        using (var blocked = await phone.PostAsJsonAsync(mobileTime, timing))
+            if (blocked.StatusCode != HttpStatusCode.Forbidden)
+                throw new Exception("A phone with name write access cannot edit visit times.");
+        (await owner.PutAsJsonAsync(correctionPermission, new LocationHistoryAccess(true))).EnsureSuccessStatusCode();
+        (await phone.PostAsJsonAsync(mobileTime, timing)).EnsureSuccessStatusCode();
+        var old = (await owner.GetFromJsonAsync<LocationTimelineDay>(reportPath + day))!;
+        var movedDay = (await owner.GetFromJsonAsync<LocationTimelineDay>(reportPath + "2026-04-06&visit=" + name.Id))!;
+        var moved = (await Search(phone, "/api/mobile/v1/" + search, query)).Visits.Single();
+        if (old.PhoneActivity.Any(item => item.VisitName?.Id == name.Id) ||
+            movedDay.PhoneActivity.Single().VisitName?.ArrivalMs != At(1450) ||
+            moved.Day != new DateOnly(2026, 4, 6) || moved.StartMs != At(1450))
+            throw new Exception("Correcting an arrival moves the same phone visit to the correct day and updates search.");
+        var modeEdit = new TripModeEdit(new(2026, 4, 5), trip.Id, "IN_TRAIN", null);
+        using (var invalid = await phone.PostAsJsonAsync(mobileMode, modeEdit with { Mode = "other" }))
+            if (invalid.StatusCode != HttpStatusCode.BadRequest)
+                throw new Exception("Trip corrections use a bounded mode catalog.");
+        using var saveMode = await phone.PostAsJsonAsync(mobileMode, modeEdit);
+        saveMode.EnsureSuccessStatusCode();
+        var mode = (await saveMode.Content.ReadFromJsonAsync<TripMode>())!;
+        await send(batch with { RequestId = Guid.NewGuid(), Points = [Point(3, 52.006)] });
+        var afterMode = (await owner.GetFromJsonAsync<LocationTimelineDay>(reportPath + day))!
+            .PhoneActivity.Single(item => item.Kind == "trip");
+        if (afterMode.TripMode != mode || afterMode.Path.Count != 4)
+            throw new Exception("A trip correction must follow both retained anchors when a later upload fills its route.");
         (await owner.PostAsJsonAsync("routes/erase", new RoutePeriod(new(2026, 4, 5), new(2026, 4, 5)))).EnsureSuccessStatusCode();
         var erased = (await owner.GetFromJsonAsync<LocationTimelineDay>(reportPath + day))!;
         if (erased.PhoneActivity.Count != 0 || erased.Phone.Count != 0 || (await Search(owner, search, query)).Visits.Count != 0)
             throw new Exception("Erasing an overlapping day removes the label even if its anchor on the previous day survives.");
+        if ((await owner.GetFromJsonAsync<LocationTimelineDay>(reportPath + "2026-04-06"))!.PhoneActivity.Count != 0)
+            throw new Exception("The corrected date cannot disclose a visit whose source day was erased.");
         var retained = (await owner.GetFromJsonAsync<LocationTimelineDay>(reportPath + "2026-04-04"))!.PhoneActivity.Single(row => row.Kind == "stop");
         (await owner.PostAsJsonAsync(names, new VisitNameEdit(new(2026, 4, 4), retained.Id,
             "Fixture retained phone name", null))).EnsureSuccessStatusCode();

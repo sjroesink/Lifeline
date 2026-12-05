@@ -80,9 +80,18 @@ test("the day map makes two unnamed stops, their trip and a measurement gap sele
   });
   await trip.click();
   await expect(trip).toHaveAttribute("aria-pressed", "true");
+  await report.getByRole("button", { name: labels.locationEditMode }).click();
+  await report.getByLabel(labels.locationTravelMode).selectOption("IN_TRAIN");
+  await report
+    .getByRole("button", { name: labels.locationCorrectionSave })
+    .click();
+  const correctedTrip = report.getByRole("button", {
+    name: /Trein.*Handmatig gecorrigeerd/,
+  });
+  await expect(correctedTrip).toHaveAttribute("aria-pressed", "true");
   await stops.last().click();
   await expect(stops.last()).toHaveAttribute("aria-pressed", "true");
-  await expect(trip).toHaveAttribute("aria-pressed", "false");
+  await expect(correctedTrip).toHaveAttribute("aria-pressed", "false");
   const gap = report
     .getByRole("listitem")
     .filter({ hasText: labels.locationPhoneGap });
@@ -122,6 +131,26 @@ test("the day map makes two unnamed stops, their trip and a measurement gap sele
   await expect(
     report.locator("button.location-item-body[aria-pressed=true]"),
   ).toContainText(labels.locationPhoneStop);
+  await report.getByRole("button", { name: labels.locationEditTimes }).click();
+  await report
+    .getByLabel(new RegExp(labels.locationArrivalTime))
+    .fill("2003-10-25T02:20");
+  await report
+    .getByLabel(new RegExp(labels.locationDepartureTime))
+    .fill("2003-10-25T02:45");
+  await report
+    .getByRole("button", { name: labels.locationCorrectionSave })
+    .click();
+  await expect(page.getByLabel(labels.timelineDate)).toHaveValue("2003-10-25");
+  const moved = report.locator("button.location-item-body[aria-pressed=true]");
+  await expect(moved).toContainText(/02:20.*02:45/);
+  await expect(moved).toContainText(/Oorspronkelijke tijden.*10:40/);
+  await report.getByRole("button", { name: labels.locationEditTimes }).click();
+  await report
+    .getByRole("button", { name: labels.locationCorrectionReset })
+    .click();
+  await expect(page.getByLabel(labels.timelineDate)).toHaveValue(day);
+  await expect(moved).toContainText(/10:40.*10:46/);
 });
 
 test("the owner imports Google Timeline and selects it alongside a synced phone track on a private map", async ({

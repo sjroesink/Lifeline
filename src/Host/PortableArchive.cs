@@ -77,10 +77,16 @@ static class PortableArchive
         .. VersionNine,
         ("google_timeline_evidence", "record_id,route_evidence"),
     ];
-    static readonly (string Name, string Columns)[] Tables =
+    static readonly (string Name, string Columns)[] VersionEleven =
     [
         .. VersionTen,
         (LocationVisitNames.Table, LocationVisitNames.Columns),
+    ];
+    static readonly (string Name, string Columns)[] Tables =
+    [
+        .. VersionTen,
+        (LocationVisitNames.Table, LocationVisitNames.Columns + ",arrival_ms,departure_ms"),
+        (LocationTripModes.Table, LocationTripModes.Columns),
     ];
     const long ArchiveLimit = 32L * 1024 * 1024 * 1024;
 
@@ -119,7 +125,7 @@ static class PortableArchive
                         stream,
                         new
                         {
-                            format = "lifeline-csv-11",
+                            format = "lifeline-csv-12",
                             photos,
                             zone = zone.Id,
                             createdAt = DateTime.UtcNow,
@@ -231,7 +237,7 @@ static class PortableArchive
                 else if (format == "lifeline-csv-2")
                     tables = VersionTwo;
                 else if (
-                    format is "lifeline-csv-3" or "lifeline-csv-4" or "lifeline-csv-5" or "lifeline-csv-6" or "lifeline-csv-7" or "lifeline-csv-8" or "lifeline-csv-9" or "lifeline-csv-10" or "lifeline-csv-11"
+                    format is "lifeline-csv-3" or "lifeline-csv-4" or "lifeline-csv-5" or "lifeline-csv-6" or "lifeline-csv-7" or "lifeline-csv-8" or "lifeline-csv-9" or "lifeline-csv-10" or "lifeline-csv-11" or "lifeline-csv-12"
                     && doc.RootElement.TryGetProperty("photos", out var list)
                 )
                 {
@@ -243,6 +249,7 @@ static class PortableArchive
                     if (format == "lifeline-csv-8") tables = VersionEight;
                     if (format == "lifeline-csv-9") tables = VersionNine;
                     if (format == "lifeline-csv-10") tables = VersionTen;
+                    if (format == "lifeline-csv-11") tables = VersionEleven;
                     photos = list.Deserialize<MealPhotos.Attachment[]>(Database.Json)
                         ?? throw new InvalidDataException("Missing photo manifest.");
                 }
@@ -347,7 +354,11 @@ static class PortableArchive
                 DELETE FROM source_windows w USING excluded_days x WHERE w.source_id=x.source_id AND w.day=x.day;
                 DELETE FROM raw_records r USING excluded_days x WHERE r.source_id=x.source_id AND r.day=x.day;
                 DELETE FROM location_visit_names n USING erased_route_periods x
-                    WHERE int8range(n.start_ms,greatest(n.end_ms,n.start_ms+1),'[)') && int8range(x.start_ms,x.end_ms,'[)');
+                    WHERE int8range(n.start_ms,greatest(n.end_ms,n.start_ms+1),'[)') && int8range(x.start_ms,x.end_ms,'[)')
+                        OR (n.arrival_ms IS NOT NULL AND int8range(n.arrival_ms,greatest(n.departure_ms,n.arrival_ms+1),'[)')
+                            && int8range(x.start_ms,x.end_ms,'[)'));
+                DELETE FROM location_trip_modes m USING erased_route_periods x
+                    WHERE int8range(m.start_ms,greatest(m.end_ms,m.start_ms+1),'[)') && int8range(x.start_ms,x.end_ms,'[)');
                 DELETE FROM route_points p USING erased_route_periods x WHERE p.observed_ms>=x.start_ms AND p.observed_ms<x.end_ms;
                 DELETE FROM google_timeline_records g USING erased_route_periods x
                     WHERE int8range(g.start_ms,greatest(g.end_ms,g.start_ms+1),'[)') && int8range(x.start_ms,x.end_ms,'[)');

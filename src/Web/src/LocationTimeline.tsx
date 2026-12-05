@@ -1,11 +1,13 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { ownerApi, requireData } from "./data";
-import { LocationSearch, type PlaceMatch } from "./LocationSearch";
+import { LocationSearch } from "./LocationSearch";
+import { LocationCorrectionEditor } from "./LocationCorrectionEditor";
 import { LocationVisitNameEditor } from "./LocationVisitNameEditor";
 import { locationItems, type LocationDay } from "./locationHistory";
 import labels from "./locales/nl.json";
 
 const LocationMap = lazy(() => import("./LocationMap"));
+type VisitTarget = { id: string; day: string };
 
 export function LocationTimeline({
   day,
@@ -14,23 +16,23 @@ export function LocationTimeline({
   day: string;
   chooseDay: (day: string) => void;
 }) {
-  const [target, setTarget] = useState<PlaceMatch>();
+  const [target, setTarget] = useState<VisitTarget>();
+  function openVisit(match: VisitTarget) {
+    setTarget({ ...match });
+    chooseDay(match.day);
+  }
   return (
     <section
       className="panel location-timeline"
       aria-label={labels.locationTimeline}
     >
       <h2>{labels.locationTimeline}</h2>
-      <LocationSearch
-        open={(match) => {
-          setTarget({ ...match });
-          chooseDay(match.day);
-        }}
-      />
+      <LocationSearch open={openVisit} />
       <LocationDayContent
         key={day}
         day={day}
         target={target?.day === day ? target : undefined}
+        openVisit={openVisit}
       />
     </section>
   );
@@ -39,9 +41,11 @@ export function LocationTimeline({
 function LocationDayContent({
   day,
   target,
+  openVisit,
 }: {
   day: string;
-  target?: PlaceMatch;
+  target?: VisitTarget;
+  openVisit: (target: VisitTarget) => void;
 }) {
   const [report, setReport] = useState<LocationDay>();
   const [error, setError] = useState(false);
@@ -165,12 +169,26 @@ function LocationDayContent({
       </div>
       {report.canEditVisitNames && chosen?.visitId && (
         <LocationVisitNameEditor
-          key={chosen.id}
+          key={`name-${chosen.id}`}
           day={day}
           visit={chosen}
           onSaved={() => setRefresh((value) => value + 1)}
         />
       )}
+      {report.canEditLocationCorrections &&
+        chosen &&
+        (chosen.visitId || chosen.tripId) && (
+          <LocationCorrectionEditor
+            key={`correction-${chosen.id}`}
+            day={day}
+            zone={report.zone}
+            item={chosen}
+            onSaved={(next) => {
+              if (next) openVisit(next);
+              if (!next || next.day === day) setRefresh((value) => value + 1);
+            }}
+          />
+        )}
       {fixes.length > 0 && (
         <p className="location-fixes">
           {labels.locationFixCount.replace("{count}", String(fixes.length))}
@@ -187,14 +205,29 @@ function LocationDayContent({
                   <small>{item.source}</small>
                 </span>
                 <span>{displayTime(item.start, item.end)}</span>
-                {item.kind === "phone-stop" && (
-                  <small>
-                    {labels.locationPhoneObservedWindow.replace(
-                      "{minutes}",
-                      String(Math.floor((item.end - item.start) / 60000)),
-                    )}
-                  </small>
+                {(item.visitName?.arrivalMs != null ||
+                  item.tripMode?.mode != null) && (
+                  <small>{labels.locationCorrected}</small>
                 )}
+                {item.visitName?.arrivalMs != null &&
+                  item.sourceStart != null &&
+                  item.sourceEnd != null && (
+                    <small>
+                      {labels.locationOriginalTimes.replace(
+                        "{window}",
+                        displayTime(item.sourceStart, item.sourceEnd),
+                      )}
+                    </small>
+                  )}
+                {item.kind === "phone-stop" &&
+                  item.visitName?.arrivalMs == null && (
+                    <small>
+                      {labels.locationPhoneObservedWindow.replace(
+                        "{minutes}",
+                        String(Math.floor((item.end - item.start) / 60000)),
+                      )}
+                    </small>
+                  )}
                 {item.arrivalAfter != null && (
                   <small>
                     {labels.locationPhoneArrival.replace(
@@ -228,7 +261,9 @@ function LocationDayContent({
                 className={`location-item location-${item.kind}`}
               >
                 {item.shapes.length > 0 ||
-                (report.canEditVisitNames && item.visitId) ? (
+                (report.canEditVisitNames && item.visitId) ||
+                (report.canEditLocationCorrections &&
+                  (item.visitId || item.tripId)) ? (
                   <button
                     type="button"
                     className="location-item-body"
