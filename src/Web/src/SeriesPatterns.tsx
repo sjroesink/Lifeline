@@ -3,6 +3,7 @@ import { dayShift, ownerApi, requireData, seriesKey, seriesLabel, type SeriesDes
 import labels from "./locales/nl.json";
 import { PeriodFields, previousPeriods, validPeriods, type PeriodDates } from "./PeriodComparison";
 import type { components } from "./owner-api";
+import { ShareReport } from "./ReportApproval";
 
 type Report = components["schemas"]["SeriesPatternReport"];
 const weekday = new Intl.DateTimeFormat("nl-NL", { weekday: "short", timeZone: "UTC" });
@@ -33,6 +34,7 @@ function PatternForm({ day }: { day: string }) {
   const [busy, setBusy] = useState(false);
   const request = useRef<AbortController | null>(null);
   const current = catalog?.find(series => seriesKey(series) === selected);
+  const cells = result?.cells.filter(cell => cell.band === band) ?? [];
   useEffect(() => {
     const controller = new AbortController();
     ownerApi.GET("/api/v1/series", { params: { query: { numericOnly: true } }, signal: controller.signal })
@@ -97,7 +99,7 @@ function PatternForm({ day }: { day: string }) {
           <th scope="col">{labels.patternsMedian}{current.unit && ` (${current.unit})`}</th>
           <th scope="col">{labels.patternsCoverage}</th>
         </tr></thead>
-        <tbody>{result.cells.filter(cell => cell.band === band).map(cell => <tr key={cell.weekday}>
+        <tbody>{cells.map(cell => <tr key={cell.weekday}>
           <th scope="row">{weekday.format(Date.UTC(2024, 0, cell.weekday))}</th>
           <td>{cell.median == null ? "—" : number.format(cell.median)}
             {cell.lower != null && cell.upper != null && <small>{number.format(cell.lower)}–{number.format(cell.upper)}</small>}
@@ -106,6 +108,13 @@ function PatternForm({ day }: { day: string }) {
         </tr>)}</tbody>
       </table>
       <p>{labels.patternsMethod.replace("{minimum}", String(result.minimumDays))}</p>
+      <ShareReport title={labels.shareSeriesPatterns} preview={{
+        tool: "summarize_patterns", selection: "series-pattern", result: {
+          method: result.method, zone: result.zone, minimumDays: result.minimumDays,
+          source: current.label, dataset: current.dataset, metric: current.metric, unit: current.unit,
+          from: dates.from, to: dates.to, band, cells,
+        },
+      }} />
     </>}
   </>;
 }

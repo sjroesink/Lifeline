@@ -676,6 +676,7 @@
   "patternsCoverage": "Meetdagen / alle dagen",
   "patternsExcluded": "gewist",
   "patternsLoadError": "Het patroonrapport kon niet worden opgehaald.",
+  "shareSeriesPatterns": "Dit weekpatroon delen met een agent",
   "patternsMethod": "Per dag telt de mediaan van de metingen één keer mee. Vanaf {minimum} meetdagen zie je de mediaan voor die weekdag en daaronder de middelste helft van de dagwaarden. De getoonde meetdagen kunnen verschillen per weekdag en dagdeel.",
   "seriesPlannerAction": "Laat Ollama een berekening voorstellen",
   "seriesPlannerPrivacy": "Met deze knop stuur je je vraag en de namen van maximaal 24 meetreeksen naar je ingestelde Ollama-server. De meetwaarden blijven in Lifeline.",

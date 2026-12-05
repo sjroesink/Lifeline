@@ -196,7 +196,7 @@ static class McpHttpChecks
             );
         await using var aggregated = await Client(Token());
         var tools = await aggregated.ListToolsAsync();
-        if (tools.Count != 7 || tools.Any(t => t.Name is "get_series" or "search_events"))
+        if (tools.Count != 8 || tools.Any(t => t.Name is "get_series" or "search_events"))
             throw new Exception("Aggregate-only clients must discover only aggregate reports.");
         if (tools.Single(t => t.Name == "compare_periods").Description?.Contains("matched symptom and control windows") != true)
             throw new Exception("Private HTTP clients must be able to discover matched food comparisons.");
@@ -206,11 +206,11 @@ static class McpHttpChecks
                 client: "second"
             )
         );
-        if ((await detailed.ListToolsAsync()).Count != 9)
+        if ((await detailed.ListToolsAsync()).Count != 10)
             throw new Exception(
                 "The scoped client could not discover the approved report classes."
             );
-        async Task<string> Grant(string tool, string client)
+        async Task<string> Grant(string tool, string client, object? preview = null)
         {
             var result = await http.PostAsJsonAsync(
                 "/api/v1/shares",
@@ -218,7 +218,7 @@ static class McpHttpChecks
                 {
                     tool,
                     client,
-                    result = new { count = 11 },
+                    result = preview ?? new { count = 11 },
                 }
             );
             result.EnsureSuccessStatusCode();
@@ -250,6 +250,24 @@ static class McpHttpChecks
             || (await aggregated.CallToolAsync("get_coverage", args)).IsError != true
         )
             throw new Exception("MCP must release the exact approved result once.");
+        const string patternTool = "summarize_patterns";
+        if (tools.Single(t => t.Name == patternTool).ProtocolTool.Annotations?.ReadOnlyHint != true)
+            throw new Exception("Pattern reports must be discoverable with the read-only aggregate scope.");
+        var pattern = new { tool = patternTool, selection = "series-pattern", result = new
+        {
+            method = "series-calendar-median-v1", source = "Fixture", dataset = "history", metric = "environment", unit = "ppm",
+            from = "2024-01-01", to = "2024-01-07", zone = "Europe/Amsterdam", minimumDays = 5, band = 0,
+            cells = Enumerable.Range(1, 7).Select(day => new SeriesPatternCell(day, 0, 1, 0, 0, null, null, null)).ToArray(),
+        } };
+        args["grant"] = await Grant(patternTool, "first", pattern);
+        if ((await detailed.CallToolAsync(patternTool, args)).IsError != true)
+            throw new Exception("A pattern grant must stay bound to the approved HTTP client.");
+        var releasedPattern = await aggregated.CallToolAsync(patternTool, args);
+        if (releasedPattern.IsError == true
+            || !JsonElement.DeepEquals(JsonSerializer.Deserialize<JsonElement>(((TextContentBlock)releasedPattern.Content.Single()).Text),
+                JsonSerializer.SerializeToElement(pattern, Database.Json))
+            || (await aggregated.CallToolAsync(patternTool, args)).IsError != true)
+            throw new Exception("The weekday pattern must match the one-time reviewed aggregate release.");
         args["grant"] = await Grant("get_series", "first");
         if ((await aggregated.CallToolAsync("get_series", args)).IsError != true)
             throw new Exception("A grant cannot widen the client's token scopes.");

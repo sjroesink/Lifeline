@@ -11,15 +11,17 @@ test("the owner compares weekdays and local time bands while sparse estimates st
       first: "2024-01-01", last: "2024-11-17" }] });
   });
   const requests: URL[] = [];
+  const cells = [-1, 0].flatMap(band => Array.from({ length: 7 }, (_, index) => {
+    const weekday = index + 1;
+    const monday = weekday === 1;
+    return { weekday, band, possible: weekday === 7 ? 7 : 6, reported: monday ? 5 : weekday === 7 && band === -1 ? 3 : 0,
+      excluded: monday ? 1 : 0, lower: monday ? (band === -1 ? 350 : 330) : null,
+      median: monday ? (band === -1 ? 405 : 375) : null, upper: monday ? (band === -1 ? 480 : 428) : null };
+  }));
   await page.route("**/api/v1/series/*/patterns?**", route => {
     requests.push(new URL(route.request().url()));
     return route.fulfill({ json: {
-      method: "series-calendar-median-v1", zone: "Europe/Amsterdam", minimumDays: 5, cells: [
-        { weekday: 1, band: -1, possible: 6, reported: 5, excluded: 1, lower: 350, median: 405, upper: 480 },
-        { weekday: 7, band: -1, possible: 7, reported: 3, excluded: 0, lower: null, median: null, upper: null },
-        { weekday: 1, band: 0, possible: 6, reported: 5, excluded: 1, lower: 330, median: 375, upper: 428 },
-        { weekday: 7, band: 0, possible: 7, reported: 0, excluded: 0, lower: null, median: null, upper: null },
-      ],
+      method: "series-calendar-median-v1", zone: "Europe/Amsterdam", minimumDays: 5, cells,
     } });
   });
   await page.goto("/");
@@ -41,6 +43,27 @@ test("the owner compares weekdays and local time bands while sparse estimates st
   expect(requests[0].pathname).toBe(`/api/v1/series/${source}/patterns`);
   expect(Object.fromEntries(requests[0].searchParams)).toEqual({ dataset: "history", metric: "environment", unit: "ppm",
     from: "2024-10-06", to: "2024-11-17" });
+  await panel.getByText(labels.shareSeriesPatterns, { exact: true }).click();
+  const payload = JSON.parse(await panel.getByLabel(labels.reportPreview).innerText());
+  expect(payload).toEqual({ tool: "summarize_patterns", selection: "series-pattern", result: {
+    source: "CO₂ slaapkamer", dataset: "history", metric: "environment", unit: "ppm", from: "2024-10-06", to: "2024-11-17",
+    method: "series-calendar-median-v1", zone: "Europe/Amsterdam", minimumDays: 5, band: 0, cells: cells.filter(cell => cell.band === 0),
+  } });
+  expect(await panel.getByLabel(labels.reportPreview).innerText()).not.toContain(source);
+  await panel.getByRole("button", { name: labels.grantOnce }).click();
+  const grant = panel.getByLabel(labels.mcpCode);
+  await expect(grant).toBeVisible();
+  const code = await grant.inputValue();
+  const redeem = (tool: string) => page.request.post("/api/v1/shares/redeem", {
+    headers: { "X-Life-Request": "1" }, data: { tool, grant: code },
+  });
+  expect((await redeem("get_series")).status()).toBe(404);
+  expect(await (await redeem("summarize_patterns")).json()).toEqual(payload);
+  expect((await redeem("summarize_patterns")).status()).toBe(404);
+  await panel.getByLabel(labels.patternsTimeBand).selectOption("-1");
+  const wholeDay = JSON.parse(await panel.getByLabel(labels.reportPreview).innerText());
+  expect(wholeDay.result.cells).toEqual(cells.filter(cell => cell.band === -1));
+  await expect(grant).toHaveCount(0);
   await panel.getByLabel(labels.periodEnd).fill("2024-11-03");
   await expect(panel.getByRole("table")).toHaveCount(0);
 });

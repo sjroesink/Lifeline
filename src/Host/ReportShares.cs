@@ -35,6 +35,8 @@ sealed class ReportShares
             var json = input.Result.GetRawText();
             if (json.Length > 100_000)
                 throw new ArgumentException("Select a smaller range or fewer records.");
+            if (input.Tool == PatternShare.ToolName)
+                PatternShare.Validate(input.Result);
             var key = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
             var expires = DateTimeOffset.UtcNow.AddMinutes(10);
             lock (store.gate)

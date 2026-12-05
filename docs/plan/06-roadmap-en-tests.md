@@ -63,6 +63,8 @@
 
 **T10 · Patroonrapport.** De PostgreSQL-proef controleerde onder meer ongelijke meetfrequenties, de herhaalde wintertijdminuut, gewiste dagen en reeksen met uitsluitend dagprecisie. Een aparte lokale proef met 527.040 synthetische minuutmetingen gaf alle 366 dagen terug in de weekdag- en dagdeelgroepen. Acht opvragingen via de eigenaars-API duurden 335–519 ms.
 
+**T12 · Weekpatroon delen.** De eigenaar kan het getoonde dagdeel met zeven weekdagaggregaten eenmalig delen via `summarize_patterns`. De tests controleren de exacte payload, weigering van extra meetvelden en bescherming tegen hergebruik of gebruik door een andere ontvanger op stdio en private MCP.
+
 ## Native Android voor de eigenaar
 
 De projectgoal omvat de bestaande platformroadmap, A1–A5 hieronder en de [locatietijdlijn ter vervanging van Google Maps-tijdlijn](#locatietijdlijn-ter-vervanging-van-google-maps-tijdlijn). Bouw eerst een bruikbare registratieketen en push geverifieerde mijlpalen naar de Lifeline-repository. De doeltelefoon is de Pixel 9 Pro. Persoonlijke praktijkresultaten en exacte locaties blijven buiten Git.

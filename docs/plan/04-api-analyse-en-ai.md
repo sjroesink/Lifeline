@@ -108,12 +108,15 @@ Gebruik de officiële C#-SDK. Bied na de MVP één private Streamable HTTP-endpo
 | `compare_periods`, `compute_correlation` | Server-side groepsstatistieken, effectgrootte, methode, lag, dekking en beperkingen. |
 | `detect_anomalies`, `analyze_experiment` | Afwijkingen tegen versieerbare baseline of resultaat per vooraf vastgelegde fase. |
 | `summarize_period` | Deterministische samenvatting met feiten en verwijzingen naar onderliggende resultaten. Een model kan die desgewenst verwoorden. |
+| `summarize_patterns` | Zeven weekdagaggregaten voor één meetreeks, periode en dagdeel. De tabel bevat mediaan, kwartielen en dekking. |
 
 Handhaaf de toegang in toegestane queryhandlers en met een PostgreSQL-leesrol op geselecteerde views. Geef standaard alleen aggregaten vrij. Stel maxima in voor bereik, reeksen, rijen, uitvoergrootte en rekentijd. Elke uitkomst bevat periode, tijdzone, eenheden, n, dekking en berekeningsversie. De toolinterface biedt geen SQL-uitvoering of generieke bestandsleesfunctie.
 
 Voor *‘Slaap ik slechter na late koffie?’* haalt de interface de relevante metrieken en dekking op, kiest een goedgekeurd analysesjabloon en toont het tijdvenster. De server rekent lokaal. Bij externe AI ziet de eigenaar de precieze resultaatset vóór overdracht. Een client-scope en toestemming voor verzending naar een provider zijn afzonderlijke controles. Vrije notities worden bij verwerking als gegevens behandeld.
 
 Bij een berekende vraag over een meetreeks kan de eigenaar de gekozen statistiek rechtstreeks vrijgeven via `summarize_period`. De preview toont de bronnaam, metriek, dataset, eenheden, periode, eventuele klokgrenzen, methodeversie, waarde en dekkingsaantallen. De ontvanger krijgt na bevestiging een eenmalige code voor het getoonde rapport. De laatste individuele waarneming valt onder de bestaande detailvrijgave voor `get_series`.
+
+Bij **Patronen per weekdag** deelt `summarize_patterns` alleen de getoonde weekdagaggregaten van de gekozen reeks en het gekozen dagdeel. De voorvertoning bevat de periode, tijdzone, eenheid, methode, kwartielen en dekkingsaantallen. De host valideert de zeven rijen tegen de kalender en weigert extra velden en statistieken onder de minimumdekking. De bestaande eenmalige vrijgave blijft gebonden aan de gekozen tool en ontvanger.
 
 **Bronreeksen combineren.** Onder de correlatiematrix kan de eigenaar voor beide assen een herstelwaarde of een geïmporteerde meetreeks kiezen. De eigenaarroute `POST /api/v1/analyses/series-correlation` identificeert een bronreeks met bron-ID, dataset, metriek en eenheid. De server berekent per opgeslagen brondag de mediaan van de eindige getallen. Bij vertraging 1 hoort de waarde van dag D bij de uitkomst van dag D+1. Ontbrekende, gewiste en uitsluitend categorische dagen leveren geen paar op. Het rapport bevat beide datums en waarden per paar, het aantal ontbrekende paren en Spearmans rangcorrelatie vanaf vijf paren met variatie. Alleen een volledig aangesloten reeks van minstens 28 paren komt in aanmerking voor het blokinterval. De precieze dagparen zijn beschikbaar in de eigenaarsinterface.
 

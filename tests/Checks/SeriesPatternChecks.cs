@@ -1,5 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Dapper;
 using Life;
 using Npgsql;
@@ -38,6 +40,30 @@ static class SeriesPatternChecks
             || Sunday(1) != new SeriesPatternCell(7, 1, 7, 1, 1, null, null, null)
             || result.Cells.Single(cell => cell.Weekday == 1 && cell.Band == -1) != new SeriesPatternCell(1, -1, 6, 0, 0, null, null, null))
             throw new Exception("Pattern reports must pair equal-weight day medians, local clock bands, sparse readings and erased days correctly.");
+        const string tool = "summarize_patterns";
+        var preview = new { tool, selection = "series-pattern", result = new
+        {
+            result.Method, result.Zone, result.MinimumDays, source = "Fixture sensor", dataset = "history", metric = "fixture.pattern",
+            unit = "", from = "2024-10-06", to = "2024-11-17", band = 0, cells = result.Cells.Where(cell => cell.Band == 0).ToArray(),
+        } };
+        using (var issued = await api.PostAsJsonAsync("shares", new { tool, result = preview }))
+        {
+            issued.EnsureSuccessStatusCode();
+            var grant = (await issued.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("grant").GetString();
+            using var redeemed = await api.PostAsJsonAsync("shares/redeem", new { tool, grant });
+            if (!JsonElement.DeepEquals(await redeemed.Content.ReadFromJsonAsync<JsonElement>(), JsonSerializer.SerializeToElement(preview, Database.Json)))
+                throw new Exception("The reviewed pattern must be delivered exactly as approved.");
+        }
+        var malformed = JsonSerializer.SerializeToNode(preview, Database.Json)!;
+        malformed["result"]!["cells"]![0]!["observedAt"] = "2024-10-06T01:00Z";
+        using (var response = await api.PostAsJsonAsync("shares", new { tool, result = malformed }))
+            if (response.StatusCode != HttpStatusCode.BadRequest)
+                throw new Exception("A pattern grant may not carry individual observation details.");
+        malformed["result"]!["cells"]![0]!.AsObject().Remove("observedAt");
+        malformed["result"]!["cells"]![0]!["median"] = 42;
+        using (var response = await api.PostAsJsonAsync("shares", new { tool, result = malformed }))
+            if (response.StatusCode != HttpStatusCode.BadRequest)
+                throw new Exception("Sparse weekday rows must keep their statistics suppressed in pattern grants.");
         var daily = (await api.GetFromJsonAsync<SeriesPatternReport>($"series/{garmin}/patterns?dataset=daily&{period}&unit="))!;
         if (daily.Cells.Length != 7 || daily.Cells.Any(cell => cell.Band != -1) || daily.Cells.Single(cell => cell.Weekday == 7).Reported != 1)
             throw new Exception("Date-only datasets must retain coverage without implying a clock time.");

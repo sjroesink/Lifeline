@@ -38,7 +38,7 @@ const client = new Client({ name: "integration-check", version: "1" });
 try {
   await client.connect(transport);
   const { tools } = await client.listTools();
-  assert.equal(tools.length, 9);
+  assert.equal(tools.length, 10);
   assert.match(tools.find(t => t.name === "compare_periods").description, /matched symptom and control windows/);
   assert.ok(tools.some((t) => t.name === "get_coverage"));
   assert.ok(tools.every((tool) => tool.annotations?.readOnlyHint));
@@ -119,13 +119,33 @@ try {
     arguments: { grant: (await approvalForCounts.json()).grant },
   });
   assert.deepEqual(JSON.parse(counts.content[0].text), anomalies);
+  const pattern = {
+    tool: "summarize_patterns", selection: "series-pattern", result: {
+      method: "series-calendar-median-v1", source: "Fixture", dataset: "history", metric: "environment", unit: "ppm",
+      from: "2024-01-01", to: "2024-01-07", zone: "Europe/Amsterdam", minimumDays: 5, band: -1,
+      cells: Array.from({ length: 7 }, (_, index) => ({
+        weekday: index + 1, band: -1, possible: 1, reported: 0, excluded: 0, lower: null, median: null, upper: null,
+      })),
+    },
+  };
+  const approvalForPattern = await fetch(new URL("/api/v1/shares", url), {
+    method: "POST",
+    headers: { ...headers, cookie },
+    body: JSON.stringify({ tool: pattern.tool, result: pattern }),
+  });
+  assert.equal(approvalForPattern.status, 200);
+  const patternArgs = { grant: (await approvalForPattern.json()).grant };
+  assert.equal((await client.callTool({ name: "get_series", arguments: patternArgs })).isError, true);
+  const matchingPattern = await client.callTool({ name: pattern.tool, arguments: patternArgs });
+  assert.deepEqual(JSON.parse(matchingPattern.content[0].text), pattern);
+  assert.equal((await client.callTool({ name: pattern.tool, arguments: patternArgs })).isError, true);
   assert.equal(
     (await client.callTool({ name: "list_metrics", arguments: { grant } }))
       .isError,
     true,
   );
   console.log(
-    "Nine read-only tools discovered. Aggregate report grants are scoped, single-use and match the approved preview.",
+    "Ten read-only tools discovered. Aggregate report grants are scoped, single-use and match the approved preview.",
   );
 } finally {
   await client.close();

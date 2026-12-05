@@ -5,7 +5,8 @@ namespace Life;
 
 static class SeriesPatterns
 {
-    private const int MinimumDays = 5;
+    internal const string Method = "series-calendar-median-v1";
+    internal const int MinimumDays = 5;
 
     internal static async Task<IResult> Read(Guid source, string dataset, string metric, DateOnly from, DateOnly to,
         HttpRequest request, NpgsqlDataSource db, TimeZoneInfo zone, CancellationToken ct)
@@ -56,6 +57,6 @@ static class SeriesPatterns
             cancellationToken: ct));
         var result = cells.ToArray();
         return result.Length == 0 ? Results.NotFound() : Results.Ok(new SeriesPatternReport(
-            "series-calendar-median-v1", zone.Id, MinimumDays, result));
+            Method, zone.Id, MinimumDays, result));
     }
 }
