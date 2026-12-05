@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
+using System.Net.WebSockets;
+using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.AspNetCore.DataProtection;
 
@@ -11,6 +13,7 @@ record Point(string Metric, DateTime At, double? Value, string? State, string Un
 record Night(DateTime? Start, DateTime? End, int? Seconds, double? Score);
 
 record Batch(string Dataset, JsonElement Raw, List<Point> Points, Night? Night = null);
+record HomeProbeBatch(string Status, IReadOnlyList<Point> Points);
 
 sealed class SourceProblem(string message, bool auth = false, TimeSpan? delay = null)
     : Exception(message)
@@ -40,35 +43,15 @@ sealed class SourceReader(
         {
             var key = keys.CreateProtector("source-credentials").Unprotect(source.Secret);
             var end = Database.Midnight(day.AddDays(1), zone);
-            var start = midnight;
             var batches = new List<Batch>();
-            foreach (var period in earlierEntities ?? [])
+            foreach (var window in HomeWindows(source, midnight, end, earlierEntities ?? []))
             {
-                if (period.Until <= start) continue;
-                var until = period.Until < end ? period.Until : end;
-                await ReadWindow(source with { Entity = period.Entity }, start, until);
-                start = until;
-                if (start == end) break;
-            }
-            if (start < end) await ReadWindow(source, start, end);
-            return batches;
-
-            async Task ReadWindow(SourceRow mapped, DateTime from, DateTime until)
-            {
-                var path = "/api/history/period/" + Uri.EscapeDataString(from.ToString("O"))
-                    + "?filter_entity_id=" + Uri.EscapeDataString(mapped.Entity)
-                    + "&end_time=" + Uri.EscapeDataString(until.ToString("O"))
-                    + "&significant_changes_only=0";
-                var data = await Read(client, mapped.BaseUrl + path, key, ct);
-                var bounded = earlierEntities is { Count: > 0 };
-                var history = ParseHome(data, mapped, bounded ? from : null, bounded ? until : null);
+                var history = await ReadHomeHistory(client, window, key, earlierEntities is { Count: > 0 }, ct);
                 batches.Add(history);
-                if (history.Points.Count > 0 || until >= DateTime.UtcNow) return;
-                // Recorder statistics describe the main state, even for an entity with numeric attributes.
-                batches.Add(mapped.Attribute != null
-                    ? new("hourly-unsupported", JsonSerializer.SerializeToElement(Array.Empty<object>()), [])
-                    : await HomeStatistics.Read(mapped, key, from, until, ct));
+                if (history.Points.Count == 0 && window.End < DateTime.UtcNow)
+                    batches.Add(await ReadHomeRecorder(window, key, ct));
             }
+            return batches;
         }
         var date = day.ToString("yyyy-MM-dd");
         Task<JsonElement> Get(string path) => Garmin(client, source.BaseUrl, source.Secret, path, ct);
@@ -85,6 +68,80 @@ sealed class SourceReader(
                 midnight
             ),
         ];
+    }
+
+    record HomeWindow(SourceRow Source, DateTime Start, DateTime End);
+
+    static IEnumerable<HomeWindow> HomeWindows(SourceRow source, DateTime start, DateTime end,
+        IReadOnlyList<HomeEntityPeriod> earlierEntities)
+    {
+        foreach (var period in earlierEntities)
+        {
+            if (period.Until <= start) continue;
+            var until = period.Until < end ? period.Until : end;
+            yield return new(source with { Entity = period.Entity }, start, until);
+            start = until;
+            if (start == end) yield break;
+        }
+        if (start < end) yield return new(source, start, end);
+    }
+
+    static async Task<Batch> ReadHomeHistory(HttpClient client, HomeWindow window, string key, bool bounded, CancellationToken ct)
+    {
+        var (source, from, until) = window;
+        var path = "/api/history/period/" + Uri.EscapeDataString(from.ToString("O"))
+            + "?filter_entity_id=" + Uri.EscapeDataString(source.Entity)
+            + "&end_time=" + Uri.EscapeDataString(until.ToString("O"))
+            + "&significant_changes_only=0";
+        var data = await Read(client, source.BaseUrl + path, key, ct);
+        return ParseHome(data, source, bounded ? from : null, bounded ? until : null);
+    }
+
+    static Task<Batch> ReadHomeRecorder(HomeWindow window, string key, CancellationToken ct) =>
+        // Recorder statistics describe the main state, even for an entity with numeric attributes.
+        window.Source.Attribute != null
+            ? Task.FromResult(new Batch("hourly-unsupported", JsonSerializer.SerializeToElement(Array.Empty<object>()), []))
+            : HomeStatistics.Read(window.Source, key, window.Start, window.End, ct);
+
+    internal async Task<(HomeProbeBatch History, HomeProbeBatch Recorder)> CompareHome(SourceRow source,
+        DateTime start, DateTime end, IReadOnlyList<HomeEntityPeriod> earlierEntities, CancellationToken ct)
+    {
+        var disconnected = new HomeProbeBatch("credentialUnavailable", []);
+        if (string.IsNullOrEmpty(source.Secret)) return (disconnected, disconnected);
+        string key;
+        try { key = keys.CreateProtector("source-credentials").Unprotect(source.Secret); }
+        catch (CryptographicException) { return (disconnected, disconnected); }
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(TimeSpan.FromSeconds(35));
+        using var client = factory.CreateClient("sources");
+        var windows = HomeWindows(source, start, end, earlierEntities).ToArray();
+        var history = ReadAll(window => ReadHomeHistory(client, window, key, true, limit.Token));
+        var recorder = ReadAll(window => ReadHomeRecorder(window, key, limit.Token));
+        await Task.WhenAll(history, recorder);
+        return (await history, await recorder);
+
+        async Task<HomeProbeBatch> ReadAll(Func<HomeWindow, Task<Batch>> read)
+        {
+            var points = new List<Point>();
+            var unsupported = 0;
+            try
+            {
+                foreach (var window in windows)
+                {
+                    var batch = await read(window);
+                    if (batch.Dataset == "hourly-unsupported") unsupported++;
+                    else points.AddRange(batch.Points);
+                }
+                if (unsupported != 0) return new(unsupported == windows.Length ? "unsupported" : "partial", points);
+                return new(points.Count == 0 ? "empty" : "available", points);
+            }
+            catch (SourceProblem problem) when (problem.Authentication) { return new("authentication", []); }
+            catch (Exception problem) when (problem is SourceProblem or HttpRequestException or WebSocketException or JsonException or
+                InvalidOperationException or IOException || problem is OperationCanceledException && !ct.IsCancellationRequested)
+            {
+                return new("unavailable", []);
+            }
+        }
     }
 
     internal async Task<JsonElement> Garmin(HttpClient client, string baseUrl, string protectedKey, string path, CancellationToken ct)

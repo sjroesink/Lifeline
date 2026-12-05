@@ -11,6 +11,8 @@ static class CoverageReport
         api.MapGet("/connections/{id:guid}/coverage/garmin-recovery/history", GarminRecoveryCoverage.History)
             .Produces<GarminRecoveryCoverage.MetricHistory[]>().Produces(404);
         api.MapGet("/connections/{id:guid}/coverage/home-assistant", HomeCoverage.Read);
+        api.MapPost("/connections/{id:guid}/coverage/home-assistant/compare", HomeComparison.Run)
+            .Produces<HomeComparisonReport>().Produces(400).Produces(404).Produces(409);
         api.MapGet(
             "/connections/{id:guid}/coverage/summary",
             async (Guid id, DateOnly from, DateOnly to, NpgsqlDataSource db, TimeZoneInfo zone) =>

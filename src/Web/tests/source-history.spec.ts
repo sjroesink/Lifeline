@@ -1,6 +1,76 @@
 import { expect, test } from "./owner";
 import labels from "../src/locales/nl.json" with { type: "json" };
 
+test("the owner compares two Home Assistant dates without queuing an import", async ({ page }) => {
+  const id = "00000000-0000-4000-8000-000000000033";
+  const recent = "2024-10-27";
+  const older = "2024-10-26";
+  const requests: string[] = [];
+  const imports: string[] = [];
+  await page.clock.setFixedTime(new Date("2024-10-28T12:00:00Z"));
+  await page.route("**/api/v1/connections", (route) => route.fulfill({ json: [{
+    id, kind: "ha", label: "Fixture thermostat", entity: "climate.fixture", attribute: "current_temperature",
+    paused: true, intervalMinutes: 30, startDay: "2024-10-01", pending: 0, lastSuccess: null, lastError: null,
+  }] }));
+  const base = `**/api/v1/connections/${id}/coverage`;
+  await page.route(base, (route) => route.fulfill({ json: [] }));
+  await page.route(base + "/summary?*", (route) => route.fulfill({
+    json: { counts: { populated: 2, empty: 0, unsupported: 0, excluded: 0, unimported: 0 }, datasets: [] },
+  }));
+  await page.route(base + "/home-assistant?*", (route) => route.fulfill({ json: {
+    day: new URL(route.request().url()).searchParams.get("day"), zone: "Europe/Amsterdam",
+    excluded: false, retryFailed: false, history: null, recorder: null, readings: [],
+  } }));
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname === `/api/v1/connections/${id}/sync`) imports.push(request.method());
+  });
+  await page.route(base + "/home-assistant/compare", (route) => {
+    const request = route.request();
+    expect(request.method()).toBe("POST");
+    expect(request.headers()["x-life-request"]).toBe("1");
+    const { day } = request.postDataJSON();
+    requests.push(day);
+    const retained = { value: 19, state: null, unit: "°C" };
+    const summary = (sample, fromSource) => ({
+      status: fromSource ? "available" : "empty", retained: 1, fromSource, matching: 0,
+      different: fromSource, onlyRetained: 1 - fromSource, onlySource: 0, ambiguous: 0, samples: [sample],
+    });
+    const history = day === recent
+      ? summary({ at: "2024-10-27T00:15:00Z", metric: "environment", status: "different",
+          retained, fromSource: { ...retained, value: 20 } }, 1)
+      : summary({ at: "2024-10-26T08:00:00Z", metric: "environment", status: "onlyRetained",
+          retained, fromSource: null }, 0);
+    return route.fulfill({ json: {
+      day, zone: "Europe/Amsterdam", checkedAt: "2024-10-28T12:00:00Z", excluded: false, history,
+      recorder: { status: "unsupported", retained: 0, samples: [] },
+    } });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: labels.settings, exact: true }).click();
+  await page.getByText("Fixture thermostat · " + labels.paused, { exact: true }).click();
+  await page.getByRole("button", { name: labels.showCoverage }).click();
+  const period = page.getByRole("group", { name: labels.selectedPeriod, exact: true });
+  await period.getByLabel(labels.periodEnd).fill(recent);
+  await period.getByLabel(labels.periodStart).fill(older);
+  await page.getByText(labels.inspectHomeDay, { exact: true }).click();
+  const picker = page.getByLabel(labels.selectedDay, { exact: true });
+  await picker.fill(recent);
+  expect(requests).toEqual([]);
+  await page.getByRole("button", { name: labels.homeComparisonTitle }).click();
+  const detail = page.getByRole("region", { name: labels.homeComparisonHistory, exact: true });
+  await expect(detail.getByRole("row").last()).toContainText(labels.homeComparisonDifferent);
+  await expect(detail.getByRole("row").last()).toContainText("20 °C");
+  await expect(detail.getByRole("row").last()).toContainText("GMT+2");
+  await expect(page.getByRole("region", { name: labels.homeComparisonRecorder })).toContainText(labels.recorderUnsupported);
+  await picker.fill(older);
+  await expect(detail).toHaveCount(0);
+  await page.getByRole("button", { name: labels.homeComparisonTitle }).click();
+  await expect(detail).toContainText(labels.homeComparisonEmpty);
+  await expect(detail.getByRole("row").last()).toContainText(labels.homeComparisonOnlyRetained);
+  expect(requests).toEqual([recent, older]);
+  expect(imports).toEqual([]);
+});
+
 test("the owner opens the first retained Garmin reading directly from its lifetime history", async ({
   page,
 }) => {

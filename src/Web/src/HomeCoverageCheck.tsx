@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "./data";
+import { HomeComparisonCheck } from "./HomeComparisonCheck";
 import labels from "./locales/nl.json";
 
 const kinds = {
@@ -120,6 +121,7 @@ function HomeDayCheck({
       ) : (
         <p>{labels.noStoredSensorReadings}</p>
       )}
+      <HomeComparisonCheck key={source + day} source={source} day={day} />
     </>
   );
 }

@@ -1,4 +1,5 @@
 using System.Net.Http.Json;
+using System.Net;
 using System.Net.WebSockets;
 using System.Text.Json;
 using Dapper;
@@ -25,6 +26,10 @@ static class HomeStatisticsChecks
         Empty,
         Unsupported,
         PartialHour,
+        Comparison,
+        HistoryUnauthorized,
+        RemapDuringHistory,
+        ExcludeDuringHistory,
     }
 
     internal static async Task Run(
@@ -41,19 +46,42 @@ static class HomeStatisticsChecks
         var end = Database.Midnight(day.AddDays(1), zone);
         var epoch = new DateTimeOffset(start).ToUnixTimeMilliseconds();
         var mode = Mode.Pinned;
+        var historyRequests = 0;
+        var recorderRequests = 0;
+        var sourceId = Guid.NewGuid();
         var builder = WebApplication.CreateSlimBuilder();
         builder.Logging.ClearProviders();
         builder.Services.AddHttpClient();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         await using var mock = builder.Build();
         mock.UseWebSockets();
-        mock.MapGet("/api/history/period/{from}", (HttpRequest request) =>
-            request.Query["filter_entity_id"] == Entity
-                ? Results.Json(Array.Empty<object>())
-                : Results.BadRequest()
-        );
+        mock.MapGet("/api/history/period/{from}", async (HttpRequest request) =>
+        {
+            if (request.Query["filter_entity_id"] != Entity) return Results.BadRequest();
+            Interlocked.Increment(ref historyRequests);
+            if (mode == Mode.HistoryUnauthorized) return Results.Unauthorized();
+            if (mode is not (Mode.Comparison or Mode.RemapDuringHistory or Mode.ExcludeDuringHistory))
+                return Results.Json(Array.Empty<object>());
+            if (mode == Mode.RemapDuringHistory)
+                await sql.ExecuteAsync("UPDATE sources SET entity='sensor.replacement_fixture' WHERE id=@sourceId", new { sourceId });
+            if (mode == Mode.ExcludeDuringHistory)
+                await sql.ExecuteAsync("INSERT INTO excluded_days VALUES(@sourceId,@day)", new { sourceId, day });
+            object Row(string entity, int hour, string state, double temperature = 14) => new
+            {
+                entity_id = entity, state, last_changed = start.AddHours(hour),
+                attributes = new { unit_of_measurement = "°C", current_temperature = temperature, private_field = "private fixture" },
+            };
+            return Results.Json(new[]
+            {
+                new[] { Row(Entity, -1, "999"), Row(Entity, 0, "20.00", 18.5), Row(Entity, 1, "15"),
+                    Row(Entity, 2, "heat"), Row(Entity, 3, "21"), Row(Entity, 3, "22"), Row(Entity, 4, "0"),
+                    Row(Entity, 25, "999") },
+                new[] { Row("sensor.private_fixture", 1, "999") },
+            });
+        });
         mock.Map("/api/websocket", async (HttpContext context) =>
         {
+            Interlocked.Increment(ref recorderRequests);
             using var socket = await context.WebSockets.AcceptWebSocketAsync();
             async Task Send(object data) =>
                 await socket.SendAsync(
@@ -209,7 +237,7 @@ static class HomeStatisticsChecks
                 await Metadata(scenario == Mode.ChangingDisplay ? "°F" : display);
         });
         await mock.StartAsync();
-        var source = new SourceRow(Guid.NewGuid(), "ha", mock.Urls.Single(), secret, Entity, 30, 0);
+        var source = new SourceRow(sourceId, "ha", mock.Urls.Single(), secret, Entity, 30, 0);
         await sql.ExecuteAsync(
             """
             INSERT INTO sources(id,kind,label,base_url,secret,entity,interval_minutes,start_day,backfill_day,paused)
@@ -306,6 +334,78 @@ static class HomeStatisticsChecks
         Console.WriteLine(
             "OK scoped Recorder fallback, display-unit conversion, missing metadata, replay and unit-filtered series across DST"
         );
+        await sql.ExecuteAsync("""
+            INSERT INTO points(source_id,dataset,day,metric,observed_at,value,state,unit) VALUES
+                (@id,'history',@day,'environment',@start,20,'20','°C'),
+                (@id,'history',@day,'environment',@start+interval '1 hour',15,'15','°F'),
+                (@id,'history',@day,'environment',@start+interval '2 hours',null,'heat','°C'),
+                (@id,'history',@day,'environment',@start+interval '5 hours',19,'19','°C'),
+                (@id,'history',@day,'environment',@start+interval '25 hours',999,'999','°C')
+            """, new { source.Id, day, start });
+        async Task<HomeComparisonReport> Compare()
+        {
+            using var reply = await api.PostAsJsonAsync($"connections/{source.Id}/coverage/home-assistant/compare", new HomeComparisonRequest(day));
+            if (reply.Headers.CacheControl?.NoStore != true)
+                throw new Exception("A source comparison must not be cached.");
+            var json = await reply.EnsureSuccessStatusCode().Content.ReadAsStringAsync();
+            if (json.Contains("private fixture") || json.Contains("private_fixture") || json.Contains("synthetic-fixture"))
+                throw new Exception("A source comparison leaked an unmapped field, another entity or a credential.");
+            return JsonSerializer.Deserialize<HomeComparisonReport>(json, Database.Json)!;
+        }
+        Task<string?> Snapshot() => sql.ExecuteScalarAsync<string>("""
+            SELECT jsonb_build_array(
+                (SELECT jsonb_agg(p ORDER BY dataset,day,metric,observed_at) FROM points p WHERE source_id=@id),
+                (SELECT jsonb_agg(r ORDER BY dataset,day,hash) FROM raw_records r WHERE source_id=@id),
+                (SELECT jsonb_agg(w ORDER BY dataset,day) FROM source_windows w WHERE source_id=@id),
+                (SELECT jsonb_agg(j ORDER BY day) FROM sync_jobs j WHERE source_id=@id),
+                (SELECT to_jsonb(s) FROM sources s WHERE id=@id))::text
+            """, new { source.Id });
+        var beforeComparison = await Snapshot();
+        mode = Mode.Comparison;
+        using (var anonymous = new HttpClient(new HttpClientHandler { UseCookies = false }) { BaseAddress = api.BaseAddress })
+        {
+            anonymous.DefaultRequestHeaders.Add("X-Life-Request", "1");
+            var requestsBefore = historyRequests;
+            using var refused = await anonymous.PostAsJsonAsync($"connections/{source.Id}/coverage/home-assistant/compare", new HomeComparisonRequest(day));
+            if (refused.StatusCode != HttpStatusCode.Unauthorized || historyRequests != requestsBefore)
+                throw new Exception("Only an owner session can start a Home Assistant comparison.");
+        }
+        var comparison = await Compare();
+        if (comparison.History is not { Status: "available", Retained: 4, FromSource: 5, Matching: 2, Different: 1,
+                OnlyRetained: 1, OnlySource: 1, Ambiguous: 1 } ||
+            comparison.Recorder is not { Status: "available", Matching: 3, OnlyRetained: 6 } ||
+            comparison.History.Samples.Single(x => x.Status == "different") is not
+                { Retained: { Unit: "°F", Value: 15 }, FromSource: { Unit: "°C", Value: 15 } })
+            throw new Exception("The comparison must identify values, unit changes, missing sides and conflicting source values at exact instants.");
+        mode = Mode.HistoryUnauthorized;
+        var denied = await Compare();
+        if (denied.History is not { Status: "authentication", Retained: 4, Matching: null } || denied.Recorder?.Status != "available" ||
+            await Snapshot() != beforeComparison)
+            throw new Exception("A failed history request must leave Recorder evidence usable without changing the source, points or jobs.");
+
+        mode = Mode.Comparison;
+        await sql.ExecuteAsync("""
+            INSERT INTO home_attributes(source_id,attribute_name,fixed_unit) VALUES(@id,'current_temperature','°C')
+            """, new { source.Id });
+        var recorderBefore = recorderRequests;
+        var attribute = await Compare();
+        if (recorderRequests != recorderBefore || attribute.Recorder?.Status != "unsupported" ||
+            !attribute.History!.Samples.Any(x => x.FromSource?.Value == 18.5))
+            throw new Exception("Attribute comparison uses the selected measurement and must not request state-level Recorder aggregates.");
+        mode = Mode.RemapDuringHistory;
+        using (var stale = await api.PostAsJsonAsync($"connections/{source.Id}/coverage/home-assistant/compare", new HomeComparisonRequest(day)))
+            if (stale.StatusCode != HttpStatusCode.Conflict)
+                throw new Exception("Readings for an entity remapped during the probe must not be presented as the current comparison.");
+        await sql.ExecuteAsync("UPDATE sources SET entity=@entity WHERE id=@id", new { source.Id, entity = Entity });
+        mode = Mode.ExcludeDuringHistory;
+        if (await Compare() is not { Excluded: true, History: null, Recorder: null })
+            throw new Exception("A comparison must discard readings when its day was erased during upstream retrieval.");
+        var historyBefore = historyRequests;
+        if (!(await Compare()).Excluded || historyRequests != historyBefore)
+            throw new Exception("An excluded day must not be queried again.");
+        await sql.ExecuteAsync("DELETE FROM excluded_days WHERE source_id=@id AND day=@day; DELETE FROM home_attributes WHERE source_id=@id", new { source.Id, day });
+        Console.WriteLine("OK read-only Home Assistant comparison, units, conflicting samples, independent Recorder status and concurrent exclusions");
+
         await sql.ExecuteAsync(
             """
             INSERT INTO source_windows(source_id,dataset,day,record_count)

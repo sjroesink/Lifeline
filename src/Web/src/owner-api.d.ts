@@ -1886,6 +1886,84 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/connections/{id}/coverage/home-assistant/compare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-Life-Request": "1";
+                };
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["HomeComparisonRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["HomeComparisonReport"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Owner sign-in required. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Request header missing or invalid. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/connections/{id}/coverage/summary": {
         parameters: {
             query?: never;
@@ -6872,6 +6950,52 @@ export interface components {
             recordedDays: number | string;
             /** Format: int32 */
             year: number | string;
+        };
+        HomeComparisonBatch: {
+            /** Format: int32 */
+            ambiguous: null | number | string;
+            /** Format: int32 */
+            different: null | number | string;
+            /** Format: int32 */
+            fromSource: null | number | string;
+            /** Format: int32 */
+            matching: null | number | string;
+            /** Format: int32 */
+            onlyRetained: null | number | string;
+            /** Format: int32 */
+            onlySource: null | number | string;
+            /** Format: int32 */
+            retained: number | string;
+            samples: components["schemas"]["HomeComparisonSample"][];
+            status: string;
+        };
+        HomeComparisonReading: {
+            state: null | string;
+            unit: string;
+            /** Format: double */
+            value: null | number;
+        };
+        HomeComparisonReport: {
+            /** Format: date-time */
+            checkedAt: string;
+            /** Format: date */
+            day: string;
+            excluded: boolean;
+            history?: null | components["schemas"]["HomeComparisonBatch"];
+            recorder?: null | components["schemas"]["HomeComparisonBatch"];
+            zone: string;
+        };
+        HomeComparisonRequest: {
+            /** Format: date */
+            day: string;
+        };
+        HomeComparisonSample: {
+            /** Format: date-time */
+            at: string;
+            fromSource: null | components["schemas"]["HomeComparisonReading"];
+            metric: string;
+            retained: null | components["schemas"]["HomeComparisonReading"];
+            status: string;
         };
         HomeEntityPeriod: {
             entity: string;
