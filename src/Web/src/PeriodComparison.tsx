@@ -5,9 +5,12 @@ import {
   requireData,
   seriesKey,
   seriesLabel,
+  type EntryType,
   type SeriesDescriptor,
 } from "./data";
 import { ShareReport } from "./ReportApproval";
+import { journalAxisOptions } from "./journalAxes";
+import { measurementSearchTerms, rankQuestionChoices } from "./questionChoices";
 import labels from "./locales/nl.json";
 
 type Preset = "week" | "month" | "year";
@@ -162,16 +165,38 @@ type Comparison = {
   zone: string;
   minimumDays: number;
 };
+type Mode = "recovery" | "series" | "journal";
+const recoveryChoices = Object.entries(metrics).map(([key, label]) => ({ key, label,
+  searchTerms: labels.periodRecoveryTerms[key as keyof typeof metrics].join(" ") }));
 
-export function PeriodComparison({ day }: { day: string }) {
-  const [dates, setDates] = useState(() => previousPeriods(day, "month"));
+function uniqueChoice<T extends { key: string; label: string; searchTerms: string }>(options: T[], question: string) {
+  const [first, second] = rankQuestionChoices(options, question);
+  return first?.score > 0 && first.score !== second?.score ? first : undefined;
+}
+
+export function PeriodComparison({ day, types, initialDates, question }: {
+  day: string; types: EntryType[]; initialDates?: PeriodDates; question?: string;
+}) {
+  const journalOptions = journalAxisOptions(types);
+  const inferred = question == null ? undefined : uniqueChoice([
+    ...recoveryChoices,
+    ...journalOptions.filter(option => option.request.journal?.operation === "median"),
+  ], question);
+  const [dates, setDates] = useState(() => initialDates ?? previousPeriods(day, "month"));
   const [result, setResult] = useState<Comparison | null>(null);
-  const [useSeries, setUseSeries] = useState(false);
+  const [mode, setMode] = useState<Mode>(() => question == null || recoveryChoices.some(choice => choice.key === inferred?.key)
+    ? "recovery" : inferred ? "journal" : "series");
+  const [journalKey, setJournalKey] = useState(inferred?.key ?? "");
+  const [recoveryKey, setRecoveryKey] = useState(inferred?.key ?? "");
+  const selectedJournal = mode === "journal" ? journalOptions.find(option => option.key === journalKey) : undefined;
   const [catalog, setCatalog] = useState<SeriesDescriptor[]>();
   const [catalogError, setCatalogError] = useState("");
-  const [selection, setSelection] = useState("");
-  const selectedSeries = useSeries
-    ? catalog?.find((s) => seriesKey(s) === selection)
+  const [seriesKeyOverride, setSeriesKey] = useState<string>();
+  const seriesOptions = (catalog ?? []).map(series => ({ series, key: seriesKey(series),
+    label: seriesLabel(series), searchTerms: measurementSearchTerms(series) }));
+  const selection = seriesKeyOverride ?? uniqueChoice(seriesOptions, question ?? "")?.key ?? "";
+  const selectedSeries = mode === "series"
+    ? seriesOptions.find(option => option.key === selection)?.series
     : undefined;
   const labelCounts = new Map<string, number>();
   for (const series of catalog ?? []) {
@@ -180,14 +205,14 @@ export function PeriodComparison({ day }: { day: string }) {
   }
   const format = new Intl.NumberFormat(
     "nl-NL",
-    selectedSeries
+    selectedSeries || selectedJournal
       ? { maximumSignificantDigits: 6 }
       : { maximumFractionDigits: 1 },
   );
   const number = (value: number | null) =>
     value == null ? "—" : format.format(value);
   useEffect(() => {
-    if (!useSeries) return;
+    if (mode !== "series") return;
     const controller = new AbortController();
     setCatalogError("");
     ownerApi
@@ -203,7 +228,7 @@ export function PeriodComparison({ day }: { day: string }) {
         if (!controller.signal.aborted) setCatalogError(e.message);
       });
     return () => controller.abort();
-  }, [useSeries]);
+  }, [mode]);
   const [loading, setLoading] = useState(false),
     [error, setError] = useState("");
   const revision = useRef(0);
@@ -228,6 +253,14 @@ export function PeriodComparison({ day }: { day: string }) {
         const { source, dataset, metric, unit } = selectedSeries;
         path += "&" + new URLSearchParams({ source, dataset, metric, unit });
       }
+      const journal = selectedJournal?.request.journal;
+      if (journal) {
+        path += "&" + new URLSearchParams({ journalType: journal.type, journalVersion: String(journal.version),
+          journalField: journal.field, journalOperation: journal.operation });
+      }
+      if (mode === "recovery" && recoveryChoices.some(choice => choice.key === recoveryKey)) {
+        path += "&" + new URLSearchParams({ recoveryMetric: recoveryKey });
+      }
       const response = await api<Comparison>(path);
       if (current === revision.current) setResult(response);
     } catch (e) {
@@ -250,30 +283,51 @@ export function PeriodComparison({ day }: { day: string }) {
     );
   }
   return (
-    <section className="panel">
-      <h2>{labels.comparePeriods}</h2>
-      <details>
-        <summary>{labels.selectPeriods}</summary>
+    <section className={question == null ? "panel" : undefined} aria-label={question == null ? undefined : labels.periodQuestionTitle}>
+      {question == null && <h2>{labels.comparePeriods}</h2>}
+      <details open={question == null ? undefined : true}>
+        <summary>{question == null ? labels.selectPeriods : labels.periodQuestionTitle}</summary>
+        {question != null && <p>{labels.periodQuestionReview} {labels.questionAnchor} <time dateTime={day}>{day}</time></p>}
         <PeriodFields day={day} dates={dates} comparison change={change} />
         <label>
           <input
             type="checkbox"
-            checked={useSeries}
+            checked={mode === "series"}
             onChange={(event) => {
-              setUseSeries(event.target.checked);
+              setMode(event.target.checked ? "series" : "recovery");
               resetResult();
             }}
           />
           {labels.compareImportedPeriods}
         </label>
-        {useSeries && (
+        <label>
+          <input type="checkbox" checked={mode === "journal"} onChange={(event) => {
+            setMode(event.target.checked ? "journal" : "recovery");
+            resetResult();
+          }} />
+          {labels.compareJournalPeriods}
+        </label>
+        {mode === "recovery" && question != null && <label>{labels.metric}
+          <select value={recoveryChoices.some(choice => choice.key === recoveryKey) ? recoveryKey : ""}
+            onChange={(event) => { setRecoveryKey(event.target.value); resetResult(); }}>
+            <option value="">{labels.periodSummary}</option>
+            {recoveryChoices.map(({ key, label }) => <option key={key} value={key}>{label}</option>)}
+          </select>
+        </label>}
+        {mode === "journal" && <label>{labels.periodJournalField}
+          <select value={selectedJournal?.key ?? ""} onChange={(event) => { setJournalKey(event.target.value); resetResult(); }}>
+            <option value="">{labels.choose}</option>
+            {journalOptions.map(option => <option key={option.key} value={option.key}>{option.label}</option>)}
+          </select>
+        </label>}
+        {mode === "series" && (
           <>
             <label>
               {labels.selectQuestionSeries}
               <select
                 value={selection}
                 onChange={(event) => {
-                  setSelection(event.target.value);
+                  setSeriesKey(event.target.value);
                   resetResult();
                 }}
               >
@@ -301,7 +355,8 @@ export function PeriodComparison({ day }: { day: string }) {
           disabled={
             loading ||
             !validPeriods(dates, true) ||
-            (useSeries && !selectedSeries)
+            (mode === "series" && !selectedSeries) ||
+            (mode === "journal" && !selectedJournal)
           }
           onClick={compare}
         >
@@ -332,7 +387,7 @@ export function PeriodComparison({ day }: { day: string }) {
                     <th scope="row">
                       {selectedSeries
                         ? seriesLabel(selectedSeries)
-                        : metrics[metric.key as keyof typeof metrics] +
+                        : selectedJournal?.axis ?? metrics[metric.key as keyof typeof metrics] +
                           " (" +
                           (metric.unit === "score"
                             ? labels.scoreUnit
@@ -347,7 +402,7 @@ export function PeriodComparison({ day }: { day: string }) {
               </tbody>
             </table>
             <p>
-              {selectedSeries ? labels.seriesPeriodMethod : labels.periodMethod}
+              {selectedSeries ? labels.seriesPeriodMethod : selectedJournal ? labels.periodJournalMethod : labels.periodMethod}
             </p>
             {selectedSeries && (
               <ShareReport

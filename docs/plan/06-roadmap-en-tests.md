@@ -73,6 +73,8 @@
 
 **T12 · Correlatie delen.** Vanuit een gekozen matrixcel kan de eigenaar de samenvatting voor één paar delen via `compute_correlation`. De tests controleren de exacte voorvertoning, het weigeren van extra velden en dagparen, en eenmalige vrijgave voor de juiste ontvanger en tool via stdio en private MCP.
 
+**T10 · T12 · Periodevergelijking uit een vraag.** De browser herkent bijvoorbeeld *Vergelijk mijn energie deze maand met vorige maand* en *CO₂ afgelopen twee weken versus de periode ervoor*. De eigenaar controleert twee niet-overlappende periodes, de meetwaarde en de eventuele dagaggregatie. Eén serveropvraag berekent beide periodes uit hetzelfde databasesnapshot. Elke periode toont haar dekking. Pas vanaf vijf geldige dagen aan beide kanten verschijnt het latere min het eerdere mediaanverschil. Voor een dagboekveld gebruikt de vergelijking dezelfde versies, ingestelde tijdzone en volledigheidsregels als de correlatiematrix. De volledige vraag blijft in de browser.
+
 ## Native Android voor de eigenaar
 
 De projectgoal omvat de bestaande platformroadmap, A1–A5 hieronder en de [locatietijdlijn ter vervanging van Google Maps-tijdlijn](#locatietijdlijn-ter-vervanging-van-google-maps-tijdlijn). Bouw eerst een bruikbare registratieketen en push geverifieerde mijlpalen naar de Lifeline-repository. De doeltelefoon is de Pixel 9 Pro. Persoonlijke praktijkresultaten en exacte locaties blijven buiten Git.

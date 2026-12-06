@@ -186,7 +186,7 @@ static class Correlations
             }
             if (axis.Journal is { } journal)
             {
-                values.Add(axis, await JournalCorrelation.Read(connection, tx, journal, from, end, zone, ct));
+                values.Add(axis, (await JournalCorrelation.Read(connection, tx, journal, from, end, zone, ct)).Values);
                 continue;
             }
             var medians = await connection.QueryAsync<double?>(new CommandDefinition(

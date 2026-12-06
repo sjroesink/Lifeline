@@ -13,6 +13,8 @@ import { questionClock } from "./questionClock";
 import { CaffeineSleep } from "./CaffeineSleep";
 import { JournalTotalQuestion } from "./JournalTotalQuestion";
 import { occurrenceIntent, OccurrenceQuestion } from "./OccurrenceQuestion";
+import { PeriodComparison } from "./PeriodComparison";
+import { questionPeriodComparison } from "./questionPeriodComparison";
 import labels from "./locales/nl.json";
 
 const questions = {
@@ -196,6 +198,15 @@ export function JournalQuestions({
         }}
       />
     </>
+  );
+  const comparison = questionPeriodComparison(query, anchor, defaultDays);
+  if (comparison) return (
+    <section className="panel">
+      {searchField}
+      {comparison.status === "ready" ? <PeriodComparison key={query} day={anchor} types={types}
+        initialDates={comparison.dates} question={comparison.search} />
+        : <p role="status">{comparison.status === "dates" ? labels.periodQuestionDates : labels.periodQuestionFilters}</p>}
+    </section>
   );
   if (occurrence) return (
     <section className="panel">

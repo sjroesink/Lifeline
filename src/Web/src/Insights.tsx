@@ -139,7 +139,7 @@ export function Insights({
         </p>
         {comparison && <CaffeineNights key={day + days} end={day} days={days} cutoff="14:00" outcome="duration" onDay={onDay} />}
       </section>
-      <PeriodComparison key={day} day={day} />
+      <PeriodComparison key={day} day={day} types={types} />
       <SeriesPatterns key={"patterns-" + day} day={day} />
       <RecoveryYearPanel key={"calendar-" + day} day={day} zone={zone} />
       <ScreenSleep key={"screen-" + day + "-" + days} day={day} days={days} zone={zone} />

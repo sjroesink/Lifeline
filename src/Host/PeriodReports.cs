@@ -33,6 +33,11 @@ static class PeriodReports
                 Guid? source,
                 string? metric,
                 string? dataset,
+                string? recoveryMetric,
+                string? journalType,
+                int? journalVersion,
+                string? journalField,
+                string? journalOperation,
                 HttpRequest request,
                 NpgsqlDataSource db,
                 TimeZoneInfo zone,
@@ -45,6 +50,18 @@ static class PeriodReports
                 if (hasSeries && (source == null || source == Guid.Empty || string.IsNullOrWhiteSpace(dataset)
                     || string.IsNullOrWhiteSpace(metric) || !hasUnit || unit.Count != 1))
                     throw new ArgumentException("Select a series with its source, dataset, metric and unit.");
+                JournalCorrelationAxis? journal = null;
+                if (journalType != null || journalVersion.HasValue || journalField != null || journalOperation != null)
+                {
+                    if (journalType == null || journalVersion == null || journalField == null || journalOperation == null)
+                        throw new ArgumentException("Select a complete journal field and its daily aggregation.");
+                    journal = new(journalType, journalVersion.Value, journalField, journalOperation);
+                    journal.Validate();
+                }
+                if (recoveryMetric != null && !RecoveryDay.Units.ContainsKey(recoveryMetric))
+                    throw new ArgumentException("Select a known recovery metric.");
+                if ((hasSeries && journal != null) || (recoveryMetric != null && (hasSeries || journal != null)))
+                    throw new ArgumentException("Choose one kind of period comparison.");
                 if (referenceFrom.HasValue != referenceTo.HasValue)
                     throw new ArgumentException("Provide both reference dates.");
                 if (referenceFrom is DateOnly start && referenceTo is DateOnly end)
@@ -61,6 +78,11 @@ static class PeriodReports
                 );
                 async Task<Period> Summarize(DateOnly start, DateOnly end)
                 {
+                    if (journal != null)
+                    {
+                        var readings = await JournalCorrelation.Read(connection, snapshot, journal, start, end, zone, ct);
+                        return new Period(start, end, readings.Values.Length, [SummarizeMetric(journal.Field, readings.Unit, readings.Values)]);
+                    }
                     if (hasSeries)
                     {
                         var medians = (await connection.QueryAsync<double?>(new CommandDefinition(
@@ -71,7 +93,8 @@ static class PeriodReports
                     }
                     var days = await RecoveryDay.Load(connection, start, end, snapshot);
                     var metrics = RecoveryDay
-                        .Units.Select(item => SummarizeMetric(item.Key, item.Value, days.Select(d => d.Value(item.Key)).ToArray()))
+                        .Units.Where(item => recoveryMetric == null || item.Key == recoveryMetric)
+                        .Select(item => SummarizeMetric(item.Key, item.Value, days.Select(d => d.Value(item.Key)).ToArray()))
                         .ToArray();
                     return new Period(start, end, days.Length, metrics);
                 }
@@ -91,7 +114,7 @@ static class PeriodReports
                 return Results.Ok(
                     new
                     {
-                        method = hasSeries ? "period-series-day-median-v1" : "daily-period-summary-v1",
+                        method = journal != null ? "period-journal-daily-v1" : hasSeries ? "period-series-day-median-v1" : "daily-period-summary-v1",
                         series = hasSeries ? new { source, dataset, metric, unit = unit.ToString() } : null,
                         zone = zone.Id,
                         minimumDays = MinimumDays,

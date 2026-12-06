@@ -20,7 +20,9 @@ record JournalCorrelationAxis(string Type, int Version, string Field, string Ope
 
 static class JournalCorrelation
 {
-    internal static async Task<double?[]> Read(
+    internal sealed record DailyReadings(double?[] Values, string Unit);
+
+    internal static async Task<DailyReadings> Read(
         NpgsqlConnection connection, NpgsqlTransaction snapshot, JournalCorrelationAxis axis,
         DateOnly from, DateOnly to, TimeZoneInfo zone, CancellationToken ct)
     {
@@ -60,7 +62,8 @@ static class JournalCorrelation
             """, new { axis.Type, axis.Field, from, to, zone = zone.Id, versions,
                 median = axis.Operation == "median", confirmed = axis.Operation == "confirmed-sum" },
             snapshot, cancellationToken: ct));
-        return totals.Select(value => double.TryParse(value, CultureInfo.InvariantCulture, out var n) && double.IsFinite(n)
-            ? (double?)n : null).ToArray();
+        var unit = selected.Kind == "scale" && string.IsNullOrEmpty(selected.Unit) ? "score" : selected.Unit ?? "";
+        return new(totals.Select(value => double.TryParse(value, CultureInfo.InvariantCulture, out var n) && double.IsFinite(n)
+            ? (double?)n : null).ToArray(), unit);
     }
 }

@@ -108,6 +108,34 @@ static class JournalCorrelationChecks
             if (rejected.StatusCode != HttpStatusCode.BadRequest)
                 throw new Exception("Invalid journal definitions and mixed axis selectors must be rejected.");
         }
+        await sql.ExecuteAsync("""
+            INSERT INTO entries(id,type,type_version,observed_at,recorded_at,zone,values_json,original_hash)
+            SELECT gen_random_uuid(),'matrix_volume',1,timestamptz '2016-10-22T12:00Z' + (i-1)*interval '1 day',now(),
+                'Europe/Amsterdam',jsonb_build_object('amount',i),'fixture' FROM generate_series(1,5) i
+            """);
+        const string periodPath = "analyses/periods?from=2016-10-28&to=2016-11-02&referenceFrom=2016-10-22&referenceTo=2016-10-26";
+        const string journalSelection = "&journalType=matrix_volume&journalVersion=2&journalField=amount&journalOperation=median";
+        var periods = await api.GetFromJsonAsync<JsonElement>(periodPath + journalSelection);
+        var selected = periods.Child("selected").Child("metrics")[0];
+        if (periods.String("method") != "period-journal-daily-v1" || selected.Number("median") != 18
+            || selected.Number("n") != 5 || selected.Number("missing") != 1 || selected.String("unit") != "ml"
+            || periods.Child("reference").Child("metrics")[0].Number("median") != 3
+            || periods.Child("differences")[0].Number("medianChange") != 15)
+            throw new Exception("Journal periods compare day estimates in their original unit with coverage and corrected values.");
+        var sparse = await api.GetFromJsonAsync<JsonElement>(periodPath + "&journalType=water&journalVersion=1&journalField=ml&journalOperation=confirmed-sum");
+        if (sparse.Child("selected").Child("metrics")[0].Number("n") != 3
+            || sparse.Child("differences")[0].Child("medianChange").ValueKind != JsonValueKind.Null)
+            throw new Exception("A sparse period counts confirmed zeros and suppresses the estimated difference.");
+        var recovery = await api.GetFromJsonAsync<JsonElement>(periodPath + "&recoveryMetric=hrv");
+        if (recovery.Child("selected").Child("metrics").GetArrayLength() != 1 || recovery.Child("selected").Child("metrics")[0].String("key") != "hrv")
+            throw new Exception("A recovery question can limit the result to one metric.");
+        foreach (var invalid in new[] { "&journalType=water", journalSelection + "&recoveryMetric=sleep", journalSelection.Replace("journalVersion=2", "journalVersion=99") })
+        {
+            using var refused = await api.GetAsync(periodPath + invalid);
+            if (refused.StatusCode != HttpStatusCode.BadRequest)
+                throw new Exception("A period comparison must validate complete and exclusive axis selection.");
+        }
         Console.WriteLine("OK journal matrix and pairs, version compatibility, local day weighting, corrections and confirmed beverage zeros");
+        Console.WriteLine("OK journal period differences, original units, daily coverage, recovery scope and invalid selectors");
     }
 }

@@ -138,3 +138,66 @@ test("the default caffeine groups open the underlying night from a small sample"
   await expect(page.getByRole("dialog")).toContainText(day);
   await expect(page.getByRole("heading", { name: labels.nightDetails })).toBeVisible();
 });
+
+test("the owner reviews two calendar periods before comparing a journal field or measurement", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: labels.timeline, exact: true }).click();
+  await page.getByLabel(labels.timelineDate).fill("2024-03-08");
+  const headers = { "X-Life-Request": "1" };
+  for (const [month, score] of [["02", 2], ["03", 4]] as const) {
+    for (let day = 1; day <= 5; day++) {
+      const observedAt = `2024-${month}-0${day}T08:30:00Z`;
+      const saved = await page.request.post("/api/v1/entries", { headers, data: {
+        id: crypto.randomUUID(), type: "energy", typeVersion: 2, values: { score }, observedAt,
+        recordedAt: observedAt, zone: "Europe/Amsterdam",
+      }});
+      expect(saved.ok()).toBe(true);
+    }
+  }
+  const series = { source: "00000000-0000-4000-8000-000000000033", label: "Fixture CO2",
+    metric: "co2", dataset: "history", unit: "ppm", first: "2024-02-01", last: "2024-03-08" };
+  await page.route("**/api/v1/series?numericOnly=true", (route) => route.fulfill({ json: [series] }));
+  await page.getByRole("button", { name: labels.insights, exact: true }).click();
+  const find = page.getByRole("searchbox", { name: labels.findQuestion });
+  const panel = page.getByRole("region", { name: labels.periodQuestionTitle });
+  const calculate = panel.getByRole("button", { name: labels.comparePeriods, exact: true });
+  const requests: URL[] = [];
+  page.on("request", request => {
+    const url = new URL(request.url());
+    if (url.pathname === "/api/v1/analyses/periods") requests.push(url);
+  });
+  await find.fill("Vergelijk mijn energie deze maand met vorige maand");
+  await expect(panel.getByLabel(labels.periodJournalField).locator("option:checked")).toContainText(/energie/i);
+  await expect(panel.getByRole("group", { name: labels.referencePeriod }).getByLabel(labels.periodEnd)).toHaveValue("2024-02-29");
+  await expect(panel.getByRole("group", { name: labels.selectedPeriod }).getByLabel(labels.periodEnd)).toHaveValue("2024-03-08");
+  expect(requests).toHaveLength(0);
+  await calculate.click();
+  const entries = panel.getByRole("table", { name: labels.periodResults });
+  const cells = entries.getByRole("row").last().getByRole("cell");
+  await expect(cells.nth(0)).toContainText("5/29 dagen");
+  await expect(cells.nth(1)).toContainText("5/8 dagen");
+  await expect(cells.nth(2)).toHaveText("2");
+  expect(Object.fromEntries(requests[0].searchParams)).toMatchObject({ journalType: "energy", journalField: "score", journalOperation: "median" });
+
+  await find.fill("Wat is het verschil tussen mijn HRV in februari 2024 en maart 2024?");
+  await expect(panel.getByRole("combobox", { name: labels.metric, exact: true })).toHaveValue("hrv");
+  await calculate.click();
+  await expect(panel.getByRole("rowheader", { name: /HRV/ })).toBeVisible();
+  expect(Object.fromEntries(requests.at(-1)!.searchParams)).toMatchObject({
+    from: "2024-03-01", to: "2024-03-31", referenceFrom: "2024-02-01", referenceTo: "2024-02-29", recoveryMetric: "hrv",
+  });
+
+  await find.fill("CO2 afgelopen twee weken versus de periode ervoor");
+  await expect(panel.getByRole("combobox", { name: labels.selectQuestionSeries, exact: true }).locator("option:checked")).toContainText("Fixture CO2");
+  await calculate.click();
+  await expect(panel.getByRole("rowheader", { name: /Fixture CO2/ })).toBeVisible();
+  expect(Object.fromEntries(requests.at(-1)!.searchParams)).toMatchObject({
+    from: "2024-02-24", to: "2024-03-08", referenceFrom: "2024-02-10", referenceTo: "2024-02-23", source: series.source,
+  });
+
+  await find.fill("Vergelijk HRV deze maand met gisteren");
+  await expect(page.getByText(labels.periodQuestionDates)).toBeVisible();
+  await find.fill("Vergelijk temperatuur na 14:00 deze maand met vorige maand");
+  await expect(page.getByText(labels.periodQuestionFilters)).toBeVisible();
+  expect(requests).toHaveLength(3);
+});

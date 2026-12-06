@@ -1188,7 +1188,12 @@ export interface paths {
                 query: {
                     dataset?: string;
                     from: string;
+                    journalField?: string;
+                    journalOperation?: string;
+                    journalType?: string;
+                    journalVersion?: number | string;
                     metric?: string;
+                    recoveryMetric?: string;
                     referenceFrom?: string;
                     referenceTo?: string;
                     source?: string;
