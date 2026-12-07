@@ -140,6 +140,7 @@ internal data class ServerLocationDay(
     val canSaveOffline: Boolean = false,
     val offlineSaved: Boolean = false,
     val hasSavedPlaceRadius: Boolean = false,
+    val canSaveVisitNameWithPosition: Boolean = false,
 ) {
     fun canManage(kind: ManualLocationKind) = when (kind) {
         ManualLocationKind.VISIT -> canManageManualVisits
@@ -302,7 +303,8 @@ internal data class ServerLocationDay(
                     val google = row.text("googleTripId") ?: return@mapNotNull null
                     val phone = row.text("phoneTripId") ?: return@mapNotNull null
                     TripMatch(google, phone)
-                }.toList(), hasSavedPlaceRadius = body.optBoolean("hasSavedPlaceRadius"))
+                }.toList(), hasSavedPlaceRadius = body.optBoolean("hasSavedPlaceRadius"),
+                canSaveVisitNameWithPosition = body.optBoolean("canSaveVisitNameWithPosition"))
         }
 
         private data class TrackSample(val kind: HistoryKind, val at: Long, val point: HistoryCoordinate, val gap: Boolean)
@@ -482,11 +484,11 @@ internal suspend fun saveServerTripMode(phone: PhoneConnection, day: LocalDate, 
     }, TripModeInfo::read)
 
 internal suspend fun saveServerVisitPosition(phone: PhoneConnection, day: LocalDate, id: String,
-    position: HistoryCoordinate?, revision: String?) =
+    position: HistoryCoordinate?, revision: String?, name: String? = null) =
     fetchServerLocation(phone, { origin, token ->
         val edit = JSONObject().put("day", day.toString()).put("visitId", id)
             .put("latitude", position?.latitude ?: JSONObject.NULL).put("longitude", position?.longitude ?: JSONObject.NULL)
-            .put("revision", revision)
+            .put("revision", revision).put("name", name)
         MobileApi.post(origin, "location-history/visit-position", edit, token)
     }, VisitNameInfo::read)
 

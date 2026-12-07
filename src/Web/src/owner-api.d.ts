@@ -7337,6 +7337,7 @@ export interface components {
             /** @default false */
             canManageManualVisits?: boolean;
             canReuseVisitNames?: boolean;
+            canSaveVisitNameWithPosition?: boolean;
             /** Format: date */
             day: string;
             google: components["schemas"]["GoogleTimelineRecord"][];

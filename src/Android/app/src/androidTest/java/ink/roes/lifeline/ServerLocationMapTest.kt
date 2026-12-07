@@ -577,6 +577,42 @@ class ServerLocationMapTest {
                         }
                     }
                 }
+                if (args.getString("expectOsmPlaceSuggestion") == "true") {
+                    val fixtureDay = LocalDate.of(2000, 9, 10)
+                    val original = HistoryCoordinate(43.73107, 7.42518)
+                    val initialReport = (runBlocking { loadServerLocationDay(phone, fixtureDay) } as ServerLocationState.Data).report
+                    assertTrue(initialReport.canSaveVisitNameWithPosition)
+                    val visit = initialReport.intervals.single { it.name == "Fixture OSM reference visit" }
+                    assertEquals(original, visit.paths.single().single())
+                    val candidates = runBlocking { findOfflineOsmPlaces(java.io.File(app.filesDir, "region.map"), original) }
+                    assertTrue(candidates.size in 1..5 && candidates.all { it.distanceMeters in 0.0..150.0 })
+                    assertEquals(candidates.sortedBy { it.distanceMeters }, candidates)
+                    val suggestion = candidates.single { it.name == "La Terrasse" }
+                    openSearch()
+                    waitFor(app.getString(R.string.server_location_search_name))
+                    setEditorName("OSM reference")
+                    click(app.getString(R.string.server_location_search_submit))
+                    click("Fixture OSM reference visit")
+                    waitFor("Fixture OSM reference visit ·")
+                    click(app.getString(R.string.server_location_edit_position))
+                    val lookup = app.getString(R.string.server_location_osm_search)
+                    revealEditorAction(lookup)
+                    click(lookup)
+                    revealEditorAction(suggestion.name)
+                    click(suggestion.name)
+                    waitFor(app.getString(R.string.server_location_osm_preview, suggestion.name))
+                    val before = (runBlocking { loadServerLocationDay(phone, fixtureDay) } as ServerLocationState.Data).report
+                    assertNull(before.intervals.single { it.visitId == visit.visitId }.visitName)
+                    click(app.getString(R.string.server_location_osm_use_name))
+                    instrument.waitForIdleSync()
+                    click(app.getString(R.string.server_location_save_position))
+                    waitFor(suggestion.name + " ·")
+                    val corrected = (runBlocking { loadServerLocationDay(phone, fixtureDay) } as ServerLocationState.Data)
+                        .report.intervals.single { it.visitId == visit.visitId }
+                    assertEquals(original, corrected.paths.single().single())
+                    assertEquals(suggestion.name, corrected.name)
+                    assertEquals(suggestion.position, corrected.visitName?.position)
+                }
                 if (args.getString("expectGoogleImport") == "true") {
                     val export = "lifeline-test-timeline.json"
                     val importedDay = LocalDate.of(2001, 8, 20)

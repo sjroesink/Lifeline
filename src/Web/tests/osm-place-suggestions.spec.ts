@@ -80,7 +80,8 @@ test("the owner previews named OSM points from both local tiles before saving a 
   await page.route("**/api/v1/location-history/day?*", (route) => {
     if (new URL(route.request().url()).searchParams.get("day") !== day) return route.continue();
     return route.fulfill({ json: {
-      day, zone: "Europe/Amsterdam", canEditVisitPosition: true, canEditVisitNames: true, localBasemap: true,
+      day, zone: "Europe/Amsterdam", canEditVisitPosition: true, canEditVisitNames: true,
+      canSaveVisitNameWithPosition: true, localBasemap: true,
       google: [{ id, kind: "visit", placeName: saved?.name ?? "Fixture recorded visit", latitude, longitude, startMs: start,
         endMs: start + 600_000, visitName: saved ? {
           id: "named-fixture", name: saved.name ?? null, revision: "5dd0dd3e-be33-42fd-9e09-edfa1207c06b",

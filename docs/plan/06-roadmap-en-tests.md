@@ -155,7 +155,7 @@ Via **Beheer → Gekoppelde telefoons** kan de eigenaar een telefoon afzonderlij
 
 **Straal rond een bewaarde plek.** De eigenaar kan bij een herbruikbare naam met een kaartpin op web en Android een straal van 25 tot 5.000 meter kiezen. Lifeline past die straal toe bij herkenning van telefoonstops en bij zoeken naar bezoeken zonder Google-plaats-ID. Herkenning houdt ook rekening met meetonnauwkeurigheid en overlappende plekken. Google-plaats-ID's blijven bruikbaar zonder kaartpin. Archiefversie 18 bewaart de ingestelde straal, met 100 meter als standaard voor bestaande plekken en oudere archieven.
 
-**OpenStreetMap-voorstellen.** Via **Plek aanpassen** kan de eigenaar in de webtijdlijn tot vijf benoemde OSM-punten binnen 150 meter van de oorspronkelijke bezoekpositie bekijken. De browser leest daarvoor alleen tegels uit de lokale Protomaps-kaart. De eigenaar kiest een voorstel, controleert de kaartpin en kan ook de naam overnemen. Beide wijzigingen worden in dezelfde revisie bewaard. Web en Android tonen daarna de gekozen pin en de oorspronkelijke positie.
+**OpenStreetMap-voorstellen.** Via **Plek aanpassen** kan de eigenaar op web en Android tot vijf benoemde OSM-punten binnen 150 meter van de oorspronkelijke bezoekpositie bekijken. De browser leest daarvoor tegels uit de lokale Protomaps-kaart. Android leest de geïnstalleerde Mapsforge-regiokaart op het toestel. De eigenaar kiest een voorstel, controleert de kaartpin en kan ook de naam overnemen. Op Android vraagt het opslaan een verbinding met de eigen Lifeline-server. Beide wijzigingen worden in dezelfde revisie bewaard. Web en Android tonen daarna de gekozen pin en de oorspronkelijke positie.
 
 ### Google-gegevens exporteren en importeren
 

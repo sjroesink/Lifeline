@@ -168,10 +168,13 @@ static class GoogleTimelineDeviceChecks
             throw new Exception("A phone confirm stores the same deduplicated record as the owner importer.");
         var savedRecord = (await Day(owner, date)).Records.Single();
         const string positionPath = "/api/mobile/v1/location-history/visit-position";
+        const string mobileVisitDay = "/api/mobile/v1/location-history/day?day=" + date;
         var proposed = new VisitPositionEdit(day, savedRecord.Id, 52.0005, 5.0005, null, "Fixture suggested place");
         if (await Set("location-correction-edit", true) != HttpStatusCode.NoContent ||
+            (await phone.GetFromJsonAsync<LocationTimelineDay>(mobileVisitDay))!.CanSaveVisitNameWithPosition ||
             (await phone.PostAsJsonAsync(positionPath, proposed)).StatusCode != HttpStatusCode.Forbidden ||
-            await Set("location-name-edit", true) != HttpStatusCode.NoContent)
+            await Set("location-name-edit", true) != HttpStatusCode.NoContent ||
+            !(await phone.GetFromJsonAsync<LocationTimelineDay>(mobileVisitDay))!.CanSaveVisitNameWithPosition)
             throw new Exception("Applying a proposed name and position requires both phone write grants.");
         using var corrected = await phone.PostAsJsonAsync(positionPath, proposed);
         corrected.EnsureSuccessStatusCode();

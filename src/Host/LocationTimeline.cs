@@ -20,6 +20,7 @@ internal sealed record LocationTimelineDay(DateOnly Day, string Zone, bool Local
     IReadOnlyList<LocationVisitMatch>? VisitMatches = null, IReadOnlyList<LocationTripMatch>? TripMatches = null)
 {
     public bool CanEditVisitPosition => CanEditLocationCorrections;
+    public bool CanSaveVisitNameWithPosition => CanEditVisitNames && CanEditVisitPosition;
     public bool CanReuseVisitNames => CanEditVisitNames;
     public bool HasLocationCalendar => true;
     public bool HasNearbyVisitSearch => true;

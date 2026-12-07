@@ -428,6 +428,7 @@ private fun ColumnScope.ServerLocationContent(report: ServerLocationDay, region:
             if (correcting) ServerLocationCorrectionEditor(phone, day, report.zone, selectedItem, onDismiss = { correcting = false },
                 onSaved = { id, nextDay -> correcting = false; onCorrection(id, nextDay) })
             if (positioning) ServerVisitPositionEditor(phone, day, selectedItem, plotted, region.file.takeIf { withRegion },
+                canSaveName = report.canSaveVisitNameWithPosition,
                 onDismiss = { positioning = false }, onSaved = { id -> positioning = false; onSaved(id) })
             if (estimateOpen) selectedItem.travelEstimate?.let { estimate ->
                 ServerTravelEstimateDialog(estimate, report.zone, onDismiss = { estimateOpen = false })

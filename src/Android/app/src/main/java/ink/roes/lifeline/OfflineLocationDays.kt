@@ -95,6 +95,7 @@ internal class OfflineLocationDays(
                 val body = JSONObject(PhoneCipher.open(KeyAlias, encrypted, header).decodeToString())
                 ServerLocationDay.read(day, body).copy(offlineCopy = metadata.copy, canEditVisitNames = false,
                     canEditLocationCorrections = false, canEditVisitPosition = false, canReuseVisitNames = false,
+                    canSaveVisitNameWithPosition = false,
                     canManageManualVisits = false, canManageManualTrips = false, canEraseGoogleRecords = false)
             }
         }.getOrNull()

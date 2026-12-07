@@ -321,6 +321,12 @@
     <string name="server_location_edit_times">Tijden aanpassen</string>
     <string name="server_location_edit_position">Plek aanpassen</string>
     <string name="server_location_position_guide">Schuif de kaart tot het kruisje op de juiste plek staat.</string>
+    <string name="server_location_osm_search">Zoek plekken in OpenStreetMap</string>
+    <string name="server_location_osm_failed">De lokale kaart kon niet worden doorzocht.</string>
+    <string name="server_location_osm_empty">Binnen 150 meter staan geen benoemde plekken op deze kaart.</string>
+    <string name="server_location_osm_distance">%1$d m vanaf het bezoek</string>
+    <string name="server_location_osm_preview">Voorstel: %1$s. Controleer het punt op de kaart.</string>
+    <string name="server_location_osm_use_name">Neem ook deze plaatsnaam over</string>
     <string name="server_location_save_position">Plek opslaan</string>
     <string name="server_location_restore_position">Oorspronkelijke plek herstellen</string>
     <string name="server_location_original_position">Oorspronkelijke plek · %1$.5f, %2$.5f</string>
