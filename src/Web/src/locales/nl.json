@@ -967,7 +967,7 @@
     "energy": "energiek fit energie weekdag",
     "temperature": "slaapkamer temperatuur graden warm koud",
     "illness": "ziek ziekte ziekmelding rustpols",
-    "anomalies": "afwijking uitschieter ongewoon afwijkend"
+    "anomalies": "afwijking uitschieter ongewoon afwijkend slaapduur slaapscore HRV rusthartslag meetreeks"
   },
   "questionPeriod": "Periode voor deze vraag",
   "changeDraftDate": "Andere datum kiezen",

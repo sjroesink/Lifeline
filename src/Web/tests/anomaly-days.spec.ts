@@ -61,9 +61,10 @@ test("the owner traces a flagged HRV day to its reference nights and shares the 
   await page
     .getByRole("button", { name: labels.insights, exact: true })
     .click();
-  await page
-    .getByRole("searchbox", { name: labels.findQuestion })
-    .fill("afwijking " + end);
+  const search = page.getByRole("searchbox", { name: labels.findQuestion });
+  await search.fill("HRV");
+  await expect(page.getByRole("button", { name: labels.anomalyQuestion })).toBeVisible();
+  await search.fill("afwijking " + end);
   await page.getByRole("button", { name: labels.anomalyQuestion }).click();
   await expect(page.getByText(labels.noFlaggedDays)).toBeVisible();
   await page
