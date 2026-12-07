@@ -2,8 +2,9 @@ import { useState } from "react";
 import { ownerApi, requireData, writeHeaders } from "./data";
 import type { components } from "./owner-api";
 import labels from "./locales/nl.json";
+import { GpxRouteUpload } from "./GpxRouteUpload";
 
-export function RouteManager({ today }: { today: string }) {
+export function RouteManager({ today, openDay }: { today: string; openDay: (day: string) => void }) {
   const [from, setFrom] = useState(today), [to, setTo] = useState(today);
   const [totals, setTotals] = useState<components["schemas"]["RouteTotals"]>();
   const [confirm, setConfirm] = useState(false), [busy, setBusy] = useState(false);
@@ -45,5 +46,6 @@ export function RouteManager({ today }: { today: string }) {
       </div> : <button disabled={busy} onClick={() => setConfirm(true)}>{labels.routeErase}</button>}
     </>}
     {notice && <p role="status">{notice}</p>}
+    <GpxRouteUpload openDay={openDay} onImported={reset} />
   </section>;
 }

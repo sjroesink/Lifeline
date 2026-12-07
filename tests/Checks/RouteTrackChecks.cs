@@ -144,8 +144,8 @@ static class RouteTrackChecks
             p.GetProperty("endMs").GetInt64()==after.ObservedAt), "Phones receive the exact half-open erasure window.");
         var gpx = XDocument.Parse(await owner.GetStringAsync("routes/gpx"+full));
         XNamespace ns = "http://www.topografix.com/GPX/1/1";
-        Check(gpx.Descendants(ns+"trkseg").Count()==2 && gpx.Descendants(ns+"trkpt").Count()==2,
-            "GPX preserves both retained fixes and breaks the segment across a deletion.");
+        Check(!gpx.Descendants(ns+"trkpt").Any(), "GPX exports omit simulated fixes.");
+        await GpxRouteChecks.Run(owner, phone, deviceId, Send, batch.InstallationKey);
     }
 
     static async Task<string> CheckPlaceSummary(HttpClient owner, HttpClient phone, Func<RouteBatch, Task<JsonElement>> send,

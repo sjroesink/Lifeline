@@ -50,6 +50,7 @@ export type LocationItem = {
   reusedName?: string;
   canReuseName?: boolean;
   observations?: { at: number; position: Coordinate; gap: boolean }[];
+  importedGpx?: boolean;
 };
 
 export function locationGroups(items: LocationItem[], visitMatches: LocationDay["visitMatches"], tripMatches: LocationDay["tripMatches"]) {
@@ -255,7 +256,7 @@ function splitPath<T>(
 export function locationItems(report: LocationDay) {
   const items: LocationItem[] = [];
   const fixes: LocationItem[] = [];
-  type TrackPoint = { at: number; position: Coordinate; gap: boolean };
+  type TrackPoint = { at: number; position: Coordinate; gap: boolean; importedGpx?: boolean };
   const tracks = new Map<
     string,
     { kind: "google-path" | "phone" | "simulation"; points: TrackPoint[] }
@@ -390,7 +391,7 @@ export function locationItems(report: LocationDay) {
     addPoint(
       `phone-${point.deviceId}-${point.sessionId}`,
       point.mock ? "simulation" : "phone",
-      { at: Number(point.observedAt), position, gap: !!point.gapBefore },
+      { at: Number(point.observedAt), position, gap: !!point.gapBefore, importedGpx: point.importedGpx },
     );
   }
 
@@ -467,6 +468,7 @@ export function locationItems(report: LocationDay) {
   for (const [id, track] of tracks) {
     const { points, kind } = track;
     const local = kind !== "google-path";
+    const importedGpx = points[0].importedGpx;
     let start = points[0].at,
       end = start;
     for (const point of points) {
@@ -478,10 +480,10 @@ export function locationItems(report: LocationDay) {
       kind,
       start,
       end,
-      source: local ? labels.locationPhone : labels.locationGoogle,
+      source: importedGpx ? labels.locationGpx : local ? labels.locationPhone : labels.locationGoogle,
       title:
         kind === "phone"
-          ? labels.locationPhoneTrack
+          ? (importedGpx ? labels.locationGpxTrack : labels.locationPhoneTrack)
           : kind === "simulation"
             ? labels.locationSimulation
             : labels.locationGooglePath,
@@ -491,6 +493,7 @@ export function locationItems(report: LocationDay) {
         (point) => point.gap,
       ),
       observations: points,
+      importedGpx,
     });
   }
 

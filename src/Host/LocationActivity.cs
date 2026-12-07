@@ -34,6 +34,7 @@ internal static class LocationActivity
         PhoneLocationPoint? previous = null;
         foreach (var point in points)
         {
+            if (point.ImportedGpx) continue;
             var sameTrack = previous is not null && previous.DeviceId == point.DeviceId && previous.SessionId == point.SessionId;
             if (!sameTrack || point.GapBefore || !Usable(point))
             {

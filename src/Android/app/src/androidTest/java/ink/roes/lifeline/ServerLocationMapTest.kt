@@ -271,6 +271,12 @@ class ServerLocationMapTest {
                     click(app.getString(if (trip) R.string.server_trip_search else R.string.server_location_search))
                 }
                 assertTrue(report.intervals.any { it.name == "Fixture meeting point" && it.paths.size == 1 })
+                if (args.getString("expectGpxImport") == "true") {
+                    val imported = report.intervals.single { it.importedGpx }
+                    assertEquals(HistoryKind.PHONE, imported.kind)
+                    assertEquals(listOf(2, 1), imported.paths.map { it.size })
+                    assertTrue(imported.endMs > imported.startMs)
+                }
                 assertTrue(report.intervals.any { it.kind == HistoryKind.PHONE })
                 if (args.getString("expectManualTrip") == "true") {
                     val trip = report.intervals.single { it.kind == HistoryKind.MANUAL_TRIP }
@@ -296,6 +302,10 @@ class ServerLocationMapTest {
                 }
                 click(app.getString(R.string.server_location_reload))
                 waitFor("Fixture meeting point")
+                if (args.getString("expectGpxImport") == "true") {
+                    revealEditorAction(app.getString(R.string.server_location_gpx_track))
+                    waitFor(app.getString(R.string.server_location_gpx))
+                }
                 if (args.getString("expectHours") == "true") {
                     val elapsed = Duration.between(day.atStartOfDay(report.zone), day.plusDays(1).atStartOfDay(report.zone))
                     assertEquals(elapsed.toMinutes(), report.hours.sumOf { (it.endMs - it.startMs) / 60_000L })

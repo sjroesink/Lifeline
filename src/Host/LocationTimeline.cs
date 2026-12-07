@@ -10,7 +10,8 @@ namespace Life;
 
 internal sealed record PhoneLocationPoint(Guid Id, Guid DeviceId, Guid SessionId, long ObservedAt,
     double Latitude, double Longitude, float? AccuracyMeters, bool GapBefore, bool Mock,
-    [property: JsonIgnore] long ElapsedNanos = 0, [property: JsonIgnore] string? Zone = null);
+    [property: JsonIgnore] long ElapsedNanos = 0, [property: JsonIgnore] string? Zone = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool ImportedGpx = false);
 
 internal sealed record LocationTimelineDay(DateOnly Day, string Zone, bool LocalBasemap,
     IReadOnlyList<GoogleTimelineRecord> Google, IReadOnlyList<PhoneLocationPoint> Phone,
@@ -208,7 +209,7 @@ internal static class LocationTimeline
     static async Task<(IReadOnlyList<PhoneLocationPoint> Points, bool Truncated)> ReadPhones(long start, long end,
         NpgsqlConnection c, NpgsqlTransaction tx, CancellationToken ct)
     {
-        var phones = (await c.QueryAsync<PhoneLocationPoint>(new CommandDefinition("""
+        var phones = (await c.QueryAsync<PhoneLocationPoint>(new CommandDefinition($"""
             WITH in_day AS MATERIALIZED (
                 SELECT * FROM route_points WHERE observed_ms>=@start AND observed_ms<@end
                 ORDER BY observed_ms,device_id,id LIMIT @limit
@@ -229,12 +230,8 @@ internal static class LocationTimeline
                 WINDOW route_order AS (PARTITION BY device_id,session_id ORDER BY elapsed_nanos,id)
             )
             SELECT id,device_id AS DeviceId,session_id AS SessionId,observed_ms AS ObservedAt,
-                latitude,longitude,accuracy_meters AS AccuracyMeters,
-                (gap_before OR previous IS NULL OR observed_ms<=previous OR elapsed_nanos<=previous_elapsed
-                    OR abs(observed_ms-previous-(elapsed_nanos-previous_elapsed)/1000000)>5000
-                    OR observed_ms-previous>(greatest(previous_interval,interval_seconds)*2+30)*1000 OR EXISTS (
-                    SELECT FROM erased_route_periods e WHERE e.start_ms<observed_ms AND e.end_ms>previous
-                )) AS GapBefore,mock,elapsed_nanos AS ElapsedNanos,zone
+                latitude,longitude,accuracy_meters AS AccuracyMeters,{RouteTracks.TrackGap} AS GapBefore,
+                mock,elapsed_nanos AS ElapsedNanos,zone,{GpxRouteImport.Imported} AS ImportedGpx
             FROM ordered ORDER BY device_id,session_id,elapsed_nanos,id
             """, new { start, end, earliest = start - ContextMs, latest = end + ContextMs,
                 limit = MaxPhonePoints + 1, contextLimit = MaxContextPoints + 1 }, tx, cancellationToken: ct))).AsList();

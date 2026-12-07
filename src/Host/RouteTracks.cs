@@ -18,6 +18,16 @@ sealed record RouteExclusion(Guid Id, long StartMs, long EndMs);
 
 static class RouteTracks
 {
+    internal const string TrackGap = $"""
+        (gap_before OR previous IS NULL OR observed_ms<=previous OR elapsed_nanos<=previous_elapsed
+            OR (NOT {GpxRouteImport.Imported} AND (
+                abs(observed_ms-previous-(elapsed_nanos-previous_elapsed)/1000000)>5000
+                OR observed_ms-previous>(greatest(previous_interval,interval_seconds)*2+30)*1000
+            )) OR EXISTS (
+                SELECT FROM erased_route_periods e WHERE e.start_ms<observed_ms AND e.end_ms>previous
+            ))
+        """;
+
     public static void Map(RouteGroupBuilder owner, RouteGroupBuilder mobile)
     {
         mobile.MapPost("/routes/batch", Upload).WithMetadata(new RequestSizeLimitAttribute(131072));
@@ -25,9 +35,10 @@ static class RouteTracks
         owner.MapGet("/routes/summary", Summary).Produces<RouteTotals>();
         owner.MapGet("/routes/gpx", Gpx).WithBinaryDownload("application/gpx+xml");
         owner.MapPost("/routes/erase", Erase).Produces(204);
+        GpxRouteImport.Map(owner);
     }
 
-    // Both erasure and upload take this lock before inspecting exclusion windows.
+    // Location writes take this lock before inspecting exclusion windows.
     internal static Task Lock(NpgsqlConnection c, NpgsqlTransaction tx) =>
         c.ExecuteAsync("SELECT pg_advisory_xact_lock(741304,21)", transaction: tx);
 
@@ -137,14 +148,14 @@ static class RouteTracks
         return Results.Stream(async stream =>
         {
             await using var c = await db.OpenConnectionAsync(ct);
-            await using var cmd = new NpgsqlCommand("""
+            await using var cmd = new NpgsqlCommand($"""
                 WITH selected AS (
-                    SELECT *,lag(observed_ms) OVER (PARTITION BY device_id,session_id ORDER BY elapsed_nanos,id) AS previous
+                    SELECT *,lag(observed_ms) OVER route_order AS previous,lag(mock) OVER route_order AS previous_mock,
+                        lag(interval_seconds) OVER route_order AS previous_interval,lag(elapsed_nanos) OVER route_order AS previous_elapsed
                     FROM route_points WHERE observed_ms>=@start AND observed_ms<@end
-                ) SELECT device_id,session_id,observed_ms,latitude,longitude,gap_before OR EXISTS(
-                    SELECT FROM erased_route_periods WHERE previous IS NOT NULL AND
-                    start_ms<greatest(previous,observed_ms) AND end_ms>least(previous,observed_ms))
-                FROM selected ORDER BY device_id,session_id,elapsed_nanos,id
+                    WINDOW route_order AS (PARTITION BY device_id,session_id ORDER BY elapsed_nanos,id)
+                ) SELECT device_id,session_id,observed_ms,latitude,longitude,{TrackGap} OR coalesce(previous_mock,false)
+                FROM selected WHERE NOT mock ORDER BY device_id,session_id,elapsed_nanos,id
                 """, c);
             cmd.Parameters.AddWithValue("start", start);
             cmd.Parameters.AddWithValue("end", end);

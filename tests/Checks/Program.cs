@@ -695,6 +695,7 @@ try
         await manualTrips.Seed(http);
         var completedDays = await sql.ExecuteScalarAsync<int>("SELECT count(*) FROM entries WHERE type='complete'");
         var archive = await http.GetByteArrayAsync("archive");
+        (await http.PostAsJsonAsync("routes/erase", new RoutePeriod(new(2004, 11, 2), new(2004, 11, 2)))).EnsureSuccessStatusCode();
         (await http.PostAsJsonAsync("screen/erase", new RoutePeriod(new(2001,2,3),new(2001,2,3)))).EnsureSuccessStatusCode();
         (await http.PostAsJsonAsync("routes/erase", new RoutePeriod(new(2026,3,28),new(2026,3,28)))).EnsureSuccessStatusCode();
         await GoogleTimelineDeviceChecks.Erase(http);
@@ -750,6 +751,10 @@ try
             "Portable import restores both retained phone intervals and honors a newer screen erasure.");
         Check((await http.GetFromJsonAsync<RouteTotals>("routes/summary?from=2026-03-28&to=2026-03-30"))!.Points==1,
             "The portable archive restores retained route points and honors newer route erasures.");
+        var restoredGpx = (await http.GetFromJsonAsync<LocationTimelineDay>("location-history/day?day=2004-10-31"))!;
+        var erasedGpx = (await http.GetFromJsonAsync<LocationTimelineDay>("location-history/day?day=2004-11-02"))!;
+        Check(restoredGpx.Phone.Count(point => point.ImportedGpx) == 4 && erasedGpx.Phone.Count == 0,
+            "Portable restore retains GPX provenance and respects exclusions made after the backup.");
         Check(
             await sql.ExecuteScalarAsync<int>(
                 "SELECT count(*) FROM entries WHERE id=@id",

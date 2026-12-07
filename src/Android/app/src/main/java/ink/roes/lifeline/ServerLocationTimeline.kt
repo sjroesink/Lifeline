@@ -97,6 +97,7 @@ internal data class HistoryItem(
     val manualVersion: ManualLocationVersion? = null,
     val sourceOffsets: SourceOffsets? = null,
     val googleRecordId: String? = null,
+    val importedGpx: Boolean = false,
 ) {
     val displayStart get() = visitName?.arrivalMs ?: startMs
     val displayEnd get() = visitName?.departureMs ?: endMs
@@ -253,11 +254,11 @@ internal data class ServerLocationDay(
                 val point = row.coordinate() ?: return@forEach
                 add("phone-$device-$session", TrackSample(
                     if (row.optBoolean("mock")) HistoryKind.SIMULATION else HistoryKind.PHONE,
-                    at, point, row.optBoolean("gapBefore")))
+                    at, point, row.optBoolean("gapBefore"), row.optBoolean("importedGpx")))
             }
             tracks.forEach { (id, points) ->
                 intervals += HistoryItem(id, points.first().kind, points.minOf { it.at }, points.maxOf { it.at },
-                    split(points.asSequence(), { it.point }, { it.gap }))
+                    split(points.asSequence(), { it.point }, { it.gap }), importedGpx = points.first().importedGpx)
             }
             body.objects("phoneActivity").forEach { row ->
                 val id = row.text("id") ?: return@forEach
@@ -313,7 +314,8 @@ internal data class ServerLocationDay(
                 hasVisitMap = body.optBoolean("hasVisitMap"))
         }
 
-        private data class TrackSample(val kind: HistoryKind, val at: Long, val point: HistoryCoordinate, val gap: Boolean)
+        private data class TrackSample(val kind: HistoryKind, val at: Long, val point: HistoryCoordinate, val gap: Boolean,
+            val importedGpx: Boolean = false)
 
         private fun <T> split(items: Sequence<T>, coordinate: (T) -> HistoryCoordinate?, gap: (T) -> Boolean):
             List<List<HistoryCoordinate>> {

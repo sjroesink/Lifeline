@@ -6339,6 +6339,103 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/routes/gpx/{operation}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    /** @description Import requires the quoted digest of the previewed GPX file. */
+                    "If-Match"?: string;
+                    "X-Life-Request": "1";
+                };
+                path: {
+                    operation: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/gpx+xml": string;
+                    "application/octet-stream": string;
+                    "application/xml": string;
+                    "text/xml": string;
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["GpxRouteInventory"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Owner sign-in required. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Request header missing or invalid. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Precondition Failed */
+                412: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Payload Too Large */
+                413: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Unsupported Media Type */
+                415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/routes/summary": {
         parameters: {
             query?: never;
@@ -7722,6 +7819,30 @@ export interface components {
             /** Format: int32 */
             year: number | string;
         };
+        GpxRouteInventory: {
+            digest: string;
+            /** Format: int64 */
+            duplicates: number | string;
+            /** Format: int64 */
+            excluded: number | string;
+            /** Format: date */
+            firstImportedDay: null | string;
+            /** Format: date */
+            from: null | string;
+            /** Format: int64 */
+            importable: number | string;
+            /** Format: int64 */
+            imported: number | string;
+            /** Format: int64 */
+            points: number | string;
+            /** Format: int64 */
+            skipped: number | string;
+            /** Format: date */
+            to: null | string;
+            /** Format: int64 */
+            tracks: number | string;
+            zone: string;
+        };
         HomeAccountStatus: {
             available: boolean;
             configured: boolean;
@@ -8250,6 +8371,8 @@ export interface components {
             gapBefore: boolean;
             /** Format: uuid */
             id: string;
+            /** @default false */
+            importedGpx?: boolean;
             /** Format: double */
             latitude: number | string;
             /** Format: double */

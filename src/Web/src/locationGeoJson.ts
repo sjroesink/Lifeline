@@ -73,7 +73,7 @@ function feature(item: LocationItem) {
     geometry: geometry(item),
     properties: {
       kind: item.kind,
-      origin: originByKind[item.kind],
+      origin: item.importedGpx ? "gpx" : originByKind[item.kind],
       name: item.title,
       start: timestamp(item.start),
       end: item.kind === "manual-visit" && item.start === item.end ? undefined : timestamp(item.end),

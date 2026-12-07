@@ -364,9 +364,9 @@
     <string name="server_location_calendar_next">Volgende maand</string>
     <string name="server_location_previous_recorded_day">← Vorige met gegevens · %1$s</string>
     <string name="server_location_next_recorded_day">Volgende met gegevens · %1$s →</string>
-    <string name="server_location_calendar_phone">Telefoonmetingen</string>
+    <string name="server_location_calendar_phone">Routegegevens</string>
     <string name="server_location_hours">Locatiegegevens per uur</string>
-    <string name="server_location_hours_phone">Telefoongegevens</string>
+    <string name="server_location_hours_phone">Routegegevens</string>
     <string name="server_location_hours_detail">Een bronvermelding betekent dat er in het tijdvak ten minste één meting of opgeslagen onderdeel is. Ook een gemarkeerd tijdvak kan meetgaten bevatten.</string>
     <string name="server_location_calendar_erased">Gegevens gewist</string>
     <string name="server_location_calendar_empty">Geen locatiegegevens</string>
@@ -409,6 +409,8 @@
     <string name="server_location_google_path">Routespoor uit Google</string>
     <string name="server_location_fix">Losse locatiemeting</string>
     <string name="server_location_phone_route">Telefoonroute</string>
+    <string name="server_location_gpx_track">Geïmporteerd GPX-spoor</string>
+    <string name="server_location_gpx">GPX-import</string>
     <string name="server_location_simulation">Gesimuleerde telefoonroute</string>
     <string name="server_location_trip">Verplaatsing · vervoerswijze onbekend</string>
     <string name="server_location_bus">Busrit</string>

@@ -217,7 +217,7 @@ export function Manage({
         <h1>{labels.settings}</h1>
       </header>
       <MobileDevices />
-      <RouteManager today={today} />
+      <RouteManager today={today} openDay={openDay} />
       <ScreenErasure today={today} zone={zone} />
       {message && (
         <p role="status" className="notice">

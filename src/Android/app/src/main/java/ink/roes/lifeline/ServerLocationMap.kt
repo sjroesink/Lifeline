@@ -501,7 +501,8 @@ private fun TimelineItem(item: HistoryItem, zone: ZoneId) {
         Text(item.title(), style = MaterialTheme.typography.titleSmall)
         Text(item.times(zone), style = MaterialTheme.typography.bodySmall)
         val source = when (item.kind) {
-            HistoryKind.PHONE, HistoryKind.SIMULATION, HistoryKind.PHONE_GAP -> R.string.server_location_phone
+            HistoryKind.PHONE -> if (item.importedGpx) R.string.server_location_gpx else R.string.server_location_phone
+            HistoryKind.SIMULATION, HistoryKind.PHONE_GAP -> R.string.server_location_phone
             HistoryKind.PHONE_STOP, HistoryKind.PHONE_TRIP -> R.string.server_location_phone_estimate
             HistoryKind.MANUAL_VISIT -> R.string.server_location_manual_visit
             HistoryKind.MANUAL_TRIP -> R.string.server_location_manual_trip
@@ -543,7 +544,7 @@ private fun HistoryItem.titleKey(): Int = when (kind) {
     HistoryKind.MANUAL_TRIP -> R.string.server_location_manual_trip
     HistoryKind.GOOGLE_PATH -> R.string.server_location_google_path
     HistoryKind.POSITION -> R.string.server_location_fix
-    HistoryKind.PHONE -> R.string.server_location_phone_route
+    HistoryKind.PHONE -> if (importedGpx) R.string.server_location_gpx_track else R.string.server_location_phone_route
     HistoryKind.SIMULATION -> R.string.server_location_simulation
     HistoryKind.PHONE_TRIP -> R.string.server_location_trip
     HistoryKind.PHONE_GAP -> R.string.server_location_gap
