@@ -658,7 +658,7 @@ class ServerLocationMapTest {
                     assertNull(group.single { it.kind == HistoryKind.PHONE_STOP }.googleRecordId)
                     openSearch()
                     waitFor(app.getString(R.string.server_location_search_name))
-                    setEditorName(name)
+                    setEditorName("paired import")
                     click(app.getString(R.string.server_location_search_submit))
                     click(name)
                     waitFor("$name ·")
