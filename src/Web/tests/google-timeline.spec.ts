@@ -7,6 +7,42 @@ const hoursAndMinutes = (hours: number, minutes: number) =>
 const googleSourceTimes = labels.locationGoogleSourceTimes.replace("{window}", "").trim();
 const phoneSourceTimes = labels.locationPhoneSourceTimes.replace("{window}", "").trim();
 
+test("a matching Google visit and phone stop share a group with independent map selections", async ({ page }) => {
+  const day = "2003-01-19";
+  const start = Date.parse(`${day}T08:00:00Z`);
+  const googleId = "A".repeat(64);
+  const phoneId = "fixture-phone-stop";
+  await page.route("**/api/v1/location-history/day?*", (route) => {
+    const requestedDay = new URL(route.request().url()).searchParams.get("day");
+    if (requestedDay !== day) return route.continue();
+    return route.fulfill({ json: {
+      day, zone: "Europe/Amsterdam", canEraseGoogleRecords: true,
+      google: [{ id: googleId, kind: "visit", placeName: "Fixture imported pier", startMs: start,
+        endMs: start + 40 * 60_000, latitude: 52.1, longitude: 5.1 }],
+      phoneActivity: [{ id: phoneId, kind: "stop", startMs: start + 5 * 60_000,
+        endMs: start + 30 * 60_000, path: [{ latitude: 52.1002, longitude: 5.1 }] }],
+      visitMatches: [{ googleVisitId: googleId, phoneStopId: phoneId }],
+    } });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: labels.timeline, exact: true }).click();
+  await page.getByLabel(labels.timelineDate).fill(day);
+  const report = page.getByRole("region", { name: labels.locationTimeline });
+  const group = report.getByRole("listitem").filter({ hasText: labels.locationMatchingVisits });
+  const google = group.getByRole("button", { name: /Fixture imported pier/ });
+  const phone = group.getByRole("button", { name: new RegExp(labels.locationPhoneStop) });
+  const remove = report.getByRole("button", { name: labels.locationEraseGoogleRecord });
+  await expect(google).toContainText("09:00");
+  await expect(phone).toContainText("09:05");
+  await google.click();
+  await expect(google).toHaveAttribute("aria-pressed", "true");
+  await expect(remove).toBeVisible();
+  await report.getByRole("button", { name: labels.locationOtherVisitSource }).click();
+  await expect(phone).toHaveAttribute("aria-pressed", "true");
+  await expect(google).toHaveAttribute("aria-pressed", "false");
+  await expect(remove).toHaveCount(0);
+});
+
 test("the Google preview compares variants and keeps the selected import policy", async ({ page }) => {
   const day = "2001-08-16";
   const fresh = "2001-08-18";

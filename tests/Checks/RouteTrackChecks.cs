@@ -136,21 +136,7 @@ static class RouteTrackChecks
             {"semanticSegments":[{"startTime":"2020-10-25T02:25:00+02:00","endTime":"2020-10-25T03:00:00+01:00",
             "visit":{"topCandidate":{"name":"Fixture clock change","placeLocation":{"latLng":"52°, 5°"}}}}]}
             """;
-        static ByteArrayContent TimelineFile(string json)
-        {
-            var file = new ByteArrayContent(System.Text.Encoding.UTF8.GetBytes(json));
-            file.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/json");
-            return file;
-        }
-        using var importPreview = await owner.PostAsync("location-history/google/preview", TimelineFile(imported));
-        importPreview.EnsureSuccessStatusCode();
-        var digest = (await importPreview.Content.ReadFromJsonAsync<JsonElement>()).String("digest");
-        using var import = new HttpRequestMessage(HttpMethod.Post, "location-history/google/import")
-        {
-            Content = TimelineFile(imported),
-        };
-        import.Headers.IfMatch.ParseAdd($"\"{digest}\"");
-        (await owner.SendAsync(import)).EnsureSuccessStatusCode();
+        await ImportTimeline(owner, imported);
 
         static long At(string instant) => DateTimeOffset.Parse(instant).ToUnixTimeMilliseconds();
         var secondOccurrence = At("2020-10-25T01:00:00Z");
@@ -174,6 +160,25 @@ static class RouteTrackChecks
             || hours[4] is not { Google: false, Phone: false, Manual: false, Erased: false }
             || !hours.SequenceEqual(mobile.Hours!))
             throw new Exception("Repeated hours must stay distinct, use half-open edges, and describe each retained source on both clients.");
+    }
+
+    static async Task ImportTimeline(HttpClient owner, string imported)
+    {
+        static ByteArrayContent TimelineFile(string json)
+        {
+            var file = new ByteArrayContent(System.Text.Encoding.UTF8.GetBytes(json));
+            file.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/json");
+            return file;
+        }
+        using var importPreview = await owner.PostAsync("location-history/google/preview", TimelineFile(imported));
+        importPreview.EnsureSuccessStatusCode();
+        var digest = (await importPreview.Content.ReadFromJsonAsync<JsonElement>()).String("digest");
+        using var import = new HttpRequestMessage(HttpMethod.Post, "location-history/google/import")
+        {
+            Content = TimelineFile(imported),
+        };
+        import.Headers.IfMatch.ParseAdd($"\"{digest}\"");
+        (await owner.SendAsync(import)).EnsureSuccessStatusCode();
     }
 
     static async Task CheckActivity(HttpClient owner, HttpClient phone, Func<RouteBatch, Task<JsonElement>> send,
@@ -220,6 +225,29 @@ static class RouteTrackChecks
         var mobile = (await phone.GetFromJsonAsync<LocationTimelineDay>("/api/mobile/v1/" + reportPath + day))!;
         if (JsonSerializer.Serialize(mobile.PhoneActivity) != JsonSerializer.Serialize(activities))
             throw new Exception("Web and authorized Android receive identical derived intervals and geometry.");
+        await ImportTimeline(owner, """
+            {"semanticSegments":[{"startTime":"2026-04-04T21:40:00Z","endTime":"2026-04-04T22:04:00Z",
+            "visit":{"topCandidate":{"name":"Fixture overnight Google visit","placeLocation":{"latLng":"52°, 5°"}}}}]}
+            """);
+        var overlap = (await owner.GetFromJsonAsync<LocationTimelineDay>(reportPath + day))!;
+        var googleVisit = overlap.Google.Single(row => row.PlaceName == "Fixture overnight Google visit");
+        var pairing = new LocationVisitMatch(googleVisit.Id, first.Id);
+        var mobileOverlap = (await phone.GetFromJsonAsync<LocationTimelineDay>("/api/mobile/v1/" + reportPath + day))!;
+        var earlierOverlap = (await owner.GetFromJsonAsync<LocationTimelineDay>(reportPath + "2026-04-04"))!;
+        if (overlap.VisitMatches!.Single() != pairing || mobileOverlap.VisitMatches!.Single() != pairing
+            || earlierOverlap.VisitMatches!.Single() != pairing)
+            throw new Exception("Both clients must pair the same two independent sources on either side of midnight.");
+        if (LocationVisitMatch.Find([googleVisit, googleVisit with { Id = "another-visit" }], activities).Count != 0
+            || LocationVisitMatch.Find([googleVisit], [first, first with { Id = "another-stop" }]).Count != 0
+            || LocationVisitMatch.Find([googleVisit], [first with { EndMs = At(-8) }]).Count != 0
+            || LocationVisitMatch.Find([googleVisit], [first with { Path = [new(52.01, 5)] }]).Count != 0)
+            throw new Exception("Competing candidates, short overlaps and distant pins must leave visits separate.");
+        using var eraseImported = new HttpRequestMessage(HttpMethod.Delete, "location-history/google/records/" + googleVisit.Id);
+        eraseImported.Headers.IfMatch.ParseAdd($"\"{googleVisit.Id}\"");
+        (await owner.SendAsync(eraseImported)).EnsureSuccessStatusCode();
+        var remaining = (await phone.GetFromJsonAsync<LocationTimelineDay>("/api/mobile/v1/" + reportPath + day))!;
+        if (remaining.VisitMatches!.Count != 0 || !remaining.PhoneActivity.Any(item => item.Id == first.Id))
+            throw new Exception("Erasing the imported visit must remove the pairing while keeping the independent phone stop.");
         await send(batch);
         var replay = (await owner.GetFromJsonAsync<LocationTimelineDay>(reportPath + day))!;
         if (!replay.PhoneActivity.Select(item => item.Id).SequenceEqual(activities.Select(item => item.Id)))

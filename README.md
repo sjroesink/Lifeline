@@ -394,6 +394,8 @@ The preview identifies exact duplicates and conflicting visits or trips with the
 
 Select an imported Google visit or trip and choose **Google-onderdeel wissen** to erase just that record and its corrections. Separately imported GPS points stay in the timeline. On Android grant **Geïmporteerde Google-bezoeken en ritten laten wissen** under **Beheer → Gekoppelde telefoons**. Portable archive version 16 includes the deletion fingerprints. Reimport of the same record or recovery with a newer deletion register keeps the record out.
 
+When an imported visit and a phone stop probably describe the same visit, web and Android list them together under **Mogelijk hetzelfde bezoek · 2 bronnen**. Use **Bekijk andere bron** on the map to switch between their pins and times. The group requires a single candidate on each side, pins within 75 metres, and at least five minutes of overlap covering half of both intervals. A position or time correction can change the grouping.
+
 ### Web location timeline and basemap
 
 Open **Tijdlijn** and select a day. **Locatietijdlijn** combines imported visits and trips with synchronized phone tracks in time order. Select a list item to center the map, or tap a marker or line to see its time and source. An imported trip with endpoints alone shows two markers. Estimated Takeout waypoints without times per point use a dashed line. Phone tracks break at detected gaps and across erasures.

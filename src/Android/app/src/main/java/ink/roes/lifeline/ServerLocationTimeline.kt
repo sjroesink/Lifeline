@@ -124,11 +124,31 @@ internal data class ServerLocationDay(
     val canManageManualTrips: Boolean,
     val hasTripSearch: Boolean,
     val hasSavedPlaces: Boolean,
+    val visitMatches: List<VisitMatch> = emptyList(),
 ) {
     fun canManage(kind: ManualLocationKind) = when (kind) {
         ManualLocationKind.VISIT -> canManageManualVisits
         ManualLocationKind.TRIP -> canManageManualTrips
     }
+
+    fun timelineGroups(): List<List<HistoryItem>> {
+        val byId = intervals.associateBy { it.id }
+        val peers = mutableMapOf<String, HistoryItem>()
+        for (match in visitMatches) {
+            val google = byId["visit-${match.googleVisitId}"]?.takeIf { it.kind == HistoryKind.VISIT } ?: continue
+            val phone = byId[match.phoneStopId]?.takeIf { it.kind == HistoryKind.PHONE_STOP } ?: continue
+            peers[google.id] = phone
+            peers[phone.id] = google
+        }
+        val included = mutableSetOf<String>()
+        return intervals.mapNotNull { item ->
+            if (!included.add(item.id)) return@mapNotNull null
+            val peer = peers[item.id]
+            if (peer != null && included.add(peer.id)) listOf(item, peer) else listOf(item)
+        }
+    }
+
+    data class VisitMatch(val googleVisitId: String, val phoneStopId: String)
 
     companion object {
         fun read(day: LocalDate, body: JSONObject): ServerLocationDay {
@@ -191,7 +211,8 @@ internal data class ServerLocationDay(
                             shape + listOfNotNull(point, endPoint).map(::listOf), category = row.text("category"),
                             distanceMeters = row.optDouble("distanceMeters").takeIf { it.isFinite() && it >= 0 },
                             untimed = shape.isNotEmpty(), tripId = id,
-                            tripMode = row.optJSONObject("tripMode")?.let(TripModeInfo::read), sourceOffsets = row.offsets())
+                            tripMode = row.optJSONObject("tripMode")?.let(TripModeInfo::read),
+                            sourceOffsets = row.offsets(), googleRecordId = id)
                     }
                     "path" -> {
                         val track = row.text("trackId")
@@ -237,7 +258,7 @@ internal data class ServerLocationDay(
                     tripMode = row.optJSONObject("tripMode")?.let(TripModeInfo::read),
                     reusedName = row.text("reusedName"),
                     travelEstimate = row.optJSONObject("travelEstimate")?.let(TravelEstimateInfo::read),
-                            sourceOffsets = row.offsets(), googleRecordId = id)
+                    sourceOffsets = row.offsets())
             }
             val navigation = body.optJSONObject("navigation")
             return ServerLocationDay(zone, intervals.sortedWith(compareBy(HistoryItem::displayStart, HistoryItem::id)),
@@ -255,7 +276,11 @@ internal data class ServerLocationDay(
                     else LocationHourPresence(start, end, row.optBoolean("google"), row.optBoolean("phone"),
                         row.optBoolean("erased"), row.optBoolean("manual"))
                 }.toList(), body.optBoolean("canManageManualTrips"), body.optBoolean("hasTripSearch"),
-                body.optBoolean("hasSavedPlaces"))
+                body.optBoolean("hasSavedPlaces"), body.objects("visitMatches").mapNotNull { row ->
+                    val google = row.text("googleVisitId") ?: return@mapNotNull null
+                    val phone = row.text("phoneStopId") ?: return@mapNotNull null
+                    VisitMatch(google, phone)
+                }.toList())
         }
 
         private data class TrackSample(val kind: HistoryKind, val at: Long, val point: HistoryCoordinate, val gap: Boolean)

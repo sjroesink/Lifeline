@@ -52,7 +52,8 @@ class ServerLocationMapTest {
                "category":"IN_TRAIN","routeEvidence":{"waypoints":[
                 {"position":{"latitude":52,"longitude":5},"gapBefore":true},
                 {"position":{"latitude":52.025,"longitude":5.02}}]}},
-              {"id":"c","kind":"position","startMs":1729988400000,"endMs":1729988400000,"latitude":52,"longitude":5}
+              {"id":"c","kind":"position","startMs":1729988400000,"endMs":1729988400000,"latitude":52,"longitude":5},
+              {"id":"visit-fixture","kind":"visit","startMs":1729988000000,"endMs":1729988600000,"latitude":52,"longitude":5}
             ],"manualVisits":[
               {"id":"80babdb8-0703-4f69-bee0-8a383546ac71","name":"Fixture manual stop",
                "startMs":"1729988200000","endMs":"1729988300000","latitude":52.01,"longitude":5.04}
@@ -69,12 +70,14 @@ class ServerLocationMapTest {
               {"kind":"stop","id":"p-stop","startMs":1729988000000,"endMs":1729988600000,
                "arrivalAfterMs":1729987990000,"departureBeforeMs":1729988610000,"path":[{"latitude":52,"longitude":5}]},
               {"kind":"gap","id":"p-gap","startMs":1729988600000,"endMs":1729988700000,"path":[]}
-            ]}
+            ],"visitMatches":[{"googleVisitId":"visit-fixture","phoneStopId":"p-stop"},
+              {"googleVisitId":"b","phoneStopId":"p-gap"}]}
         """))
         assertEquals("Europe/Amsterdam", report.zone.id)
         assertTrue(report.hours.isEmpty())
         assertEquals(listOf(1, 1), report.intervals.single { it.id == "trip-a" }.paths.map { it.size })
         val trip = report.intervals.single { it.id == "trip-a" }
+        assertEquals("a", trip.googleRecordId)
         assertEquals(SourceOffsets(-300, 60), trip.sourceOffsets)
         val clocks = requireNotNull(trip.sourceTimes(ZoneId.of("Europe/Amsterdam"), Locale.UK))
         assertTrue(clocks.contains("26 Oct 2024") && clocks.contains("27 Oct 2024") &&
@@ -86,6 +89,11 @@ class ServerLocationMapTest {
         assertEquals(1, report.intervals.count { it.kind == HistoryKind.SIMULATION })
         assertEquals(HistoryKind.POSITION, report.positions.single().kind)
         val stop = report.intervals.single { it.kind == HistoryKind.PHONE_STOP }
+        assertNull(stop.googleRecordId)
+        val matched = report.timelineGroups().single { it.size == 2 }
+        assertEquals(setOf(HistoryKind.VISIT, HistoryKind.PHONE_STOP), matched.map { it.kind }.toSet())
+        assertEquals("visit-fixture", matched.single { it.kind == HistoryKind.VISIT }.googleRecordId)
+        assertEquals(report.intervals.toSet(), report.timelineGroups().flatten().toSet())
         assertEquals(1729987990000L, stop.arrivalAfterMs)
         assertEquals(1729988610000L, stop.departureBeforeMs)
         assertEquals(HistoryCoordinate(52.0, 5.0), stop.paths.single().single())
@@ -642,6 +650,23 @@ class ServerLocationMapTest {
                             }
                         }
                     }
+                }
+                if (args.getString("expectVisitMatches") == "true") {
+                    val group = report.timelineGroups().single { it.size == 2 }
+                    val name = "Fixture paired import"
+                    assertEquals(name, group.single { it.kind == HistoryKind.VISIT }.name)
+                    assertNull(group.single { it.kind == HistoryKind.PHONE_STOP }.googleRecordId)
+                    openSearch()
+                    waitFor(app.getString(R.string.server_location_search_name))
+                    setEditorName(name)
+                    click(app.getString(R.string.server_location_search_submit))
+                    click(name)
+                    waitFor("$name ·")
+                    val otherSource = app.getString(R.string.server_location_other_visit_source)
+                    click(otherSource)
+                    waitFor(app.getString(R.string.server_location_visit) + " ·")
+                    click(otherSource)
+                    waitFor("$name ·")
                 }
                 signal("visible")
                 runBlocking {

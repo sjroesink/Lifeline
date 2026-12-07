@@ -1282,6 +1282,8 @@
   "locationEditTimes": "Tijden aanpassen",
   "locationReuseVisitName": "Naam hergebruiken bij nieuwe bezoeken",
   "locationKnownPlace": "Herkende plek",
+  "locationMatchingVisits": "Mogelijk hetzelfde bezoek · 2 bronnen",
+  "locationOtherVisitSource": "Bekijk andere bron",
   "locationCalendar": "Locatiekalender",
   "locationCalendarMonth": "Kalendermaand",
   "locationCalendarPrevious": "Vorige maand",

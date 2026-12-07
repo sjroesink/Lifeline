@@ -14,7 +14,8 @@ internal sealed record LocationTimelineDay(DateOnly Day, string Zone, bool Local
     IReadOnlyList<LocationActivityInterval> PhoneActivity, bool Truncated, bool CanEditVisitNames, bool CanEditLocationCorrections,
     IReadOnlyList<ManualLocationVisit> ManualVisits, bool CanManageManualVisits = false, LocationDayNavigation? Navigation = null,
     bool CanEraseGoogleRecords = false, IReadOnlyList<LocationHourPresence>? Hours = null,
-    IReadOnlyList<ManualLocationTrip>? ManualTrips = null, bool CanManageManualTrips = false)
+    IReadOnlyList<ManualLocationTrip>? ManualTrips = null, bool CanManageManualTrips = false,
+    IReadOnlyList<LocationVisitMatch>? VisitMatches = null)
 {
     public bool CanEditVisitPosition => CanEditLocationCorrections;
     public bool CanReuseVisitNames => CanEditVisitNames;
@@ -119,15 +120,17 @@ internal static class LocationTimeline
         var places = await LocationPlaceNames.Read(end, c, tx, ct);
         var placeOverflow = places.Count > LocationPlaceNames.MaximumPlaces;
         if (placeOverflow) places = [];
+        var activity = LocationActivity.Infer(truncated ? [] : phones, names, modes, start, end, places);
         return new(day, zone.Id, localBasemap, places.Count == 0 ? google.Records : google.Records
                 .Select(row => row with { ReusedName = LocationPlaceNames.Imported(row, places) }).ToArray(),
             phone.Count > MaxPhonePoints ? phone.Take(MaxPhonePoints).Select(point => point with { GapBefore = true }).ToArray() : phone,
-            LocationActivity.Infer(truncated ? [] : phones, names, modes, start, end, places),
+            activity,
             google.Truncated || truncated || placeOverflow || manualTruncated || tripsTruncated,
             canEditNames, canEditCorrections, manualVisits,
             Navigation: includeOverview ? await LocationDayNavigation.Read(start, end, zone, c, tx, ct) : null,
             Hours: includeOverview ? await LocationCalendar.ReadHours(start, end, c, tx, ct) : null,
-            ManualTrips: manualTrips);
+            ManualTrips: manualTrips,
+            VisitMatches: includeOverview && !google.Truncated && !truncated ? LocationVisitMatch.Find(google.Records, activity) : []);
     }
 
     internal static async Task<IReadOnlyList<LocationActivityInterval>> ReadPhoneStops(DateOnly day, TimeZoneInfo zone,

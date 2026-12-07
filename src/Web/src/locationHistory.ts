@@ -52,6 +52,30 @@ export type LocationItem = {
   observations?: { at: number; position: Coordinate; gap: boolean }[];
 };
 
+export function locationGroups(items: LocationItem[], matches: LocationDay["visitMatches"]) {
+  const byId = new Map(items.map(item => [item.id, item]));
+  const peers = new Map<string, LocationItem>();
+  for (const match of matches ?? []) {
+    const google = byId.get("google-" + match.googleVisitId);
+    const phone = byId.get(match.phoneStopId);
+    if (google?.kind !== "visit" || phone?.kind !== "phone-stop") continue;
+    peers.set(google.id, phone);
+    peers.set(phone.id, google);
+  }
+  const included = new Set<string>();
+  const groups: LocationItem[][] = [];
+  for (const item of items) {
+    if (included.has(item.id)) continue;
+    included.add(item.id);
+    const peer = peers.get(item.id);
+    if (peer && !included.has(peer.id)) {
+      included.add(peer.id);
+      groups.push([item, peer]);
+    } else groups.push([item]);
+  }
+  return groups;
+}
+
 const modes = new Map(Object.entries(labels.googleTravelModes));
 export const correctionModes = Object.entries(labels.locationModeOptions);
 const correctedModes = new Map(correctionModes);

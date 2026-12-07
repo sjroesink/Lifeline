@@ -96,6 +96,8 @@
 .location-search > button { margin: 0.55rem 0; }
 .location-fixes { color: var(--muted); font-size: 0.85rem; margin-top: 0.4rem; }
 .location-items { display: grid; gap: 0.4rem; margin: 0; padding: 0; list-style: none; }
+.location-visit-group { display: grid; gap: 0.4rem; padding: 0.5rem; border: 1px solid var(--line); border-radius: 0.8rem; }
+.location-visit-group > p { margin: 0.2rem 0.35rem; font-size: 0.85rem; color: var(--muted); }
 .location-item { --item-accent: #176451; }
 .location-google-trip, .location-google-path { --item-accent: #7051a9; }
 .location-phone, .location-phone-trip { --item-accent: #aa461d; }

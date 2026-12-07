@@ -198,7 +198,10 @@ private fun ColumnScope.ServerLocationContent(report: ServerLocationDay, region:
     val plotted = remember(report) { (report.intervals + report.positions).filter { it.displayPaths.isNotEmpty() } }
     val list = rememberLazyListState()
     var listFocusRequest by remember(report) { mutableIntStateOf(0) }
+    val groups = remember(report) { report.timelineGroups() }
     val selectedItem = (report.intervals + report.positions).firstOrNull { it.id == selected }
+    val otherSource = groups.firstOrNull { it.size == 2 && it.any { item -> item.id == selected } }
+        ?.firstOrNull { it.id != selected }
     val pin = selectedItem?.displayPaths?.singleOrNull()?.singleOrNull().takeIf { report.hasNearbyVisitSearch }
     LaunchedEffect(pin) { onSelectPin(pin) }
     var editing by remember(report, selected) { mutableStateOf(false) }
@@ -281,6 +284,12 @@ private fun ColumnScope.ServerLocationContent(report: ServerLocationDay, region:
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
         key(selectedItem.id) {
             FlowRow(Modifier.padding(horizontal = 8.dp)) {
+                if (otherSource != null) TextButton(onClick = {
+                    selected = otherSource.id
+                    target = otherSource.id
+                    fit++
+                    listFocusRequest++
+                }) { Text(stringResource(R.string.server_location_other_visit_source)) }
                 if (report.canEditVisitNames && selectedItem.visitId != null) {
                     TextButton(onClick = { editing = true }) { Text(stringResource(R.string.server_location_name_visit)) }
                 }
@@ -321,7 +330,7 @@ private fun ColumnScope.ServerLocationContent(report: ServerLocationDay, region:
             if (eraseGoogle) selectedItem.googleRecordId?.let { id ->
                 ServerGoogleRecordErase(phone, id, selectedItem.visitName?.revision ?: selectedItem.tripMode?.revision ?: id,
                     selectedItem.title(), onDismiss = { eraseGoogle = false }, onErased = onErased,
-                    onRefresh = { onSaved(selectedItem.visitId ?: selectedItem.id) })
+                    onRefresh = { onSaved(id) })
             }
         }
     }
@@ -334,26 +343,28 @@ private fun ColumnScope.ServerLocationContent(report: ServerLocationDay, region:
         val listDescription = stringResource(R.string.server_location_event_list)
         LaunchedEffect(initial, listFocusRequest) {
             val requested = if (listFocusRequest == 0) initial?.id else selected
-            val index = report.intervals.indexOfFirst { item -> item.id == requested }
+            val index = groups.indexOfFirst { group -> group.any { it.id == requested } }
             if (index >= 0) list.scrollToItem(index)
         }
         LazyColumn(Modifier.fillMaxWidth().weight(1f).semantics { contentDescription = listDescription },
             state = list, contentPadding = PaddingValues(12.dp),
             verticalArrangement = Arrangement.spacedBy(7.dp)) {
-            items(report.intervals, key = { it.id }) { item ->
-                val focus: () -> Unit = {
-                    selected = item.id
-                    target = item.id
-                    fit++
-                }
-                val colors = CardDefaults.cardColors(containerColor = if (selected == item.id)
-                    MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
-                if (item.displayPaths.isNotEmpty() || (report.canEditVisitNames && item.visitId != null) ||
-                    (report.canEditLocationCorrections && (item.visitId != null || item.tripId != null)))
-                    Card(onClick = focus, colors = colors, modifier = Modifier.fillMaxWidth()) {
-                    TimelineItem(item, report.zone)
-                } else Card(colors = colors, modifier = Modifier.fillMaxWidth()) {
-                    TimelineItem(item, report.zone)
+            items(groups, key = { it.first().id }) { group ->
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    if (group.size > 1) Text(stringResource(R.string.server_location_matching_visits),
+                        Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.labelMedium)
+                    for (item in group) {
+                        val colors = CardDefaults.cardColors(containerColor = if (selected == item.id)
+                            MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
+                        if (item.displayPaths.isNotEmpty() || (report.canEditVisitNames && item.visitId != null) ||
+                            (report.canEditLocationCorrections && (item.visitId != null || item.tripId != null))) {
+                            Card(onClick = {
+                                selected = item.id
+                                target = item.id
+                                fit++
+                            }, colors = colors, modifier = Modifier.fillMaxWidth()) { TimelineItem(item, report.zone) }
+                        } else Card(colors = colors, modifier = Modifier.fillMaxWidth()) { TimelineItem(item, report.zone) }
+                    }
                 }
             }
         }

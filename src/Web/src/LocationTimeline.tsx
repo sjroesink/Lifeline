@@ -10,11 +10,13 @@ import { LocationDayExport } from "./LocationDayExport";
 import { LocationHours } from "./LocationHours";
 import {
   estimatedModeLabel,
+  locationGroups,
   locationItemDetails,
   locationItems,
   manualTripKey,
   manualVisitKey,
   type LocationDay,
+  type LocationItem,
   type ManualTrip,
   type ManualVisit,
 } from "./locationHistory";
@@ -128,6 +130,7 @@ function LocationDayContent({
     () => (report ? locationItems(report) : { items: [], fixes: [] }),
     [report],
   );
+  const groups = useMemo(() => locationGroups(items, report?.visitMatches), [items, report?.visitMatches]);
   const markers = useMemo(
     () => [...items.filter((item) => item.shapes.length), ...fixes],
     [items, fixes],
@@ -152,6 +155,8 @@ function LocationDayContent({
   const chosen =
     items.find((item) => item.id === selected) ??
     fixes.find((item) => item.id === selected);
+  const otherSource = groups.find(group => group.length === 2 && group.some(item => item.id === selected))
+    ?.find(item => item.id !== selected);
   const pin =
     chosen?.shapes.length === 1 && chosen.shapes[0].length === 1
       ? chosen.shapes[0][0]
@@ -229,6 +234,100 @@ function LocationDayContent({
     const suffix = first === last ? "" : `${last}, `;
     return `${first}, ${formatter.format(start)} – ${suffix}${formatter.format(end)}`;
   }
+
+  const renderItem = (item: LocationItem) => {
+    const content = (
+      <>
+        <span className="location-item-head">
+          <strong>{item.title}</strong>
+          <small>{item.source}</small>
+        </span>
+        <span>{displayTime(item.start, item.end)}</span>
+        {locationItemDetails(item, timelineClock).map((detail) => (
+          <small key={detail}>{detail}</small>
+        ))}
+        {item.reusedName && <small>{labels.locationKnownPlace}</small>}
+        {(item.visitName?.arrivalMs != null ||
+          item.visitName?.position ||
+          item.tripMode?.mode != null) && (
+          <small>{labels.locationCorrected}</small>
+        )}
+        {item.visitName?.position && item.sourcePosition && (
+          <small>
+            {labels.locationOriginalPosition} ·{" "}
+            {item.sourcePosition[1].toFixed(5)},{" "}
+            {item.sourcePosition[0].toFixed(5)}
+          </small>
+        )}
+        {item.visitName?.arrivalMs != null &&
+          item.sourceStart != null &&
+          item.sourceEnd != null && (
+            <small>
+              {labels.locationOriginalTimes.replace(
+                "{window}",
+                displayTime(item.sourceStart, item.sourceEnd),
+              )}
+            </small>
+          )}
+        {item.arrivalAfter != null && (
+          <small>
+            {labels.locationPhoneArrival.replace(
+              "{window}",
+              displayTime(item.arrivalAfter, item.start),
+            )}
+          </small>
+        )}
+        {item.departureBefore != null && (
+          <small>
+            {labels.locationPhoneDeparture.replace(
+              "{window}",
+              displayTime(item.end, item.departureBefore),
+            )}
+          </small>
+        )}
+        {item.distance != null && (
+          <small>
+            {(item.distance / 1000).toLocaleString("nl-NL", {
+              maximumFractionDigits: 2,
+            })}{" "}
+            km
+          </small>
+        )}
+        {item.untimed && <small>{labels.googleUntimedRoute}</small>}
+      </>
+    );
+    return (
+      <div
+        key={item.id}
+        className={`location-item location-${item.kind}`}
+      >
+        {item.shapes.length > 0 ||
+        (report.canEditVisitNames && item.visitId) ||
+        (report.canEditLocationCorrections &&
+          (item.visitId || item.tripId)) ? (
+          <button
+            type="button"
+            className="location-item-body"
+            aria-pressed={selected === item.id}
+            onClick={() => {
+              setEditingPosition(null);
+              setSelected(item.id);
+              if (item.shapes.length) setFocus({ id: item.id });
+            }}
+          >
+            {content}
+          </button>
+        ) : (
+          <div
+            className="location-item-body"
+            aria-current={selected === item.id || undefined}
+          >
+            {content}
+          </div>
+        )}
+      </div>
+    );
+  };
 
   return (
     <div ref={markerSelection}>
@@ -320,6 +419,12 @@ function LocationDayContent({
           </p>
         )}
       </div>
+      {!picking && otherSource && (
+        <button type="button" onClick={() => {
+          setSelected(otherSource.id);
+          setFocus({ id: otherSource.id });
+        }}>{labels.locationOtherVisitSource}</button>
+      )}
       {chosen?.manualVisit && (
         <button
           type="button"
@@ -401,99 +506,12 @@ function LocationDayContent({
       {report.truncated && <p role="status">{labels.locationDayTruncated}</p>}
       {items.length > 0 && (
         <ol className="location-items">
-          {items.map((item) => {
-            const content = (
-              <>
-                <span className="location-item-head">
-                  <strong>{item.title}</strong>
-                  <small>{item.source}</small>
-                </span>
-                <span>{displayTime(item.start, item.end)}</span>
-                {locationItemDetails(item, timelineClock).map((detail) => (
-                  <small key={detail}>{detail}</small>
-                ))}
-                {item.reusedName && <small>{labels.locationKnownPlace}</small>}
-                {(item.visitName?.arrivalMs != null ||
-                  item.visitName?.position ||
-                  item.tripMode?.mode != null) && (
-                  <small>{labels.locationCorrected}</small>
-                )}
-                {item.visitName?.position && item.sourcePosition && (
-                  <small>
-                    {labels.locationOriginalPosition} ·{" "}
-                    {item.sourcePosition[1].toFixed(5)},{" "}
-                    {item.sourcePosition[0].toFixed(5)}
-                  </small>
-                )}
-                {item.visitName?.arrivalMs != null &&
-                  item.sourceStart != null &&
-                  item.sourceEnd != null && (
-                    <small>
-                      {labels.locationOriginalTimes.replace(
-                        "{window}",
-                        displayTime(item.sourceStart, item.sourceEnd),
-                      )}
-                    </small>
-                  )}
-                {item.arrivalAfter != null && (
-                  <small>
-                    {labels.locationPhoneArrival.replace(
-                      "{window}",
-                      displayTime(item.arrivalAfter, item.start),
-                    )}
-                  </small>
-                )}
-                {item.departureBefore != null && (
-                  <small>
-                    {labels.locationPhoneDeparture.replace(
-                      "{window}",
-                      displayTime(item.end, item.departureBefore),
-                    )}
-                  </small>
-                )}
-                {item.distance != null && (
-                  <small>
-                    {(item.distance / 1000).toLocaleString("nl-NL", {
-                      maximumFractionDigits: 2,
-                    })}{" "}
-                    km
-                  </small>
-                )}
-                {item.untimed && <small>{labels.googleUntimedRoute}</small>}
-              </>
-            );
-            return (
-              <li
-                key={item.id}
-                className={`location-item location-${item.kind}`}
-              >
-                {item.shapes.length > 0 ||
-                (report.canEditVisitNames && item.visitId) ||
-                (report.canEditLocationCorrections &&
-                  (item.visitId || item.tripId)) ? (
-                  <button
-                    type="button"
-                    className="location-item-body"
-                    aria-pressed={selected === item.id}
-                    onClick={() => {
-                      setEditingPosition(null);
-                      setSelected(item.id);
-                      if (item.shapes.length) setFocus({ id: item.id });
-                    }}
-                  >
-                    {content}
-                  </button>
-                ) : (
-                  <div
-                    className="location-item-body"
-                    aria-current={selected === item.id || undefined}
-                  >
-                    {content}
-                  </div>
-                )}
-              </li>
-            );
-          })}
+          {groups.map(group => (
+            <li key={group[0].id} className={group.length > 1 ? "location-visit-group" : undefined}>
+              {group.length > 1 && <p>{labels.locationMatchingVisits}</p>}
+              {group.map(renderItem)}
+            </li>
+          ))}
         </ol>
       )}
     </div>
