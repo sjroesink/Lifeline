@@ -6875,6 +6875,65 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/series/{source}/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Export one source, dataset, metric and unit over inclusive source reporting days. Excluded days are omitted. Rows include UTC and offset-aware local timestamps and distinguish numeric, state, missing and non-finite readings. */
+        get: {
+            parameters: {
+                query: {
+                    dataset: string;
+                    from: string;
+                    metric: string;
+                    to: string;
+                    /** @description An empty string selects readings recorded without a unit. */
+                    unit: string;
+                };
+                header?: never;
+                path: {
+                    source: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description File download. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/csv": string;
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Owner sign-in required. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/series/{source}/patterns": {
         parameters: {
             query?: never;

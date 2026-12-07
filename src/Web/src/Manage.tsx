@@ -16,6 +16,7 @@ import {
 import { ReportShare } from "./ReportShare";
 import { BackupStatusPanel } from "./BackupStatusPanel";
 import { JournalExport } from "./JournalExport";
+import { MeasurementExport } from "./MeasurementExport";
 import { SourceCoverage } from "./SourceCoverage";
 import { GarminAccount } from "./GarminAccount";
 import { GarminFileImport } from "./GarminFiles";
@@ -769,6 +770,7 @@ export function Manage({
           <button onClick={() => act(logout)}>{labels.signOut}</button>
         </div>
         <JournalExport today={today} zone={zone} />
+        <MeasurementExport zone={zone} />
         <details>
           <summary>{labels.restoreIntoEmpty}</summary>
           <label>

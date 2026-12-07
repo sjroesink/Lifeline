@@ -201,6 +201,13 @@ static class Analysis
                 var legacy = await context.GetOrCreateSchemaAsync(typeof(LegacyReading[]), cancellationToken: ct);
                 media.Schema = new Microsoft.OpenApi.OpenApiSchema { OneOf = [media.Schema!, legacy] };
             });
+        api.MapGet("/series/{source:guid}/export", SeriesExport.Download).WithBinaryDownload("text/csv").Produces(400)
+            .WithDescription("Export one source, dataset, metric and unit over inclusive source reporting days. Excluded days are omitted. Rows include UTC and offset-aware local timestamps and distinguish numeric, state, missing and non-finite readings.")
+            .AddOpenApiOperationTransformer((operation, _, _) =>
+            {
+                operation.Parameters!.Add(ApiContract.Unit(true));
+                return Task.CompletedTask;
+            });
         api.MapGet("/series/{source:guid}/bins", (Guid source, string metric, string dataset,
             DateOnly day, int minutes, bool? calendarDay, HttpRequest request, NpgsqlDataSource db, TimeZoneInfo zone) =>
         {
