@@ -15,6 +15,7 @@ import {
 } from "./data";
 import { ReportShare } from "./ReportShare";
 import { BackupStatusPanel } from "./BackupStatusPanel";
+import { JournalExport } from "./JournalExport";
 import { SourceCoverage } from "./SourceCoverage";
 import { GarminAccount } from "./GarminAccount";
 import { GarminFileImport } from "./GarminFiles";
@@ -763,10 +764,11 @@ export function Manage({
             {labels.downloadCsv}
           </a>
           <a className="button" href="/api/v1/export" download>
-            JSON
+            {labels.normalizedExport}
           </a>
           <button onClick={() => act(logout)}>{labels.signOut}</button>
         </div>
+        <JournalExport today={today} zone={zone} />
         <details>
           <summary>{labels.restoreIntoEmpty}</summary>
           <label>

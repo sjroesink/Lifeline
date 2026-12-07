@@ -181,6 +181,8 @@ static class Journal
             }
         ).WithMatchHeader("Quoted version of the entry being erased.").Produces(204).Produces(412).Produces(428);
         api.MapGet("/export", Export);
+        api.MapGet("/export/journal", JournalExport.Download).WithBinaryDownload("application/json").Produces(400)
+            .WithDescription("Export current journal entries and their original versioned field definitions. Optional inclusive dates limit observed event starts in the reporting time zone. Photos are identified in the metadata.");
     }
 
     static async Task<IResult> Save(

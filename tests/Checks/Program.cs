@@ -694,7 +694,9 @@ try
         var manualTrips = new ManualLocationTripChecks();
         await manualTrips.Seed(http);
         var completedDays = await sql.ExecuteScalarAsync<int>("SELECT count(*) FROM entries WHERE type='complete'");
+        await JournalExportChecks.Run(http, sql);
         var archive = await http.GetByteArrayAsync("archive");
+        await JournalExportChecks.CheckArchive(archive, http);
         (await http.PostAsJsonAsync("routes/erase", new RoutePeriod(new(2004, 11, 2), new(2004, 11, 2)))).EnsureSuccessStatusCode();
         (await http.PostAsJsonAsync("screen/erase", new RoutePeriod(new(2001,2,3),new(2001,2,3)))).EnsureSuccessStatusCode();
         (await http.PostAsJsonAsync("routes/erase", new RoutePeriod(new(2026,3,28),new(2026,3,28)))).EnsureSuccessStatusCode();

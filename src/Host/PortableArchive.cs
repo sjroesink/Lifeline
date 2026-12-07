@@ -120,7 +120,7 @@ static class PortableArchive
     static readonly (string Name, string Columns)[] Tables = VersionSeventeen
         .Select(table => table.Name == LocationVisitNames.Table
             ? (table.Name, LocationVisitNames.ReuseColumns) : table).ToArray();
-    const string ArchiveFormat = "lifeline-csv-18";
+    const string ArchiveFormat = "lifeline-csv-19";
     const long ArchiveLimit = 32L * 1024 * 1024 * 1024;
 
     public static void Map(RouteGroupBuilder api)
@@ -171,6 +171,7 @@ static class PortableArchive
                                 )
                             ).ToArray(),
                             definitions = "entry_types.csv",
+                            journal = JournalExport.ArchiveEntry,
                             units = "points.unit",
                         },
                         Database.Json,
@@ -188,6 +189,8 @@ static class PortableArchive
                     );
                     await CopyText(source, writer, ct);
                 }
+                await using (var stream = zip.CreateEntry(JournalExport.ArchiveEntry).Open())
+                    await JournalExport.Write(stream, c, tx, zone, null, null, ct);
                 foreach (var photo in photos)
                 {
                     var image = await c.QuerySingleAsync<byte[]>(
@@ -270,7 +273,7 @@ static class PortableArchive
                 else if (format == "lifeline-csv-2")
                     tables = VersionTwo;
                 else if (
-                    format is "lifeline-csv-3" or "lifeline-csv-4" or "lifeline-csv-5" or "lifeline-csv-6" or "lifeline-csv-7" or "lifeline-csv-8" or "lifeline-csv-9" or "lifeline-csv-10" or "lifeline-csv-11" or "lifeline-csv-12" or "lifeline-csv-13" or "lifeline-csv-14" or "lifeline-csv-15" or "lifeline-csv-16" or "lifeline-csv-17" or ArchiveFormat
+                    format is "lifeline-csv-3" or "lifeline-csv-4" or "lifeline-csv-5" or "lifeline-csv-6" or "lifeline-csv-7" or "lifeline-csv-8" or "lifeline-csv-9" or "lifeline-csv-10" or "lifeline-csv-11" or "lifeline-csv-12" or "lifeline-csv-13" or "lifeline-csv-14" or "lifeline-csv-15" or "lifeline-csv-16" or "lifeline-csv-17" or "lifeline-csv-18" or ArchiveFormat
                     && doc.RootElement.TryGetProperty("photos", out var list)
                 )
                 {
@@ -294,8 +297,12 @@ static class PortableArchive
                 }
                 else
                     return Results.BadRequest(new { error = "Unknown archive format." });
+                var journalFiles = format == ArchiveFormat ? 1 : 0;
+                if (journalFiles == 1 && (doc.RootElement.String("journal") != JournalExport.ArchiveEntry
+                    || zip.GetEntry(JournalExport.ArchiveEntry) == null))
+                    return Results.BadRequest(new { error = "Missing journal export." });
                 if (
-                    zip.Entries.Count != tables.Length + photos.Length + 1
+                    zip.Entries.Count != tables.Length + photos.Length + 1 + journalFiles
                     || photos.Any(p => p == null || p.Id == Guid.Empty || p.EntryId == Guid.Empty)
                     || photos.Select(p => p.Id).Distinct().Count() != photos.Length
                     || photos.Select(p => p.EntryId).Distinct().Count() != photos.Length

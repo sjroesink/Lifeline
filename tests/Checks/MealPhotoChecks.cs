@@ -146,7 +146,7 @@ sealed class MealPhotoChecks
         NpgsqlConnection sql
     )
     {
-        for (var version = 17; version >= 1; version--)
+        for (var version = 18; version >= 1; version--)
         {
             var format = version == 1 ? "daglicht-csv-1" : $"lifeline-csv-{version}";
             var supportsPhotos = version >= 3;
@@ -159,9 +159,10 @@ sealed class MealPhotoChecks
                 using (var existing = zip.GetEntry("manifest.json")!.Open())
                     manifestData = System.Text.Json.Nodes.JsonNode.Parse(existing)!.AsObject();
                 manifestData["format"] = format;
+                manifestData.Remove("journal");
                 foreach (var e in zip.Entries.ToArray())
                     if (
-                        e.FullName == "manifest.json"
+                        e.FullName is "manifest.json" or JournalExport.ArchiveEntry
                         || (version < 16 && e.FullName == "erased_google_timeline_records.csv")
                         || (version < 17 && e.FullName is ("manual_location_trips.csv" or "erased_manual_trips.csv"))
                         || (version < 15 && e.FullName is ("manual_location_visits.csv" or "erased_manual_visits.csv"))
@@ -186,7 +187,7 @@ sealed class MealPhotoChecks
                         )
                     )
                         e.Delete();
-                if (version >= 11)
+                if (version is >= 11 and < 18)
                 {
                     // Visit names cannot contain line breaks. Columns introduced after version 12 follow the time fields.
                     const string visits = "location_visit_names.csv";
@@ -223,9 +224,9 @@ sealed class MealPhotoChecks
             if (version >= 11 && !await sql.ExecuteScalarAsync<bool>("""
                 SELECT EXISTS(SELECT FROM location_visit_names WHERE name='Fixture retained alias'
                     AND (arrival_ms IS NOT NULL)=@hasTimes AND (corrected_latitude IS NOT NULL)=@hasPosition
-                    AND reuse_name=@reuse AND reuse_radius_meters=100)
-                """, new { hasTimes = version >= 12, hasPosition = version >= 13, reuse = version >= 14 }))
-                throw new Exception("Earlier archive versions must restore their supported visit changes.");
+                    AND reuse_name=@reuse AND reuse_radius_meters=@radius)
+                """, new { hasTimes = version >= 12, hasPosition = version >= 13, reuse = version >= 14, radius = version >= 18 ? 190 : 100 }))
+                throw new Exception($"Archive version {version} must restore its supported visit changes.");
             await ResetArchiveTarget(sql);
         }
     }
