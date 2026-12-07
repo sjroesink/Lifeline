@@ -22,16 +22,16 @@ import java.io.File
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 
-private sealed interface OsmPlaceSearch {
+internal sealed interface OsmPlaceSearch {
     data object Loading : OsmPlaceSearch
     data object Failed : OsmPlaceSearch
     data class Matches(val places: List<OsmPlaceSuggestion>) : OsmPlaceSearch
 }
 
 @Composable
-internal fun OsmPlaceSuggestionsDialog(region: File, center: HistoryCoordinate, manual: Boolean = false,
-    onDismiss: () -> Unit, choose: (OsmPlaceSuggestion) -> Unit) {
+internal fun rememberOsmPlaceSearch(region: File, center: HistoryCoordinate): OsmPlaceSearch {
     val state by produceState<OsmPlaceSearch>(OsmPlaceSearch.Loading, region, center) {
+        value = OsmPlaceSearch.Loading
         value = try {
             OsmPlaceSearch.Matches(findOfflineOsmPlaces(region, center))
         } catch (cancelled: CancellationException) {
@@ -40,6 +40,12 @@ internal fun OsmPlaceSuggestionsDialog(region: File, center: HistoryCoordinate, 
             OsmPlaceSearch.Failed
         }
     }
+    return state
+}
+
+@Composable
+internal fun OsmPlaceSuggestionsDialog(state: OsmPlaceSearch, manual: Boolean = false,
+    onDismiss: () -> Unit, choose: (OsmPlaceSuggestion) -> Unit) {
     val distance = if (manual) R.string.server_location_osm_manual_distance else R.string.server_location_osm_distance
     AlertDialog(
         onDismissRequest = onDismiss,

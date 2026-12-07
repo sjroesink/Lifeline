@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { Coordinate } from "./locationHistory";
 import { suggestOsmPlaces, type OsmPlaceSuggestion } from "./locationOsmSuggestions";
 import labels from "./locales/nl.json";
@@ -13,7 +13,7 @@ export function useOsmPlaceSearch() {
 
   useEffect(() => () => lookup.current?.abort(), []);
 
-  async function search(center: Coordinate) {
+  const search = useCallback(async (center: Coordinate) => {
     lookup.current?.abort();
     const request = new AbortController();
     lookup.current = request;
@@ -24,7 +24,7 @@ export function useOsmPlaceSearch() {
     } catch {
       if (!request.signal.aborted) setState({ kind: "error" });
     }
-  }
+  }, []);
 
   function clear() {
     lookup.current?.abort();

@@ -26,12 +26,18 @@ export default function LocationPositionEditor({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const { state: suggestions, search } = useOsmPlaceSearch();
-  const suggestionBusy = suggestions.kind === "loading";
   const [preview, setPreview] = useState<OsmPlaceSuggestion>();
   const [useName, setUseName] = useState(false);
   const focus = useMemo(() => preview ? null : { id: item.id }, [item.id, preview]);
   const editor = useRef<HTMLElement>(null);
   const recordedPosition = item.sourcePosition ?? item.shapes[0]?.[0];
+  const [longitude, latitude] = recordedPosition ?? [];
+
+  useEffect(() => {
+    if (localBasemap && longitude !== undefined && latitude !== undefined) {
+      void search([longitude, latitude]);
+    }
+  }, [localBasemap, longitude, latitude, search]);
 
   useEffect(() => {
     editor.current?.scrollIntoView({ block: "start" });
@@ -77,11 +83,12 @@ export default function LocationPositionEditor({
       <p>{labels.locationMapCenterInstruction}</p>
       {localBasemap && recordedPosition && (
         <div className="location-search">
-          <button type="button" className="subtle" disabled={busy || suggestionBusy}
-            onClick={() => void search(recordedPosition)}>
-            {labels.locationOsmSuggest}
-          </button>
           <OsmPlaceResults state={suggestions} busy={busy} selected={preview?.key} choose={setPreview} />
+          {suggestions.kind === "error" && (
+            <button type="button" className="subtle" disabled={busy} onClick={() => void search(recordedPosition)}>
+              {labels.locationOsmSuggest}
+            </button>
+          )}
           {preview && (
             <>
               <p role="status">{labels.locationOsmPreview.replace("{name}", preview.name)}</p>

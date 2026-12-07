@@ -180,7 +180,7 @@ internal fun ServerManualLocationEditor(phone: PhoneConnection, day: LocalDate, 
             dismissButton = { TextButton(onClick = { picking = null }) { Text(stringResource(R.string.cancel)) } },
         )
         val center = osmCenter
-        if (region != null && center != null) OsmPlaceSuggestionsDialog(region, center, manual = true,
+        if (region != null && center != null) OsmPlaceSuggestionsDialog(rememberOsmPlaceSearch(region, center), manual = true,
             onDismiss = { osmCenter = null }, choose = { place ->
                 name = place.name
                 latitude = place.position.latitude

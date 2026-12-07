@@ -25,6 +25,7 @@ import java.util.Locale
 import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLContext
 import javax.net.ssl.TrustManagerFactory
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -668,11 +669,22 @@ class ServerLocationMapTest {
                     click("Fixture OSM reference visit")
                     waitFor("Fixture OSM reference visit ·")
                     click(app.getString(R.string.server_location_edit_position))
-                    val lookup = app.getString(R.string.server_location_osm_search)
-                    revealEditorAction(lookup)
-                    click(lookup)
-                    revealEditorAction(suggestion.name)
-                    click(suggestion.name)
+                    val nearest = candidates.first()
+                    val firstSuggestion = app.getString(R.string.server_location_osm_nearest,
+                        nearest.name, nearest.distanceMeters.roundToInt())
+                    revealEditorAction(firstSuggestion)
+                    val beforeSelection = (runBlocking { loadServerLocationDay(phone, fixtureDay) }
+                        as ServerLocationState.Data).report
+                    assertNull(beforeSelection.intervals.single { it.visitId == visit.visitId }.visitName)
+                    if (nearest == suggestion) {
+                        click(firstSuggestion)
+                    } else {
+                        val all = app.getString(R.string.server_location_osm_all)
+                        revealEditorAction(all)
+                        click(all)
+                        revealEditorAction(suggestion.name)
+                        click(suggestion.name)
+                    }
                     waitFor(app.getString(R.string.server_location_osm_preview, suggestion.name))
                     val before = (runBlocking { loadServerLocationDay(phone, fixtureDay) } as ServerLocationState.Data).report
                     assertNull(before.intervals.single { it.visitId == visit.visitId }.visitName)
@@ -691,6 +703,7 @@ class ServerLocationMapTest {
                     val pick = app.getString(R.string.server_location_manual_pick_pin)
                     revealEditorAction(pick)
                     click(pick)
+                    val lookup = app.getString(R.string.server_location_osm_search)
                     revealEditorAction(lookup)
                     click(lookup)
                     waitFor(app.getString(R.string.server_location_osm_manual_guide))

@@ -118,11 +118,12 @@ test("the owner uses local OSM points to correct an existing visit and add a mis
   await timeline.getByRole("button", { name: /Fixture recorded visit/ }).click();
   await timeline.getByRole("button", { name: labels.locationEditPosition, exact: true }).click();
   const editor = timeline.getByRole("region", { name: labels.locationEditPosition });
-  await editor.getByRole("button", { name: labels.locationOsmSuggest }).click();
   const results = editor.getByRole("list", { name: labels.locationOsmResults }).getByRole("button");
   await expect(results).toHaveCount(2);
   await expect(results.first()).toContainText("Fixture library");
   await expect(results.last()).toContainText("Fixture cafe");
+  await expect(results.first()).toHaveAttribute("aria-pressed", "false");
+  expect(saved).toBeUndefined();
   await results.first().click();
   await expect(results.first()).toHaveAttribute("aria-pressed", "true");
   const useName = editor.getByRole("checkbox", { name: labels.locationOsmUseName });

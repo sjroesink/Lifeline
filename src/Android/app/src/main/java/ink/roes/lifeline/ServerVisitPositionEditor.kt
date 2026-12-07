@@ -2,7 +2,9 @@ package ink.roes.lifeline
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -15,6 +17,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import java.io.File
 import java.time.LocalDate
+import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 import org.mapsforge.core.model.LatLong
 
@@ -30,6 +33,10 @@ internal fun ServerVisitPositionEditor(phone: PhoneConnection, day: LocalDate, i
     var preview by remember { mutableStateOf<OsmPlaceSuggestion?>(null) }
     var useName by remember { mutableStateOf(false) }
     var showingSuggestions by remember { mutableStateOf(false) }
+    var searchAttempt by remember { mutableIntStateOf(0) }
+    val suggestions = if (region != null && recorded != null) key(searchAttempt) {
+        rememberOsmPlaceSearch(region, recorded)
+    } else null
 
     fun review(place: OsmPlaceSuggestion) {
         val view = map ?: return
@@ -64,7 +71,7 @@ internal fun ServerVisitPositionEditor(phone: PhoneConnection, day: LocalDate, i
         onDismissRequest = { if (!busy) onDismiss() },
         title = { Text(stringResource(R.string.server_location_edit_position)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 val place = preview
                 if (place == null) {
                     Text(stringResource(R.string.server_location_position_guide))
@@ -82,10 +89,30 @@ internal fun ServerVisitPositionEditor(phone: PhoneConnection, day: LocalDate, i
                     }
                 }
                 VisitPinMap(items, item.id.takeIf { item.displayPaths.isNotEmpty() }, region) { map = it }
-                if (region != null && recorded != null) {
-                    OutlinedButton(onClick = { showingSuggestions = true }, enabled = !busy && map != null,
-                        modifier = Modifier.fillMaxWidth()) {
-                        Text(stringResource(R.string.server_location_osm_search))
+                when (suggestions) {
+                    null -> Unit
+                    OsmPlaceSearch.Loading -> LinearProgressIndicator(Modifier.fillMaxWidth())
+                    OsmPlaceSearch.Failed -> {
+                        Text(stringResource(R.string.server_location_osm_failed))
+                        OutlinedButton(onClick = { searchAttempt++ }, enabled = !busy) {
+                            Text(stringResource(R.string.server_location_osm_search))
+                        }
+                    }
+                    is OsmPlaceSearch.Matches -> {
+                        val nearest = suggestions.places.firstOrNull()
+                        if (nearest == null) {
+                            Text(stringResource(R.string.server_location_osm_empty))
+                        } else {
+                            OutlinedButton(onClick = { review(nearest) }, enabled = !busy && map != null,
+                                modifier = Modifier.fillMaxWidth()) {
+                                Text(stringResource(R.string.server_location_osm_nearest, nearest.name,
+                                    nearest.distanceMeters.roundToInt()))
+                            }
+                            if (suggestions.places.size > 1) TextButton(onClick = { showingSuggestions = true },
+                                enabled = !busy && map != null) {
+                                Text(stringResource(R.string.server_location_osm_all))
+                            }
+                        }
                     }
                 }
                 if (item.visitName?.position != null)
@@ -104,8 +131,8 @@ internal fun ServerVisitPositionEditor(phone: PhoneConnection, day: LocalDate, i
         },
         dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text(stringResource(R.string.cancel)) } },
     )
-    if (showingSuggestions && region != null && recorded != null) OsmPlaceSuggestionsDialog(
-        region, recorded, onDismiss = { showingSuggestions = false }, choose = ::review,
+    if (showingSuggestions && suggestions is OsmPlaceSearch.Matches) OsmPlaceSuggestionsDialog(
+        suggestions, onDismiss = { showingSuggestions = false }, choose = ::review,
     )
 }
 
