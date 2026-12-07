@@ -38,6 +38,8 @@ Maak één reproduceerbare analysetabel per vraag. Voor slaap is de eenheid éé
 | Ziekte en rusthartslag | Lijn episoden uit op de gemelde eerste ziektedag. Vergelijk voorafgaande dagen met een eerdere persoonlijke baseline. Toon het aantal afzonderlijke ziekte-episoden. |
 | Training, herstel en energie | Koppel trainingstijd, duur en beschikbare belasting aan de volgende nacht en dag. Analyseer energie per weekdag en meettijd. Rapporteer hoe vaak de eigenaar op elk tijdstip daadwerkelijk registreerde. |
 
+De alcoholanalyse `GET /analyses/alcohol-hrv` toont per ontwaakdatum de groepsindeling, nachtelijke HRV, gelogde glazen en eventuele geregistreerde ziekte. De datum opent de betreffende nacht. Een tweede groepsvergelijking sluit nachten uit waarop het drinkvenster of de slaap een geregistreerde ziektedag raakt. Beide berekeningen komen uit dezelfde gegevensopvraag en tonen hun eigen dekkingsaantallen. Een mediaanverschil vereist vijf bruikbare nachten in elk van beide groepen. De tweede berekening is een gevoeligheidsanalyse voor geregistreerde ziekte. Onbekende ziekte, slaapritme en training kunnen de uitkomst nog beïnvloeden.
+
 ### Methoden en rapportage
 
 Bij `GET /series/{id}/daily` vermeldt `rollingDays` hoeveel dagen in het zevendaagse venster een numerieke dagmediaan hebben. Op een dag met een numerieke meting bevat `rollingMean` het gemiddelde van deze dagmedianen. De zes voorafgaande kalenderdagen kunnen vóór het begin van de getoonde periode liggen. Een dag zonder getalmeting heeft een lege trendwaarde. De tijdlijn toont de waarde en dekking per bron, dataset, metriek en eenheid.

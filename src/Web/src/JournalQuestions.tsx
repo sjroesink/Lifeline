@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api, type EntryType } from "./data";
 import { BaselineDay } from "./BaselineDay";
 import { AnomalyDays } from "./AnomalyDays";
+import { AlcoholHrv } from "./AlcoholHrv";
 import { BedroomTemperature } from "./BedroomTemperature";
 import { CorrelationExplorer } from "./CorrelationExplorer";
 import { FoodComparison, NamedFoodSymptom } from "./FoodSymptom";
@@ -98,100 +99,47 @@ export function JournalQuestions({
     .sort((a, b) => b.score - a.score);
 
   async function answer(topic: Topic) {
-    setBusy(true);
     setSelection(topic);
     setResult([]);
     setError("");
+    if (topic !== "illness") return;
+    setBusy(true);
     try {
       const range = new URLSearchParams({ end: day, days: String(days) });
-      if (topic === "illness") {
-        const data = await api<{
-          episodes: number;
-          eligible: number;
-          overlap: number;
-          missingBaseline: number;
-          days: {
-            offsetDay: number;
-            n: number;
-            medianChange: number | null;
-            medianBpm: number | null;
-          }[];
-        }>("/analyses/rest-before-illness?" + range);
-        const rows: Answer = [
-          [labels.illnessStarts, data.episodes],
-          [labels.eligibleEpisodes, data.eligible],
-          [labels.priorIllness, data.overlap],
-          [labels.insufficientBaseline, data.missingBaseline],
-        ];
-        for (const row of data.days) {
-          rows.push([
-            row.offsetDay === 0
-              ? labels.onsetDay
-              : labels.relativeDay + " " + row.offsetDay,
-            row.medianChange == null || row.medianBpm == null
-              ? labels.noMatchedReadings
-              : formatNumber(row.medianBpm) +
-                " bpm · Δ " +
-                (row.medianChange > 0 ? "+" : "") +
-                formatNumber(row.medianChange) +
-                " bpm · n=" +
-                row.n,
-          ]);
-        }
-        setResult(rows);
-        return;
-      }
-      if (
-        topic === "heart" ||
-        topic === "caffeine" ||
-        topic === "coffeeEnergy" ||
-        topic === "anomalies" ||
-        topic === "training" ||
-        topic === "food" ||
-        topic === "foodSymptom" ||
-        topic === "nutrition" ||
-        topic === "energy" ||
-        topic === "temperature" ||
-        topic === "correlation" ||
-        topic === "headacheCorrelation"
-      )
-        return;
-      if (topic === "alcohol") {
-        const data = await api<{
-          exposed: number;
-          unexposed: number;
-          exposedMedian: number | null;
-          unexposedMedian: number | null;
-          differenceMs: number | null;
-          medianLoggedGlasses: number | null;
-          unknownExposure: number;
-          missingNight: number;
-          missingHrv: number;
-        }>("/analyses/alcohol-hrv?" + range);
-        const ms = (value: number | null) =>
-          value == null ? labels.unknown : formatNumber(value) + " ms";
-        setResult([
-          [labels.hrvAfterAlcohol, ms(data.exposedMedian)],
-          [labels.exposedNights, data.exposed],
-          [labels.hrvWithoutAlcohol, ms(data.unexposedMedian)],
-          [labels.unexposedNights, data.unexposed],
-          [
-            labels.hrvDifference,
-            data.differenceMs == null
-              ? labels.needFiveNights
-              : ms(data.differenceMs),
-          ],
-          [
-            labels.loggedGlasses,
-            data.medianLoggedGlasses == null
-              ? labels.unknown
-              : formatNumber(data.medianLoggedGlasses),
-          ],
-          [labels.unknownDrinks, data.unknownExposure],
-          [labels.noHrv, data.missingHrv],
-          [labels.noSleepWindow, data.missingNight],
+      const data = await api<{
+        episodes: number;
+        eligible: number;
+        overlap: number;
+        missingBaseline: number;
+        days: {
+          offsetDay: number;
+          n: number;
+          medianChange: number | null;
+          medianBpm: number | null;
+        }[];
+      }>("/analyses/rest-before-illness?" + range);
+      const rows: Answer = [
+        [labels.illnessStarts, data.episodes],
+        [labels.eligibleEpisodes, data.eligible],
+        [labels.priorIllness, data.overlap],
+        [labels.insufficientBaseline, data.missingBaseline],
+      ];
+      for (const row of data.days) {
+        rows.push([
+          row.offsetDay === 0
+            ? labels.onsetDay
+            : labels.relativeDay + " " + row.offsetDay,
+          row.medianChange == null || row.medianBpm == null
+            ? labels.noMatchedReadings
+            : formatNumber(row.medianBpm) +
+              " bpm · Δ " +
+              (row.medianChange > 0 ? "+" : "") +
+              formatNumber(row.medianChange) +
+              " bpm · n=" +
+              row.n,
         ]);
       }
+      setResult(rows);
     } catch (reason) {
       setError((reason as Error).message);
     } finally {
@@ -313,6 +261,7 @@ export function JournalQuestions({
       {selection === "foodSymptom" && <NamedFoodSymptom day={day} days={days} />}
       {selection === "nutrition" && <MealNutrition end={day} days={days} query={period.search} onDay={onDay} />}
       {selection === "training" && <TrainingRecovery day={day} days={days} />}
+      {selection === "alcohol" && <AlcoholHrv key={`${day}-${days}`} end={day} days={days} onDay={onDay} />}
       {(selection === "correlation" || selection === "headacheCorrelation") && (
         <CorrelationExplorer key={selection} day={day} days={days} types={types} startWithHeadache={selection === "headacheCorrelation"}
           modelQuestion={clock.valid && !clock.caption ? query.trim() : ""} />
@@ -335,7 +284,6 @@ export function JournalQuestions({
               </div>
             ))}
           </dl>
-          {selection === "alcohol" && <p>{labels.alcoholHrvMethod}</p>}
           {selection === "illness" && <p>{labels.illnessMethod}</p>}
         </div>
       )}

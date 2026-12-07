@@ -504,6 +504,15 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
+                    content: {
+                        "application/json": components["schemas"]["AlcoholHrvReport"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
                     content?: never;
                 };
                 /** @description Owner sign-in required. */
@@ -7007,6 +7016,56 @@ export interface components {
             latitude: number | string;
             /** Format: double */
             longitude: number | string;
+        };
+        AlcoholHrvGroups: {
+            /** Format: double */
+            differenceMs: null | number | string;
+            /** Format: int32 */
+            exposed: number | string;
+            /** Format: double */
+            exposedMedian: null | number | string;
+            /** Format: int32 */
+            unexposed: number | string;
+            /** Format: double */
+            unexposedMedian: null | number | string;
+        };
+        AlcoholHrvNight: {
+            /** Format: date */
+            day: string;
+            exposure: string;
+            /** Format: double */
+            glasses: null | number | string;
+            /** Format: double */
+            hrv: null | number | string;
+            recordedIllness: boolean;
+        };
+        AlcoholHrvReport: {
+            /** Format: double */
+            differenceMs: null | number | string;
+            /** Format: date */
+            end: string;
+            /** Format: int32 */
+            exposed: number | string;
+            /** Format: double */
+            exposedMedian: null | number | string;
+            /** Format: date */
+            from: string;
+            /** Format: double */
+            medianLoggedGlasses: null | number | string;
+            method: string;
+            /** Format: int32 */
+            missingHrv: number | string;
+            /** Format: int32 */
+            missingNight: number | string;
+            nights: components["schemas"]["AlcoholHrvNight"][];
+            /** Format: int32 */
+            unexposed: number | string;
+            /** Format: double */
+            unexposedMedian: null | number | string;
+            /** Format: int32 */
+            unknownExposure: number | string;
+            withoutRecordedIllness: components["schemas"]["AlcoholHrvGroups"];
+            zone: string;
         };
         AnomalyContext: {
             illnessOnDay: boolean;

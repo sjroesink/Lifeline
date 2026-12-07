@@ -139,6 +139,52 @@ test("the default caffeine groups open the underlying night from a small sample"
   await expect(page.getByRole("heading", { name: labels.nightDetails })).toBeVisible();
 });
 
+test("the alcohol question compares illness sensitivity and opens a classified night", async ({ page }) => {
+  const end = "2024-04-04";
+  const from = "2024-03-24";
+  let requests = 0;
+  await page.route("**/api/v1/analyses/alcohol-hrv?*", (route) => {
+    expect(Object.fromEntries(new URL(route.request().url()).searchParams)).toEqual({ end, days: "12" });
+    requests++;
+    const nights = Array.from({ length: 12 }, (_, i) => ({
+      day: new Date(Date.UTC(2024, 3, 4 - i)).toISOString().slice(0, 10),
+      exposure: i < 5 ? "with" : i < 10 ? "without" : i === 10 ? "unknown" : "unaligned",
+      hrv: i < 5 ? 40 : i < 11 ? 55 : null,
+      glasses: i < 5 ? 1 : null,
+      recordedIllness: i === 0 || i === 5,
+    }));
+    return route.fulfill({ json: {
+      method: "alcohol-waking-window-hrv-v1", from, end, zone: "Europe/Amsterdam", nights,
+      exposed: 5, unexposed: 5, exposedMedian: 40, unexposedMedian: 55, differenceMs: -15,
+      medianLoggedGlasses: 1, missingNight: 1, missingHrv: 0, unknownExposure: 1,
+      withoutRecordedIllness: { exposed: 4, unexposed: 4, exposedMedian: 40, unexposedMedian: 55, differenceMs: null },
+    } });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: labels.insights, exact: true }).click();
+  await page.getByRole("searchbox", { name: labels.findQuestion }).fill(`HRV na alcohol ${from} t/m ${end}`);
+  expect(requests).toBe(0);
+  await page.getByRole("button", { name: labels.alcoholHrvQuestion }).click();
+  const report = page.getByRole("region", { name: labels.alcoholHrvQuestion });
+  const comparison = report.getByRole("table", { name: labels.alcoholComparison });
+  await expect(comparison.getByRole("row", { name: `${labels.exposedNights} 5 4` })).toBeVisible();
+  await expect(comparison.getByRole("cell", { name: "-15 ms", exact: true })).toBeVisible();
+  await expect(report.getByText(labels.needFiveNights)).toBeVisible();
+  await report.getByText(labels.alcoholNights, { exact: true }).click();
+  const nights = report.getByRole("table", { name: labels.alcoholNights });
+  await expect(nights.getByRole("row")).toHaveCount(13);
+  const filter = report.getByRole("combobox", { name: labels.alcoholNightFilter });
+  await filter.selectOption("missing");
+  await expect(nights.getByRole("row")).toHaveCount(2);
+  await expect(nights.getByRole("cell", { name: labels.noSleepWindow })).toBeVisible();
+  await filter.selectOption("illness");
+  await expect(nights.getByRole("row")).toHaveCount(3);
+  await expect(nights.getByRole("cell", { name: labels.anomalyIllnessRecorded })).toHaveCount(2);
+  expect(requests).toBe(1);
+  await nights.getByRole("button", { name: end }).click();
+  await expect(page.getByRole("dialog")).toContainText(end);
+});
+
 test("the owner finds coffee and energy timing, filters check-ins and opens their day", async ({ page }) => {
   const headers = { "X-Life-Request": "1" };
   const types = await (await page.request.get("/api/v1/entry-types")).json();

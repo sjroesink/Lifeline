@@ -27,7 +27,9 @@ static class JournalAnalysisChecks
                 jsonb_build_object('day',to_char(date '2024-03-26'+i,'YYYY-MM-DD')),'fixture' FROM generate_series(5,10) i;
             INSERT INTO entries(id,type,type_version,observed_at,recorded_at,zone,values_json,original_hash) VALUES
                 (gen_random_uuid(),'alcohol',1,'2024-04-03T00:30+02',now(),'Europe/Amsterdam','{"glasses":2,"abv":0}','fixture'),
-                (gen_random_uuid(),'alcohol',1,'2024-04-04T00:45+02',now(),'Europe/Amsterdam','{"glasses":2}','fixture');
+                (gen_random_uuid(),'alcohol',1,'2024-04-04T00:45+02',now(),'Europe/Amsterdam','{"glasses":2}','fixture'),
+                (gen_random_uuid(),'journal.illness',1,'2024-03-30T06:00+01',now(),'Europe/Amsterdam',
+                    '{"last_day":"2024-03-30","note":"Fixture private illness note"}','alcohol-illness-fixture');
             """,
             new { garmin, ha }
         );
@@ -46,6 +48,20 @@ static class JournalAnalysisChecks
             throw new Exception(
                 "Unexpected next-night HRV groups, coverage, dose or median difference."
             );
+        var detailed = (await api.GetFromJsonAsync<AlcoholHrvReport>(alcohol))!;
+        var byDay = detailed.Nights.ToDictionary(n => n.Day);
+        if (detailed.Nights.Length != 15 || detailed.Nights[0].Day != new DateOnly(2024, 4, 10)
+            || byDay[new(2024, 3, 31)] != new AlcoholHrvNight(new(2024, 3, 31), "with", 40, 5, true)
+            || byDay[new(2024, 4, 1)] != new AlcoholHrvNight(new(2024, 4, 1), "without", 55, null, false)
+            || byDay[new(2024, 4, 10)] != new AlcoholHrvNight(new(2024, 4, 10), "unaligned", null, null, false)
+            || detailed.Nights.Count(n => n.RecordedIllness) != 2
+            || detailed.WithoutRecordedIllness != new AlcoholHrvGroups(3, 5, 40, 55, null)
+            || report.GetRawText().Contains("Fixture private illness note", StringComparison.Ordinal))
+            throw new Exception("Dated HRV evidence must use report calendar illness overlap and recompute coverage without exposing notes.");
+        await sql.ExecuteAsync("UPDATE entries SET deleted=true WHERE original_hash='alcohol-illness-fixture'");
+        detailed = (await api.GetFromJsonAsync<AlcoholHrvReport>(alcohol))!;
+        if (detailed.Nights.Any(n => n.RecordedIllness) || detailed.WithoutRecordedIllness.DifferenceMs != -15)
+            throw new Exception("A deleted illness entry must leave both alcohol groups and the sensitivity comparison intact.");
         await sql.ExecuteAsync(
             "UPDATE entries SET deleted=true WHERE type='alcohol' AND observed_at='2024-03-31T00:30+01'"
         );
