@@ -19,9 +19,11 @@ test("the owner sees today's ERA5 day waiting for publication", async ({ page })
   expect(created.ok()).toBe(true);
   const { id } = await created.json();
   try {
-    await page.getByText(`${label} · ${labels.weatherArchivePending}`, { exact: true }).click();
-    await expect(page.getByText(labels.weatherArchiveWaitingDays.replace("{days}", "1"))).toBeVisible();
-    await expect(page.getByText(`0 ${labels.openPeriods}`, { exact: false })).toBeVisible();
+    const summary = page.getByText(`${label} · ${labels.weatherArchivePending}`, { exact: true });
+    const sourceCard = page.locator("details").filter({ has: summary });
+    await summary.click();
+    await expect(sourceCard.getByText(labels.weatherArchiveWaitingDays.replace("{days}", "1"))).toBeVisible();
+    await expect(sourceCard.getByText(`· 0 ${labels.openPeriods}`, { exact: false })).toBeVisible();
     const coverage = await page.request.get(`/api/v1/connections/${id}/coverage`);
     expect(await coverage.json()).toEqual([]);
   } finally {
