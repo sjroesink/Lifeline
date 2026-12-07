@@ -14,8 +14,11 @@ static class CorrelationShare
     private sealed record Summary(string X, string Y, DateOnly From, DateOnly End, int Lag, string Zone, string Method,
         int N, int Missing, double? Rho, Interval? Interval,
         Correlations.SymptomDayCoverage? HeadacheX = null, Correlations.SymptomDayCoverage? HeadacheY = null,
-        Correlations.SymptomDayCoverage? SymptomX = null, Correlations.SymptomDayCoverage? SymptomY = null);
+        Correlations.SymptomDayCoverage? SymptomX = null, Correlations.SymptomDayCoverage? SymptomY = null,
+        Adjustment? Adjustment = null);
     private sealed record Interval(double Lower, double Upper, int BlockDays, int Replicates);
+    private sealed record Adjustment(string Method, string Control, bool OnOutcomeDay, int N, int MissingControl,
+        int MinimumPairs, double? UnadjustedRho, double? AdjustedRho);
 
     internal static void Validate(JsonElement input)
     {
@@ -31,7 +34,8 @@ static class CorrelationShare
         var possible = days - report.Lag;
         if (report.N < 0 || report.N > possible || report.Missing != possible - report.N
             || (report.Rho is double rho && (report.N < Correlations.MinimumPairs || !ValidRho(rho)))
-            || (report.Interval is { } interval && !ValidInterval(report, interval)))
+            || (report.Interval is { } interval && !ValidInterval(report, interval))
+            || (report.Adjustment is { } adjustment && (selection != PairSelection || !ValidAdjustment(report, adjustment))))
             throw InvalidReport();
 
         var hasHeadache = report.HeadacheX != null || report.HeadacheY != null;
@@ -62,6 +66,19 @@ static class CorrelationShare
         && interval.BlockDays == Correlations.BlockDays
         && interval.Replicates is >= Correlations.BootstrapMinimumRepeats and <= Correlations.BootstrapRepeats
         && ValidRho(interval.Lower) && ValidRho(interval.Upper) && interval.Lower <= interval.Upper;
+
+    private static bool ValidAdjustment(Summary report, Adjustment adjustment)
+    {
+        if (adjustment.Method != Correlations.AdjustmentMethod || !HasLabel(adjustment.Control, 500)
+            || (adjustment.OnOutcomeDay && report.Lag == 0) || adjustment.MinimumPairs != Correlations.MinimumAdjustedPairs
+            || adjustment.N < 0 || adjustment.N > report.N || adjustment.MissingControl != report.N - adjustment.N)
+            return false;
+        if (adjustment.N < adjustment.MinimumPairs || report.Rho == null)
+            return adjustment.UnadjustedRho == null && adjustment.AdjustedRho == null;
+        if (adjustment.N == report.N && adjustment.UnadjustedRho != report.Rho) return false;
+        return (adjustment.UnadjustedRho == null || ValidRho(adjustment.UnadjustedRho.Value))
+            && (adjustment.AdjustedRho == null || (adjustment.UnadjustedRho != null && ValidRho(adjustment.AdjustedRho.Value)));
+    }
 
     private static bool ValidRecoverySelection(string selection, Summary report, int days)
     {

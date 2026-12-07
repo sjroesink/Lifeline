@@ -205,25 +205,38 @@ try {
     body: JSON.stringify({
       x: { journal: { type: "water", version: 1, field: "ml", operation: "confirmed-sum" } },
       y: { recovery: "hrv" }, end: "2018-01-31", days: 30, lag: 1,
+      control: { axis: { recovery: "rest" }, onOutcomeDay: true },
     }),
   });
   assert.equal(pairResponse.status, 200);
-  const { summary: { x, y, ...statistics } } = await pairResponse.json();
+  const { summary: { x, y, ...statistics }, adjustment } = await pairResponse.json();
   const pair = {
     tool: "compute_correlation", selection: "series-correlation",
     result: { x: "Fixture water (ml)", y: "Fixture HRV (ms)", ...statistics },
   };
-  const pairApproval = await fetch(new URL("/api/v1/shares", url), {
+  const adjustedPair = { ...pair, result: { ...pair.result, adjustment: {
+    method: adjustment.method, control: "Fixture resting heart rate (bpm)", onOutcomeDay: true,
+    n: adjustment.n, missingControl: adjustment.missingControl, minimumPairs: adjustment.minimumPairs,
+    unadjustedRho: adjustment.unadjustedRho, adjustedRho: adjustment.adjustedRho,
+  } } };
+  assert.match(tools.find(tool => tool.name === pair.tool).description, /partial Spearman/);
+  const approvePair = result => fetch(new URL("/api/v1/shares", url), {
     method: "POST",
     headers: { ...headers, cookie },
-    body: JSON.stringify({ tool: pair.tool, result: pair }),
+    body: JSON.stringify({ tool: pair.tool, result }),
   });
-  assert.equal(pairApproval.status, 200);
-  const pairArgs = { grant: (await pairApproval.json()).grant };
-  assert.equal((await client.callTool({ name: "get_series", arguments: pairArgs })).isError, true);
-  const matchingPair = await client.callTool({ name: pair.tool, arguments: pairArgs });
-  assert.deepEqual(JSON.parse(matchingPair.content[0].text), pair);
-  assert.equal((await client.callTool({ name: pair.tool, arguments: pairArgs })).isError, true);
+  const injectedControl = structuredClone(adjustedPair);
+  injectedControl.result.adjustment.points = adjustment.points;
+  assert.equal((await approvePair(injectedControl)).status, 400);
+  for (const reviewed of [pair, adjustedPair]) {
+    const pairApproval = await approvePair(reviewed);
+    assert.equal(pairApproval.status, 200);
+    const pairArgs = { grant: (await pairApproval.json()).grant };
+    assert.equal((await client.callTool({ name: "get_series", arguments: pairArgs })).isError, true);
+    const matchingPair = await client.callTool({ name: pair.tool, arguments: pairArgs });
+    assert.deepEqual(JSON.parse(matchingPair.content[0].text), reviewed);
+    assert.equal((await client.callTool({ name: pair.tool, arguments: pairArgs })).isError, true);
+  }
   const compareTool = "compare_periods";
   const journalResponse = await fetch(new URL(
     "/api/v1/analyses/periods?from=2018-01-08&to=2018-01-14&referenceFrom=2018-01-01&referenceTo=2018-01-07" +

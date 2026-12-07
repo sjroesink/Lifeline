@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Dapper;
 using Npgsql;
 
@@ -55,6 +56,7 @@ static class AdjustedCorrelationChecks
                 Math.Abs(adjustment.GetProperty("unadjustedRho").GetDouble() - 73.0 / 143) > 1e-12 ||
                 Math.Abs(adjustment.GetProperty("adjustedRho").GetDouble() + 1) > 1e-12)
                 throw new Exception("Tied control groups must reverse the synthetic relationship on the complete sample.");
+            await CheckAdjustedRelease(api, withControl);
 
             var dates = new DateOnly(2013, 10, 25);
             var xDayOffsets = Enumerable.Range(0, 16).Except([3, 5, 11, 13]).ToArray();
@@ -102,5 +104,53 @@ static class AdjustedCorrelationChecks
                 """, new { ha, garmin });
         }
         Console.WriteLine("OK partial Spearman uses the same complete pairs, applies the control date, and suppresses degenerate or small samples");
+    }
+
+    static async Task CheckAdjustedRelease(HttpClient api, JsonElement report)
+    {
+        var summary = report.GetProperty("summary");
+        var adjustment = report.GetProperty("adjustment");
+        var preview = new
+        {
+            tool = Life.CorrelationShare.ToolName,
+            selection = "series-correlation",
+            result = new
+            {
+                x = "Fixture first series", y = "Fixture second series",
+                from = summary.GetProperty("from"), end = summary.GetProperty("end"), lag = summary.GetProperty("lag"),
+                zone = summary.GetProperty("zone"), method = summary.GetProperty("method"), n = summary.GetProperty("n"),
+                missing = summary.GetProperty("missing"), rho = summary.GetProperty("rho"), interval = summary.GetProperty("interval"),
+                adjustment = new
+                {
+                    method = adjustment.GetProperty("method"), control = "Fixture control", onOutcomeDay = false,
+                    minimumPairs = adjustment.GetProperty("minimumPairs"), n = adjustment.GetProperty("n"),
+                    missingControl = adjustment.GetProperty("missingControl"),
+                    unadjustedRho = adjustment.GetProperty("unadjustedRho"), adjustedRho = adjustment.GetProperty("adjustedRho"),
+                },
+            },
+        };
+        await CorrelationChecks.CheckExactRelease(api, preview);
+
+        foreach (Action<JsonNode> change in new Action<JsonNode>[]
+        {
+            item => item["points"] = JsonNode.Parse(adjustment.GetProperty("points").GetRawText()),
+            item => item["axis"] = new JsonObject { ["recovery"] = "rest" },
+            item => item["control"] = " ",
+            item => item["method"] = "unreviewed",
+            item => item["minimumPairs"] = 1,
+            item => item["missingControl"] = 0,
+            item => item["n"] = 20,
+            item => item["adjustedRho"] = 1.5,
+            item => item["unadjustedRho"] = null,
+            item => { item["n"] = 9; item["missingControl"] = 5; },
+            item => { item["n"] = 14; item["missingControl"] = 0; },
+        })
+        {
+            var invalid = JsonSerializer.SerializeToNode(preview)!;
+            change(invalid["result"]!["adjustment"]!);
+            using var refused = await api.PostAsJsonAsync("shares", new { tool = preview.tool, result = invalid });
+            if (refused.StatusCode != HttpStatusCode.BadRequest)
+                throw new Exception("An adjusted correlation release must reject extra fields and inconsistent aggregate statistics.");
+        }
     }
 }

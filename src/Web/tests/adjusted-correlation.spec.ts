@@ -1,7 +1,7 @@
 import { expect, test } from "./owner";
 import labels from "../src/locales/nl.json" with { type: "json" };
 
-test("the owner selects a numeric control, checks its dates and shares the original result", async ({ page }) => {
+test("the owner checks a numeric control and may explicitly include its aggregate in a release", async ({ page }) => {
   const numeric = { source: "37e0a565-193f-4e16-9b2c-edbb0b4ddc29", dataset: "history", metric: "fixture.training", unit: "min" };
   const categorical = { ...numeric, metric: "fixture.presence", unit: "" };
   const numericKey = JSON.stringify([numeric.source, numeric.dataset, numeric.metric, numeric.unit]);
@@ -18,7 +18,7 @@ test("the owner selects a numeric control, checks its dates and shares the origi
     calls.push(body);
     await route.fulfill({ json: {
       summary: { from: "2024-10-01", end: last, lag: body.lag, zone: "Europe/Amsterdam",
-        method: "spearman-series-day-median-v1", n: 14, missing: 15, rho: 0.9, interval: null },
+        method: "spearman-series-day-median-v1", n: 14, missing: 31 - body.lag - 14, rho: 0.9, interval: null },
       points: [],
       ...(body.control && { adjustment: {
         method: "partial-spearman-single-control-v1", n: 12, missingControl: 2, minimumPairs: 10,
@@ -60,6 +60,25 @@ test("the owner selects a numeric control, checks its dates and shares the origi
   expect(result).toMatchObject({ n: 14, rho: 0.9 });
   expect(result).not.toHaveProperty("control");
   expect(result).not.toHaveProperty("adjustment");
+  const include = page.getByRole("checkbox", { name: labels.shareCorrelationAdjustment });
+  await expect(include).not.toBeChecked();
+  await include.check();
+  const approvedPreview = JSON.parse(await preview.innerText());
+  expect(approvedPreview.result).toEqual({ ...result, adjustment: {
+    method: "partial-spearman-single-control-v1", control: "Fixture source · fixture.training · min · history",
+    onOutcomeDay: true, minimumPairs: 10, n: 12, missingControl: 2, unadjustedRho: 0.51, adjustedRho: -1,
+  } });
+  const approval = page.waitForResponse(response => new URL(response.url()).pathname === "/api/v1/shares");
+  await page.getByRole("button", { name: labels.grantOnce, exact: true }).click();
+  const approved = await approval;
+  expect(approved.ok()).toBe(true);
+  expect(approved.request().postDataJSON().result).toEqual(approvedPreview);
+  await expect(page.getByLabel(labels.mcpCode)).toBeVisible();
+
+  await page.getByLabel(labels.lagDays).selectOption("1");
+  await page.getByText(labels.shareCorrelationPair, { exact: true }).click();
+  await expect(include).not.toBeChecked();
+  expect(JSON.parse(await preview.innerText()).result).not.toHaveProperty("adjustment");
 
   await page.getByRole("combobox", { name: labels.firstMetric, exact: true }).selectOption(numericKey);
   await expect(selector).toHaveValue("");

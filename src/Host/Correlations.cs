@@ -18,8 +18,9 @@ static class Correlations
     internal const string JournalMethod = "spearman-series-journal-calendar-v1";
     internal const string HeadacheMethod = "spearman-confirmed-headache-days-v1";
     internal const string SymptomMethod = "spearman-confirmed-symptom-days-v1";
+    internal const string AdjustmentMethod = "partial-spearman-single-control-v1";
+    internal const int MinimumAdjustedPairs = 10;
     const int MinimumSymptomGroup = 5;
-    const int MinimumAdjustedPairs = 10;
     const int MaximumAxes = 6;
 
     record Pair(DateOnly XDay, DateOnly YDay, double X, double Y);
@@ -368,7 +369,7 @@ static class Correlations
         var (unadjusted, adjusted) = usable
             ? Statistics.SpearmanWithControl(included.Select(pair => (pair.X, pair.Y, pair.Control)).ToArray())
             : (null, null);
-        return new("partial-spearman-single-control-v1", included.Count, pairs.Length - included.Count, MinimumAdjustedPairs,
+        return new(AdjustmentMethod, included.Count, pairs.Length - included.Count, MinimumAdjustedPairs,
             unadjusted, adjusted, included.ToArray());
     }
 

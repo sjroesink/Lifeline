@@ -224,7 +224,7 @@ static class CorrelationChecks
             throw new Exception("The correlation matrix must require an owner session.");
     }
 
-    static async Task CheckExactRelease(HttpClient api, object preview)
+    internal static async Task CheckExactRelease(HttpClient api, object preview)
     {
         const string tool = "compute_correlation";
         using var approval = await api.PostAsJsonAsync("shares", new { tool, result = preview });

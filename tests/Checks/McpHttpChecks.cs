@@ -322,16 +322,30 @@ static class McpHttpChecks
             lag = 1, zone = "Europe/Amsterdam", method = Correlations.JournalMethod, n = 5, missing = 1,
             rho = -0.8, interval = (object?)null,
         } };
-        args["grant"] = await Grant(correlationTool, "first", correlation);
-        if ((await detailed.CallToolAsync(correlationTool, args)).IsError != true
-            || (await aggregated.CallToolAsync("get_coverage", args)).IsError != true)
-            throw new Exception("A correlation release must remain bound to its tool and recipient.");
-        var releasedCorrelation = await aggregated.CallToolAsync(correlationTool, args);
-        if (releasedCorrelation.IsError == true
-            || !JsonElement.DeepEquals(JsonSerializer.Deserialize<JsonElement>(((TextContentBlock)releasedCorrelation.Content.Single()).Text),
-                JsonSerializer.SerializeToElement(correlation, Database.Json))
-            || (await aggregated.CallToolAsync(correlationTool, args)).IsError != true)
-            throw new Exception("The approved correlation summary must be delivered once, without an added payload.");
+        var adjustedCorrelation = new { tool = correlationTool, selection = "series-correlation", result = new
+        {
+            x = "Fixture journal amount", y = "Fixture sleep", from = "2024-01-01", end = "2024-01-15",
+            lag = 1, zone = "Europe/Amsterdam", method = Correlations.JournalMethod, n = 13, missing = 1,
+            rho = -0.8, interval = (object?)null,
+            adjustment = new
+            {
+                method = Correlations.AdjustmentMethod, control = "Fixture temperature", onOutcomeDay = true,
+                n = 12, missingControl = 1, minimumPairs = Correlations.MinimumAdjustedPairs, unadjustedRho = -0.6, adjustedRho = -0.2,
+            },
+        } };
+        foreach (var preview in new object[] { correlation, adjustedCorrelation })
+        {
+            args["grant"] = await Grant(correlationTool, "first", preview);
+            if ((await detailed.CallToolAsync(correlationTool, args)).IsError != true
+                || (await aggregated.CallToolAsync("get_coverage", args)).IsError != true)
+                throw new Exception("A correlation release must remain bound to its tool and recipient.");
+            var releasedCorrelation = await aggregated.CallToolAsync(correlationTool, args);
+            if (releasedCorrelation.IsError == true
+                || !JsonElement.DeepEquals(JsonSerializer.Deserialize<JsonElement>(((TextContentBlock)releasedCorrelation.Content.Single()).Text),
+                    JsonSerializer.SerializeToElement(preview, Database.Json))
+                || (await aggregated.CallToolAsync(correlationTool, args)).IsError != true)
+                throw new Exception("The approved correlation summary must be delivered once, without an added payload.");
+        }
         const string periodTool = PeriodComparisonShare.ToolName;
         if (tools.Single(t => t.Name == periodTool).ProtocolTool.Annotations?.ReadOnlyHint != true)
             throw new Exception("Journal comparisons must be discoverable with the read-only aggregate scope.");

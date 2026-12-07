@@ -1205,7 +1205,7 @@
   "correlationAdjusted": "Partiële Spearman ρ met aanpassing",
   "correlationControlInsufficient": "De aangepaste score vereist minstens {minimum} complete paren en variatie na aanpassing. Voor klachten zijn ook voldoende dagen met en zonder de klacht nodig.",
   "correlationControlPoints": "Bekijk de drie waarden per dagpaar",
-  "correlationControlShare": "De vrijgave hieronder bevat de oorspronkelijke correlatie.",
+  "shareCorrelationAdjustment": "Samenvatting van de aangepaste correlatie opnemen",
   "correlationDailyChangesHelp": "Een dagverandering is de waarde min de waarde van de vorige kalenderdag. Beide berekeningen gebruiken dezelfde datums en vertraging. Alleen paren waarvoor beide dagveranderingen beschikbaar zijn tellen mee. Een streepje betekent te weinig paren of onvoldoende variatie.",
   "correlationComparableChanges": "Bruikbare dagveranderingen",
   "correlationMatchedLevels": "Spearman ρ van dagwaarden op diezelfde dagen",

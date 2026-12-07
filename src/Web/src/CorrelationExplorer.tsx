@@ -92,7 +92,6 @@ export function CorrelationExplorer({
   const [matrixKeys, setMatrixKeys] = useState<string[]>(startWithHeadache ? [...defaultAxes, "headache"] : defaultAxes);
   const [namedSymptoms, setNamedSymptoms] = useState<string[]>([]);
   const [chooseSymptom, setChooseSymptom] = useState(startWithSymptom);
-  const [shareNames, setShareNames] = useState(false);
   const [includeJournalPeriods, setIncludeJournalPeriods] = useState(false);
   const [includeDailyChanges, setIncludeDailyChanges] = useState(false);
   const [chooseControl, setChooseControl] = useState(false);
@@ -166,12 +165,11 @@ export function CorrelationExplorer({
     ...(canCompareChanges && includeDailyChanges && { includeDailyChanges: true }),
     ...(control && { control: { axis: control.request, onOutcomeDay: lag > 0 && onOutcomeDay } }),
   };
-  const detail = useReport<Detail>("/analyses/series-correlation", JSON.stringify(detailInput), !awaitingReview);
+  const detailKey = JSON.stringify(detailInput);
+  const detail = useReport<Detail>("/analyses/series-correlation", detailKey, !awaitingReview);
   const report = detail?.value;
-  const summary = report?.summary;
   function selectPair(firstKey: string, secondKey: string) {
     select([firstKey, secondKey]);
-    setShareNames(false);
     if (controlKey === firstKey || controlKey === secondKey || firstKey === secondKey) setControlKey("");
   }
   function addSymptom(name: string) {
@@ -179,10 +177,6 @@ export function CorrelationExplorer({
     setNamedSymptoms(current => current.some(saved => symptomKey(saved) === key) ? current : [...current, name]);
     setMatrixKeys(current => current.length < maximumAxes && !current.includes(key) ? [...current, key] : current);
     selectPair(first.key, key);
-  }
-  function shareLabel(option: AxisOption) {
-    if (option.request.symptom && !shareNames) return labels.correlationNamedSymptom;
-    return (option.request.recovery ? option.axis : option.label).slice(0, 500);
   }
   if (controlledQuestion && awaitingReview) {
     if (!catalog || !numericCatalog) return <p role="status">{labels.correlationQuestionLoading}</p>;
@@ -211,7 +205,7 @@ export function CorrelationExplorer({
         {labels.lagDays}
         <select
           value={lag}
-          onChange={(event) => { setShareNames(false); setLag(Number(event.target.value)); }}
+          onChange={event => setLag(Number(event.target.value))}
         >
           {lags.map(i => (
             <option key={i} value={i}>
@@ -406,34 +400,61 @@ export function CorrelationExplorer({
             <Scatter points={report.points} x={first.axis} y={second.axis} />
           )}
           <p>{hasHeadache || hasNamedSymptom ? labels.correlationHeadacheCaution : labels.correlationCaution}</p>
-          {report.adjustment && <p>{labels.correlationControlShare}</p>}
-          {summary && <ShareReport title={labels.shareCorrelationPair} preview={{
-            tool: "compute_correlation",
-            selection: "series-correlation",
-            result: {
-              x: shareLabel(first),
-              y: shareLabel(second),
-              from: summary.from, end: summary.end, lag: summary.lag, zone: summary.zone,
-              method: summary.method, n: summary.n, missing: summary.missing, rho: summary.rho,
-              interval: summary.interval ? {
-                lower: summary.interval.lower, upper: summary.interval.upper,
-                blockDays: summary.interval.blockDays, replicates: summary.interval.replicates,
-              } : null,
-              ...(summary.headacheX && { headacheX: summary.headacheX }),
-              ...(summary.headacheY && { headacheY: summary.headacheY }),
-              ...(summary.symptomX && { symptomX: summary.symptomX }),
-              ...(summary.symptomY && { symptomY: summary.symptomY }),
-            },
-          }}>
-            {hasNamedSymptom && <label className="check">
-              <input type="checkbox" checked={shareNames} onChange={(event) => setShareNames(event.target.checked)} />
-              {labels.shareCorrelationSymptomNames}
-            </label>}
-          </ShareReport>}
+          <CorrelationApproval key={detailKey} report={report} first={first} second={second}
+            control={control} onOutcomeDay={lag > 0 && onOutcomeDay} />
         </div>
       )}
     </section>
   );
+}
+
+function CorrelationApproval({ report, first, second, control, onOutcomeDay }: {
+  report: Detail;
+  first: AxisOption;
+  second: AxisOption;
+  control: AxisOption | undefined;
+  onOutcomeDay: boolean;
+}) {
+  const [shareNames, setShareNames] = useState(false);
+  const [shareAdjustment, setShareAdjustment] = useState(false);
+  const summary = report.summary;
+  const adjustment = report.adjustment;
+  function shareLabel(option: AxisOption) {
+    if (option.request.symptom && !shareNames) return labels.correlationNamedSymptom;
+    return (option.request.recovery ? option.axis : option.label).slice(0, 500);
+  }
+  return <ShareReport title={labels.shareCorrelationPair} preview={{
+    tool: "compute_correlation",
+    selection: "series-correlation",
+    result: {
+      x: shareLabel(first), y: shareLabel(second),
+      from: summary.from, end: summary.end, lag: summary.lag, zone: summary.zone,
+      method: summary.method, n: summary.n, missing: summary.missing, rho: summary.rho,
+      interval: summary.interval ? {
+        lower: summary.interval.lower, upper: summary.interval.upper,
+        blockDays: summary.interval.blockDays, replicates: summary.interval.replicates,
+      } : null,
+      ...(summary.headacheX && { headacheX: summary.headacheX }),
+      ...(summary.headacheY && { headacheY: summary.headacheY }),
+      ...(summary.symptomX && { symptomX: summary.symptomX }),
+      ...(summary.symptomY && { symptomY: summary.symptomY }),
+      ...(shareAdjustment && adjustment && control && { adjustment: {
+        method: adjustment.method, control: shareLabel(control), onOutcomeDay,
+        minimumPairs: adjustment.minimumPairs, n: adjustment.n, missingControl: adjustment.missingControl,
+        unadjustedRho: adjustment.unadjustedRho == null ? null : Number(adjustment.unadjustedRho),
+        adjustedRho: adjustment.adjustedRho == null ? null : Number(adjustment.adjustedRho),
+      } }),
+    },
+  }}>
+    {(first.request.symptom || second.request.symptom) && <label className="check">
+      <input type="checkbox" checked={shareNames} onChange={event => setShareNames(event.target.checked)} />
+      {labels.shareCorrelationSymptomNames}
+    </label>}
+    {adjustment && control && <label className="check">
+      <input type="checkbox" checked={shareAdjustment} onChange={event => setShareAdjustment(event.target.checked)} />
+      {labels.shareCorrelationAdjustment}
+    </label>}
+  </ShareReport>;
 }
 
 function AdjustedCorrelation({ result, x, y, control }: {
