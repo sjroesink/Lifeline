@@ -44,6 +44,11 @@ try {
   assert.match(tools.find(t => t.name === "compare_periods").description, /matched symptom and control windows/);
   assert.ok(tools.some((t) => t.name === "get_coverage"));
   assert.ok(tools.every((tool) => tool.annotations?.readOnlyHint));
+  for (const { inputSchema } of tools) {
+    assert.deepEqual(inputSchema.required, ["grant"]);
+    const { type, minLength, maxLength } = inputSchema.properties.grant;
+    assert.deepEqual({ type, minLength, maxLength }, { type: "string", minLength: 30, maxLength: 100 });
+  }
   const read = await client.callTool({
     name: "list_metrics",
     arguments: { grant },
