@@ -694,6 +694,36 @@ class ServerLocationMapTest {
                     click(otherSource)
                     waitFor("$tram ·")
                 }
+                if (args.getString("expectOfflineLocation") == "true") {
+                    val offlineDays = OfflineLocationDays(app, phone)
+                    val dialog = app.getString(R.string.server_location_offline_days)
+                    val banner = app.getString(R.string.server_location_offline_view, "QA time").substringBefore("QA time")
+                    fun saveCurrentDay() {
+                        click(dialog)
+                        click(app.getString(R.string.server_location_offline_save))
+                        waitFor(app.getString(R.string.server_location_offline_saved))
+                        click(app.getString(R.string.map_done))
+                    }
+                    saveCurrentDay()
+                    signal("offlineSaved")
+                    waitFor(banner, 30_000)
+                    scenario.recreate()
+                    waitFor(banner, 30_000)
+                    val restored = requireNotNull(offlineDays.read(day))
+                    assertTrue(restored.intervals.any { it.name == "Fixture paired import" })
+                    assertFalse(restored.canEraseGoogleRecords || restored.canEditVisitNames)
+                    signal("offlineVisible")
+                    runBlocking {
+                        withTimeout(30_000) {
+                            while (offlineDays.days().isNotEmpty()) delay(100)
+                        }
+                    }
+                    assertNull(find(banner))
+                    assertNull(offlineDays.read(day))
+                    val fresh = (runBlocking { loadServerLocationDay(phone, day) } as ServerLocationState.Data).report
+                    assertTrue(fresh.intervals.none { it.name == "Fixture paired import" })
+                    saveCurrentDay()
+                }
                 signal("visible")
                 runBlocking {
                     withTimeout(20_000) {
@@ -702,6 +732,8 @@ class ServerLocationMapTest {
                 }
                 click(app.getString(R.string.server_location_reload))
                 waitFor(app.getString(R.string.server_location_forbidden))
+                if (args.getString("expectOfflineLocation") == "true")
+                    assertTrue(OfflineLocationDays(app, phone).days().isEmpty())
                 assertNull(find("Fixture meeting point"))
                 if (expectCalendar) runBlocking {
                     assertEquals(ServerLocationState.Forbidden, loadServerLocationMonth(phone, day.withDayOfMonth(1)))

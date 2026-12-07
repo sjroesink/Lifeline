@@ -1,5 +1,7 @@
 package ink.roes.lifeline
 
+import android.content.SharedPreferences
+import android.os.SystemClock
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -24,8 +26,13 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private enum class LocationSearchType { PLACE, TRIP }
 
@@ -42,6 +49,12 @@ internal fun ColumnScope.ServerLocationMap(
 ) {
     val context = LocalContext.current.applicationContext
     val phone = remember(context) { PhoneConnection(context) }
+    val offlineDays = remember(context, phone) { OfflineLocationDays(context, phone) }
+    val scope = rememberCoroutineScope()
+    var savedDays by remember { mutableStateOf<List<OfflineLocationCopy>>(emptyList()) }
+    var offlinePanel by remember { mutableStateOf(false) }
+    var savingOffline by remember { mutableStateOf(false) }
+    var offlineNotice by remember { mutableIntStateOf(0) }
     var refresh by remember { mutableIntStateOf(0) }
     var search by remember { mutableStateOf<LocationSearchType?>(null) }
     var searchMenu by remember { mutableStateOf(false) }
@@ -50,10 +63,26 @@ internal fun ColumnScope.ServerLocationMap(
     var addingManual by remember(day, place, refresh) { mutableStateOf<ManualLocationKind?>(null) }
     var editedVisit by remember(place) { mutableStateOf<String?>(null) }
     var state by remember(day, place, refresh) { mutableStateOf<ServerLocationState<ServerLocationDay>>(ServerLocationState.Loading) }
+    DisposableEffect(phone) {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key -> if (key == "credential") refresh++ }
+        phone.preferences.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { phone.preferences.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+    LaunchedEffect(offlineDays, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { offlineDays.networkChanges().collect { refresh++ } }
+    }
     LaunchedEffect(day, place, refresh, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             try {
-                state = loadServerLocationDay(phone, day, editedVisit ?: place?.id)
+                savedDays = withContext(Dispatchers.IO) { offlineDays.days() }
+                val loaded = loadServerLocationDay(phone, day, editedVisit ?: place?.id, offlineDays)
+                state = loaded
+                savedDays = withContext(Dispatchers.IO) { offlineDays.days() }
+                val copy = (loaded as? ServerLocationState.Data)?.report?.offlineCopy
+                if (copy != null) {
+                    delay((copy.expiresElapsed - SystemClock.elapsedRealtime()).coerceAtLeast(0))
+                    refresh++
+                }
                 awaitCancellation()
             } finally {
                 state = ServerLocationState.Loading
@@ -62,12 +91,21 @@ internal fun ColumnScope.ServerLocationMap(
     }
 
     val current = state
+    val report = (current as? ServerLocationState.Data)?.report
+    val online = report != null && report.offlineCopy == null
+    fun accessLost(denied: ServerLocationState<Nothing>) {
+        search = null
+        calendar = false
+        state = denied
+        savedDays = emptyList()
+        scope.launch { withContext(Dispatchers.IO) { offlineDays.acceptRevision(null) } }
+    }
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically) {
         Text(current.zoneLabel(), modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
             style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (current is ServerLocationState.Data) {
-            if (current.report.hasTripSearch) Box {
+        if (online) {
+            if (report.hasTripSearch) Box {
                 TextButton(onClick = { searchMenu = true }) { Text(stringResource(R.string.server_location_search_submit)) }
                 DropdownMenu(searchMenu, onDismissRequest = { searchMenu = false }) {
                     DropdownMenuItem(text = { Text(stringResource(R.string.server_location_search)) }, onClick = {
@@ -83,19 +121,55 @@ internal fun ColumnScope.ServerLocationMap(
                 Text(stringResource(R.string.server_location_search))
             }
         }
-        if (current is ServerLocationState.Data && current.report.hasLocationCalendar)
+        if (online && report?.hasLocationCalendar == true)
             IconButton(onClick = { calendar = true }) {
                 Icon(painterResource(R.drawable.ic_calendar), contentDescription = stringResource(R.string.server_location_calendar))
             }
-        if (current is ServerLocationState.Data)
-            ManualLocationAddButton(ManualLocationKind.entries.filter(current.report::canManage)) { addingManual = it }
+        if (online)
+            ManualLocationAddButton(ManualLocationKind.entries.filter(report::canManage)) { addingManual = it }
+        if (report?.canSaveOffline == true || savedDays.isNotEmpty()) {
+            IconButton(onClick = { offlineNotice = 0; offlinePanel = true }) {
+                Icon(painterResource(R.drawable.ic_download), contentDescription = stringResource(R.string.server_location_offline_days))
+            }
+        }
         TextButton(onClick = { refresh++ }, enabled = current != ServerLocationState.Loading) {
             Text(stringResource(R.string.server_location_reload))
         }
     }
+    if (offlinePanel) OfflineLocationDialog(savedDays, day, report?.canSaveOffline == true, savingOffline, offlineNotice,
+        onOpen = { saved ->
+            offlinePanel = false
+            if (saved == day) refresh++ else openDay(saved)
+        }, onRemove = { saved ->
+            scope.launch {
+                savedDays = withContext(Dispatchers.IO) { offlineDays.remove(saved); offlineDays.days() }
+                if (report?.offlineCopy?.day == saved) refresh++
+            }
+        }, onSave = {
+            savingOffline = true
+            offlineNotice = 0
+            scope.launch {
+                val result = loadServerLocationDay(phone, day, offline = offlineDays, save = true)
+                savedDays = withContext(Dispatchers.IO) { offlineDays.days() }
+                savingOffline = false
+                when (result) {
+                    is ServerLocationState.Data -> state = result
+                    ServerLocationState.Unpaired -> accessLost(ServerLocationState.Unpaired)
+                    ServerLocationState.Forbidden -> accessLost(ServerLocationState.Forbidden)
+                    else -> Unit
+                }
+                offlineNotice = if ((result as? ServerLocationState.Data)?.report?.offlineSaved == true)
+                    R.string.server_location_offline_saved else R.string.server_location_offline_save_failed
+            }
+        }, onClose = { offlinePanel = false })
     if (current is ServerLocationState.Data) {
+        current.report.offlineCopy?.let { copy ->
+            val formatter = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT).withZone(current.report.zone)
+            Text(stringResource(R.string.server_location_offline_view, formatter.format(copy.savedAt)),
+                Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = MaterialTheme.typography.bodySmall)
+        }
         ServerLocationContent(current.report, region, trackOnly, editedVisit ?: place?.id, phone, day,
-            addingManual, onCloseAdd = { addingManual = null },
+            addingManual.takeIf { online }, onCloseAdd = { addingManual = null },
             onSelectPin = { searchPin = it },
             onSaved = { editedVisit = it; refresh++ },
             onCorrection = { id, nextDay ->
@@ -111,11 +185,7 @@ internal fun ColumnScope.ServerLocationMap(
             editedVisit = null
             if (place == match) refresh++ else openPlace(match)
         }
-        fun accessLost(denied: ServerLocationState<Nothing>) {
-            search = null
-            state = denied
-        }
-        if (search == LocationSearchType.PLACE) {
+        if (online && search == LocationSearchType.PLACE) {
             val searchMap = remember(current.report, region, trackOnly) {
                 current.report.takeIf { it.hasNearbyVisitSearch }?.let { report ->
                     PlaceSearchMap(report.intervals + report.positions, region.file.takeIf { region.installed && !trackOnly },
@@ -125,18 +195,15 @@ internal fun ColumnScope.ServerLocationMap(
             ServerPlaceSearch(phone, day, searchPin, searchMap, current.report.hasSavedPlaces, onOpen = ::openResult,
                 onDismiss = { search = null }, onAccessLost = ::accessLost)
         }
-        if (search == LocationSearchType.TRIP) ServerTripSearch(phone, day, onOpen = ::openResult,
+        if (online && search == LocationSearchType.TRIP) ServerTripSearch(phone, day, onOpen = ::openResult,
             onDismiss = { search = null }, onAccessLost = ::accessLost)
-        if (calendar) ServerLocationCalendar(phone, day, lifecycle, current.report.previousRecordedDay,
+        if (online && calendar) ServerLocationCalendar(phone, day, lifecycle, current.report.previousRecordedDay,
             current.report.nextRecordedDay, onDay = { next ->
             calendar = false
             editedVisit = null
             if (next == day) refresh++
             openDay(next)
-        }, onDismiss = { calendar = false }, onAccessLost = { denied ->
-            calendar = false
-            state = denied
-        })
+        }, onDismiss = { calendar = false }, onAccessLost = ::accessLost)
     } else {
         val message = when (current) {
             ServerLocationState.Loading -> R.string.server_location_loading
@@ -152,6 +219,43 @@ internal fun ColumnScope.ServerLocationMap(
             Text(stringResource(message), style = MaterialTheme.typography.bodyMedium)
         }
     }
+}
+
+@Composable
+private fun OfflineLocationDialog(savedDays: List<OfflineLocationCopy>, day: LocalDate, canSave: Boolean,
+    busy: Boolean, notice: Int, onOpen: (LocalDate) -> Unit, onRemove: (LocalDate) -> Unit, onSave: () -> Unit, onClose: () -> Unit) {
+    val date = remember { DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM) }
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(stringResource(R.string.server_location_offline_days)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(R.string.server_location_offline_help, OfflineLocationDays.MaximumDays))
+                if (savedDays.isEmpty()) Text(stringResource(R.string.server_location_offline_empty))
+                else LazyColumn(Modifier.heightIn(max = 220.dp)) {
+                    items(savedDays, key = { it.day.toEpochDay() }) { copy ->
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            val label = date.format(copy.day)
+                            TextButton(onClick = { onOpen(copy.day) }, enabled = !busy, modifier = Modifier.weight(1f)) { Text(label) }
+                            IconButton(onClick = { onRemove(copy.day) }, enabled = !busy) {
+                                Icon(painterResource(R.drawable.ic_delete), contentDescription =
+                                    stringResource(R.string.server_location_offline_remove, label))
+                            }
+                        }
+                    }
+                }
+                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                if (notice != 0) Text(stringResource(notice), style = MaterialTheme.typography.bodySmall)
+            }
+        },
+        confirmButton = {
+            if (canSave) TextButton(onClick = onSave, enabled = !busy) {
+                Text(stringResource(if (savedDays.any { it.day == day }) R.string.server_location_offline_replace
+                    else R.string.server_location_offline_save))
+            }
+        },
+        dismissButton = { TextButton(onClick = onClose) { Text(stringResource(R.string.map_done)) } },
+    )
 }
 
 @Composable

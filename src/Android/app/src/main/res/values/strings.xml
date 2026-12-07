@@ -151,6 +151,15 @@
     <string name="server_location_device_tab">Dit toestel</string>
     <string name="server_location_server_tab">Lifeline-server</string>
     <string name="server_location_reload">Vernieuwen</string>
+    <string name="server_location_offline_days">Offline dagen</string>
+    <string name="server_location_offline_help">Bewaar maximaal %1$d geselecteerde dagen versleuteld op dit toestel, tot 24 uur of een herstart. Offline bekijk je de opgeslagen versie. Na verbinding controleert Lifeline of de kopieën nog geldig zijn.</string>
+    <string name="server_location_offline_empty">Er zijn geen dagen offline bewaard.</string>
+    <string name="server_location_offline_save">Bewaar deze dag offline</string>
+    <string name="server_location_offline_replace">Werk offline kopie bij</string>
+    <string name="server_location_offline_saved">Deze dag is offline bewaard.</string>
+    <string name="server_location_offline_save_failed">De offline kopie kon niet worden bewaard. Controleer de verbinding en probeer opnieuw.</string>
+    <string name="server_location_offline_remove">Offline kopie verwijderen van %1$s</string>
+    <string name="server_location_offline_view">Offline kopie van %1$s · Alleen bekijken</string>
     <string name="server_location_loading">Locatietijdlijn laden…</string>
     <string name="server_location_unpaired">Koppel deze telefoon aan je Lifeline-server in Instellingen.</string>
     <string name="server_location_forbidden">Zet ‘Locatiegeschiedenis laten lezen’ voor dit toestel aan in Beheer → Gekoppelde telefoons op je Lifeline-server.</string>

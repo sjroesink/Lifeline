@@ -90,14 +90,17 @@ static class RouteTrackChecks
                 && shared.Navigation == timeline.Navigation && shared.Navigation is { Previous: null, Next: null },
                 "An enabled phone reads the same private time and location data as the web timeline.");
         }
+        var savedRevision = await OfflineRevision(phone, mobileDay);
+        Check(savedRevision == await OfflineRevision(phone, mobileDay), "Reading location history repeatedly keeps its offline revision stable.");
         var writePermission = $"mobile-devices/{deviceId}/location-name-edit";
         var correctionPermission = $"mobile-devices/{deviceId}/location-correction-edit";
         await CheckRepeatedLocationHours(owner, phone, Send, batch.InstallationKey);
         await CheckActivity(owner, phone, Send, batch.InstallationKey, writePermission, correctionPermission);
         await CheckTripMatches(owner, phone, Send, batch.InstallationKey);
         (await owner.PutAsJsonAsync(permission, new LocationHistoryAccess(false))).EnsureSuccessStatusCode();
-        Check((await phone.GetAsync(mobileDay)).StatusCode == HttpStatusCode.Forbidden,
-            "Revoking a phone's location access blocks further reads immediately.");
+        using (var denied = await phone.GetAsync(mobileDay))
+            Check(denied.StatusCode == HttpStatusCode.Forbidden && !denied.Headers.Contains("X-Life-Location-Revision"),
+                "Revoking location access blocks the report and its offline revision immediately.");
         Check((await phone.GetAsync(mobileMonth)).StatusCode == HttpStatusCode.Forbidden,
             "Revoked devices cannot read location availability by month.");
         Check((await phone.PostAsJsonAsync(search, searchQuery)).StatusCode == HttpStatusCode.Forbidden,
@@ -108,13 +111,15 @@ static class RouteTrackChecks
         var reenabled = (await phone.GetFromJsonAsync<LocationTimelineDay>(mobileDay))!;
         Check(!reenabled.CanEditVisitNames && !reenabled.CanEditLocationCorrections,
             "Revoking location reads also clears the separate write grants.");
-        (await owner.PutAsJsonAsync(permission, new LocationHistoryAccess(false))).EnsureSuccessStatusCode();
+        var beforePeriodErase = await OfflineRevision(phone, mobileDay);
         var period = new RoutePeriod(new(2026,3,29), new(2026,3,29));
         async Task Erase() => (await owner.PostAsJsonAsync("routes/erase", period)).EnsureSuccessStatusCode();
         await Task.WhenAll(Send(batch), Erase());
         var erasedDay = (await owner.GetFromJsonAsync<LocationTimelineDay>(mapDay))!;
         Check(erasedDay.Phone.Count == 0 && erasedDay.Hours!.All(row => row.Erased && !row.Phone && !row.Google && !row.Manual),
             "Erased fixes disappear and the exact local day retains only the erased-hour indicators.");
+        Check(beforePeriodErase != await OfflineRevision(phone, mobileDay), "A route period erasure invalidates offline location copies.");
+        (await owner.PutAsJsonAsync(permission, new LocationHistoryAccess(false))).EnsureSuccessStatusCode();
         var afterErasure = (await owner.GetFromJsonAsync<LocationCalendarMonth>("location-history/month?month=2026-03-01"))!;
         Check(afterErasure.Days[28] is { Day: 29, Phone: false, Erased: true },
             "The 23-hour erased date appears on its correct calendar day.");
@@ -127,6 +132,17 @@ static class RouteTrackChecks
         XNamespace ns = "http://www.topografix.com/GPX/1/1";
         Check(gpx.Descendants(ns+"trkseg").Count()==2 && gpx.Descendants(ns+"trkpt").Count()==2,
             "GPX preserves both retained fixes and breaks the segment across a deletion.");
+    }
+
+    static async Task<string> OfflineRevision(HttpClient phone, string path)
+    {
+        using var response = await phone.GetAsync(path);
+        response.EnsureSuccessStatusCode();
+        var revision = response.Headers.GetValues("X-Life-Location-Revision").Single();
+        if (revision.Length != 64 || !revision.All(c => c is >= '0' and <= '9' or >= 'A' and <= 'F')
+            || response.Headers.CacheControl?.NoStore != true)
+            throw new Exception("A private device gets one opaque offline revision without enabling HTTP caching.");
+        return revision;
     }
 
     static async Task CheckRepeatedLocationHours(HttpClient owner, HttpClient phone, Func<RouteBatch, Task<JsonElement>> send, string key)
@@ -205,7 +221,11 @@ static class RouteTrackChecks
 
         using var erase = new HttpRequestMessage(HttpMethod.Delete, "location-history/google/records/" + google.Id);
         erase.Headers.IfMatch.ParseAdd($"\"{google.Id}\"");
+        const string otherDay = "/api/mobile/v1/location-history/day?day=2011-06-03";
+        var before = await OfflineRevision(phone, otherDay);
         (await owner.SendAsync(erase)).EnsureSuccessStatusCode();
+        if (before == await OfflineRevision(phone, otherDay))
+            throw new Exception("A location report also invalidates saved copies after erasure on a different day.");
         var retained = (await phone.GetFromJsonAsync<LocationTimelineDay>("/api/mobile/v1/" + path + "2011-06-05"))!;
         if (retained.TripMatches!.Count != 0 || !retained.PhoneActivity.Any(row => row.Id == trip.Id))
             throw new Exception("Erasing one source removes the group while preserving the other trip.");

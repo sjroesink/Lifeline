@@ -19,7 +19,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import org.json.JSONObject
 
-internal class PhoneConnection(context: Context) {
+internal class PhoneConnection(private val context: Context) {
     val preferences = context.getSharedPreferences("phone_connection", Context.MODE_PRIVATE)
     val origin: String? get() = preferences.getString("origin", null)
     val isPaired: Boolean get() = preferences.contains("credential")
@@ -39,6 +39,7 @@ internal class PhoneConnection(context: Context) {
         synchronized(lock) {
             require(origin == null || origin == server)
             check(preferences.edit().putString("origin", server).putString("credential", encrypted).commit())
+            OfflineLocationDays.clear(context)
         }
     }
 
@@ -50,43 +51,57 @@ internal class PhoneConnection(context: Context) {
         proof
     }
 
-    private fun encrypt(value: String): String {
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, key())
-        return Base64.encodeToString(cipher.iv + cipher.doFinal(value.toByteArray()), Base64.NO_WRAP)
-    }
+    private fun encrypt(value: String): String = Base64.encodeToString(
+        PhoneCipher.seal("lifeline.phone.credential", value.toByteArray()), Base64.NO_WRAP)
 
-    fun readToken(encrypted: String): String {
-        val bytes = Base64.decode(encrypted, Base64.NO_WRAP)
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes.copyOfRange(0, 12)))
-        return cipher.doFinal(bytes.copyOfRange(12, bytes.size)).decodeToString()
-    }
+    fun readToken(encrypted: String): String = PhoneCipher.open("lifeline.phone.credential",
+        Base64.decode(encrypted, Base64.NO_WRAP)).decodeToString()
 
     fun forgetIfCurrent(encrypted: String) = synchronized(lock) {
-        if (preferences.getString("credential", null) == encrypted)
+        if (preferences.getString("credential", null) == encrypted) {
             preferences.edit().remove("credential").commit()
+            OfflineLocationDays.clear(context)
+        }
     }
 
     companion object {
         fun receiptKey(encrypted: String): String = Base64.encodeToString(
             MessageDigest.getInstance("SHA-256").digest(encrypted.toByteArray()), Base64.NO_WRAP)
         private val lock = Any()
-        private fun key(): SecretKey = synchronized(lock) {
-            val name = "lifeline.phone.credential"
-            val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-            store.getKey(name, null) as? SecretKey ?: KeyGenerator.getInstance("AES", "AndroidKeyStore").run {
-                init(KeyGenParameterSpec.Builder(name, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
-                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build())
-                generateKey()
-            }
+    }
+}
+
+internal object PhoneCipher {
+    private val lock = Any()
+
+    fun seal(alias: String, data: ByteArray, metadata: ByteArray? = null): ByteArray {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, key(alias))
+        if (metadata != null) cipher.updateAAD(metadata)
+        return cipher.iv + cipher.doFinal(data)
+    }
+
+    fun open(alias: String, data: ByteArray, metadata: ByteArray? = null): ByteArray {
+        require(data.size >= 28)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, key(alias), GCMParameterSpec(128, data, 0, 12))
+        if (metadata != null) cipher.updateAAD(metadata)
+        return cipher.doFinal(data, 12, data.size - 12)
+    }
+
+    private fun key(name: String): SecretKey = synchronized(lock) {
+        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        store.getKey(name, null) as? SecretKey ?: KeyGenerator.getInstance("AES", "AndroidKeyStore").run {
+            init(KeyGenParameterSpec.Builder(name, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build())
+            generateKey()
         }
     }
 }
 
 internal object MobileApi {
-    data class Reply(val status: Int, val body: JSONObject)
+    data class Reply(val status: Int, val body: JSONObject, val locationRevision: String? = null)
     class GoogleExportTooLarge : IOException()
 
     fun post(origin: String, path: String, data: JSONObject, token: String? = null): Reply {
@@ -194,17 +209,22 @@ internal object MobileApi {
 
     private fun readReply(connection: HttpsURLConnection, limit: Int): Reply {
         val status = connection.responseCode
-        val body = if (status == 200) connection.inputStream.bufferedReader().use {
-            val text = StringBuilder()
-            val buffer = CharArray(2048)
-            while (true) {
-                val read = it.read(buffer)
-                if (read < 0) break
-                if (text.length + read > limit) throw IOException("Oversized mobile API response.")
-                text.append(buffer, 0, read)
+        val body = if (status == 200) try {
+            connection.inputStream.bufferedReader().use {
+                val text = StringBuilder()
+                val buffer = CharArray(2048)
+                while (true) {
+                    val read = it.read(buffer)
+                    if (read < 0) break
+                    if (text.length + read > limit) throw IOException("Oversized mobile API response.")
+                    text.append(buffer, 0, read)
+                }
+                JSONObject(text.toString())
             }
-            JSONObject(text.toString())
+        } catch (problem: IOException) {
+            // After a response starts, an incomplete body must not trigger the offline location fallback.
+            throw IOException("The mobile API response could not be read.", problem)
         } else JSONObject()
-        return Reply(status, body)
+        return Reply(status, body, connection.getHeaderField("X-Life-Location-Revision"))
     }
 }

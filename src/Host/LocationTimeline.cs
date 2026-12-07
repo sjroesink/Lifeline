@@ -1,4 +1,6 @@
 using System.Data;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json.Serialization;
 using Dapper;
 using Npgsql;
@@ -31,6 +33,8 @@ internal static class LocationTimeline
     const int MaxPhonePoints = 10_000;
     const int MaxContextPoints = 4_000;
     const long ContextMs = (2 * 7200 + 30) * 1000L;
+    const string OfflineRevisionHeader = "X-Life-Location-Revision";
+    static readonly string OfflineRevisionSeed = Guid.NewGuid().ToString("N");
 
     internal static void Map(RouteGroupBuilder api)
     {
@@ -80,7 +84,15 @@ internal static class LocationTimeline
         if (grant == null) return Results.Unauthorized();
         if (!grant.LocationHistoryAccess) return Results.StatusCode(403);
         var report = await Read(day, visit, zone, false, grant.LocationNameEdit, grant.LocationCorrectionEdit, c, tx, ct, includeOverview: true);
+        // These registries only grow within a live installation. A restart also invalidates saved copies after recovery.
+        var counts = await c.ExecuteScalarAsync<string>(new CommandDefinition($"""
+            SELECT concat_ws(':', (SELECT count(*) FROM erased_route_periods),
+                (SELECT count(*) FROM {GoogleTimelineErasure.Table}),
+                (SELECT count(*) FROM erased_manual_visits),
+                (SELECT count(*) FROM {ManualLocationTrips.ErasedTable}))
+            """, transaction: tx, cancellationToken: ct));
         await tx.CommitAsync(ct);
+        context.Response.Headers[OfflineRevisionHeader] = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(OfflineRevisionSeed + ":" + counts)));
         return Results.Ok(report with
         {
             CanManageManualVisits = grant.LocationManualEdit,

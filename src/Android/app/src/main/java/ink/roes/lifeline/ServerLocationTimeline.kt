@@ -1,10 +1,17 @@
 package ink.roes.lifeline
 
+import java.net.SocketException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -126,6 +133,9 @@ internal data class ServerLocationDay(
     val hasSavedPlaces: Boolean,
     val visitMatches: List<VisitMatch> = emptyList(),
     val tripMatches: List<TripMatch> = emptyList(),
+    val offlineCopy: OfflineLocationCopy? = null,
+    val canSaveOffline: Boolean = false,
+    val offlineSaved: Boolean = false,
 ) {
     fun canManage(kind: ManualLocationKind) = when (kind) {
         ManualLocationKind.VISIT -> canManageManualVisits
@@ -339,10 +349,35 @@ internal sealed interface ServerLocationState<out T> {
     data object Conflict : ServerLocationState<Nothing>
 }
 
-internal suspend fun loadServerLocationDay(phone: PhoneConnection, day: LocalDate, visit: String? = null) =
-    fetchServerLocation(phone, { origin, token -> MobileApi.locationDay(origin, token, day, visit) }) {
-        ServerLocationDay.read(day, it)
+private val locationSnapshotRequests = Mutex()
+
+internal suspend fun loadServerLocationDay(phone: PhoneConnection, day: LocalDate, visit: String? = null,
+    offline: OfflineLocationDays? = null, save: Boolean = false): ServerLocationState<ServerLocationDay> {
+    val request = { origin: String, token: String -> MobileApi.locationDay(origin, token, day, visit) }
+    if (offline == null) return fetchServerLocation(phone, request) { ServerLocationDay.read(day, it) }
+    return locationSnapshotRequests.withLock {
+        fun fallback() = if (!save) offline.read(day)?.let { ServerLocationState.Data(it) } ?: ServerLocationState.Unavailable
+            else ServerLocationState.Unavailable
+        if (!phone.isPaired) return@withLock ServerLocationState.Unpaired
+        if (!offline.hasNetwork) return@withLock withContext(Dispatchers.IO) { fallback() }
+        requestServerLocation(phone, request, onReply = { result ->
+            when (result.status) {
+                200 -> offline.acceptRevision(result.locationRevision?.takeIf { OfflineLocationDays.validRevision(it) })
+                401, 403, 404 -> offline.acceptRevision(null)
+            }
+        }, onFailure = { problem ->
+            when (problem) {
+                is SocketException, is SocketTimeoutException, is UnknownHostException -> fallback()
+                else -> ServerLocationState.Unavailable
+            }
+        }) { result, credential ->
+            val report = ServerLocationDay.read(day, result.body)
+            val revision = result.locationRevision?.takeIf { OfflineLocationDays.validRevision(it) }
+            report.copy(canSaveOffline = revision != null && !report.truncated,
+                offlineSaved = save && revision != null && !report.truncated && offline.save(day, revision, credential, result.body))
+        }
     }
+}
 
 internal data class LocationCalendarDay(
     val day: Int, val google: Boolean, val phone: Boolean, val erased: Boolean, val manual: Boolean,
@@ -468,14 +503,21 @@ internal suspend fun eraseServerGoogleRecord(phone: PhoneConnection, id: String,
     fetchServerLocation(phone, { origin, token -> MobileApi.eraseGoogleRecord(origin, token, id, revision) }) { Unit }
 
 internal suspend fun <T> fetchServerLocation(phone: PhoneConnection, request: (String, String) -> MobileApi.Reply,
-    parse: (JSONObject) -> T): ServerLocationState<T> = withContext(Dispatchers.IO) {
+    parse: (JSONObject) -> T): ServerLocationState<T> = requestServerLocation(phone, request) { reply, _ -> parse(reply.body) }
+
+private suspend fun <T> requestServerLocation(phone: PhoneConnection, request: (String, String) -> MobileApi.Reply,
+    onReply: (MobileApi.Reply) -> Unit = {},
+    onFailure: (Exception) -> ServerLocationState<T> = { ServerLocationState.Unavailable },
+    parse: (MobileApi.Reply, String) -> T): ServerLocationState<T> = withContext(Dispatchers.IO) {
     val origin = phone.origin ?: return@withContext ServerLocationState.Unpaired
     val credential = phone.preferences.getString("credential", null) ?: return@withContext ServerLocationState.Unpaired
     try {
         val result = request(origin, phone.readToken(credential))
+        currentCoroutineContext().ensureActive()
         if (phone.preferences.getString("credential", null) != credential) return@withContext ServerLocationState.Unpaired
+        onReply(result)
         when (result.status) {
-            200, 204 -> ServerLocationState.Data(parse(result.body))
+            200, 204 -> ServerLocationState.Data(parse(result, credential))
             401 -> { phone.forgetIfCurrent(credential); ServerLocationState.Unpaired }
             403 -> ServerLocationState.Forbidden
             404 -> ServerLocationState.Unsupported
@@ -484,7 +526,7 @@ internal suspend fun <T> fetchServerLocation(phone: PhoneConnection, request: (S
         }
     } catch (cancelled: CancellationException) {
         throw cancelled
-    } catch (_: Exception) {
-        ServerLocationState.Unavailable
+    } catch (problem: Exception) {
+        if (phone.preferences.getString("credential", null) != credential) ServerLocationState.Unpaired else onFailure(problem)
     }
 }
