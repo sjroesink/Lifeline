@@ -17,6 +17,8 @@ import { JournalTotalQuestion } from "./JournalTotalQuestion";
 import { occurrenceIntent, OccurrenceQuestion } from "./OccurrenceQuestion";
 import { PeriodComparison } from "./PeriodComparison";
 import { questionPeriodComparison } from "./questionPeriodComparison";
+import { ThresholdQuestion } from "./ThresholdQuestion";
+import { questionThreshold } from "./questionThreshold";
 import labels from "./locales/nl.json";
 
 const questions = {
@@ -63,13 +65,14 @@ export function JournalQuestions({
   // The rule-based finder parses questions in the browser.
   const clock = questionClock(query);
   const occurrence = occurrenceIntent(query);
+  const threshold = questionThreshold(clock.search);
   const mentionsCaffeine = new RegExp(labels.caffeineIntentPattern, "iu").test(query);
   const asksCoffeeEnergy = new RegExp(labels.coffeeEnergyIntent, "iu").test(query);
   const coffeeEnergyClock = clock.valid && !clock.caption;
   const hasSeriesClock = seriesOperations(query).length > 0 && (!!clock.caption || !clock.valid);
   const asksForTotal = new RegExp(labels.journalTotalIntent, "iu").test(query);
   const suggestedDays = selection === "headacheCorrelation" ? Math.max(defaultDays, 30) : defaultDays;
-  const search = mentionsCaffeine || asksForTotal || hasSeriesClock ? clock.search : query;
+  const search = mentionsCaffeine || asksForTotal || hasSeriesClock || threshold ? clock.search : query;
   const period = questionRange(asksCoffeeEnergy
     ? search.replace(new RegExp(labels.coffeeEnergyLastCoffee, "giu"), "$1")
     : search, anchor, suggestedDays);
@@ -213,6 +216,15 @@ export function JournalQuestions({
     </>
   );
   const comparison = questionPeriodComparison(query, anchor, defaultDays);
+  if (threshold) return (
+    <section className="panel">
+      {searchField}
+      {!clock.valid ? <p role="status">{labels.seriesClockHelp}</p>
+        : comparison || !period.valid ? <p role="status">{labels.thresholdPeriodHelp}</p>
+        : <ThresholdQuestion key={query} plan={questionThreshold(period.search) ?? threshold} types={types}
+          from={period.from} to={period.to} zone={zone} clock={clock.clock} caption={clock.caption} onDay={onDay} />}
+    </section>
+  );
   if (comparison) return (
     <section className="panel">
       {searchField}

@@ -1545,6 +1545,76 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/analyses/threshold": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Compare a day-level calculation for one numeric series or journal field against a user-supplied threshold. */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-Life-Request": "1";
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ThresholdRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ThresholdResult"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Owner sign-in required. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Request header missing or invalid. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/analyses/training-recovery": {
         parameters: {
             query?: never;
@@ -8285,6 +8355,60 @@ export interface components {
             series?: null | components["schemas"]["StudySeries"];
         };
         StudySeries: {
+            dataset: string;
+            metric: string;
+            /** Format: uuid */
+            source: string;
+            unit: string;
+        };
+        ThresholdDay: {
+            /** Format: date */
+            day: string;
+            /** Format: int64 */
+            numeric: number | string;
+            /** Format: int64 */
+            records: number | string;
+            status: string;
+            value: null | string;
+        };
+        ThresholdJournal: {
+            field: string;
+            type: string;
+            /** Format: int32 */
+            version: number | string;
+        };
+        ThresholdRequest: {
+            aggregation: string;
+            direction: string;
+            /** Format: date */
+            from: string;
+            fromClock?: null | string;
+            journal?: null | components["schemas"]["ThresholdJournal"];
+            limit: string;
+            series?: null | components["schemas"]["ThresholdSeries"];
+            strictStart?: null | boolean;
+            /** Format: date */
+            to: string;
+            untilClock?: null | string;
+        };
+        ThresholdResult: {
+            days: components["schemas"]["ThresholdDay"][];
+            /** Format: int32 */
+            excludedDays: number | string;
+            /** Format: date */
+            from: string;
+            /** Format: int32 */
+            matchingDays: number | string;
+            /** Format: int32 */
+            missingDays: number | string;
+            /** Format: int32 */
+            otherDays: number | string;
+            /** Format: date */
+            to: string;
+            unit: string;
+            zone: string;
+        };
+        ThresholdSeries: {
             dataset: string;
             metric: string;
             /** Format: uuid */

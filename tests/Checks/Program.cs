@@ -888,6 +888,7 @@ try
         await SourceIntervalChecks.Run(http, sql);
         await EventSearchChecks.Run(http, sql);
         await JournalTotalChecks.Run(http, sql, db);
+        await ThresholdChecks.Run(http, sql, ha, garmin);
         await CaffeineSleepChecks.Run(http, sql, garmin);
         await LocationTripSearchChecks.Run(http, sql);
         if ((await http.GetAsync("/mcp")).StatusCode != HttpStatusCode.NotFound)

@@ -30,6 +30,10 @@ static class JournalAnalyses
 
     internal static void Map(RouteGroupBuilder api)
     {
+        api.MapPost("/analyses/threshold", ThresholdReport.Read)
+            .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(8192))
+            .Produces<ThresholdResult>().Produces(400).Produces(404)
+            .WithDescription("Compare a day-level calculation for one numeric series or journal field against a user-supplied threshold.");
         api.MapGet("/analyses/meal-nutrition", MealNutrition.Read).Produces<MealNutritionReport>().Produces(400);
         api.MapGet("/analyses/coffee-energy", CoffeeEnergy.Read).Produces(400)
             .WithDescription("Compare reported energy by elapsed time since the latest recorded coffee. Returns group and day aggregates only.");

@@ -7,6 +7,11 @@ static class SeriesPatterns
 {
     internal const string Method = "series-calendar-median-v1";
     internal const int MinimumDays = 5;
+    internal const string TimedSeries = """
+        ((kind='ha' AND @dataset IN ('history','hourly'))
+         OR (kind='weather' AND @dataset='weather-era5')
+         OR (kind='air' AND @dataset='air-hourly'))
+        """;
 
     internal static async Task<IResult> Read(Guid source, string dataset, string metric, DateOnly from, DateOnly to,
         HttpRequest request, NpgsqlDataSource db, TimeZoneInfo zone, CancellationToken ct)
@@ -16,11 +21,9 @@ static class SeriesPatterns
             throw new ArgumentException("Select the measurement unit for this series.");
 
         await using var connection = await db.OpenConnectionAsync(ct);
-        var cells = await connection.QueryAsync<SeriesPatternCell>(new CommandDefinition("""
+        var cells = await connection.QueryAsync<SeriesPatternCell>(new CommandDefinition($"""
             WITH selection AS (
-                SELECT id, (kind='ha' AND @dataset IN ('history','hourly'))
-                    OR (kind='weather' AND @dataset='weather-era5')
-                    OR (kind='air' AND @dataset='air-hourly') AS timed
+                SELECT id, {TimedSeries} AS timed
                 FROM sources WHERE id=@source
             ), calendar AS (
                 SELECT @from::date+offset_days AS day, x.day IS NOT NULL AS excluded
