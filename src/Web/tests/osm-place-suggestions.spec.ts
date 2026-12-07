@@ -4,6 +4,7 @@ import { createXYZ } from "ol/tilegrid.js";
 import { Compression, TileType, zxyToTileId } from "pmtiles";
 import { test, expect } from "./owner";
 import labels from "../src/locales/nl.json" with { type: "json" };
+import type { ManualVisit } from "../src/locationHistory";
 
 function varints(...values: number[]): Buffer {
   const bytes: number[] = [];
@@ -66,7 +67,7 @@ function testArchive(latitude: number, y: number, zoom: number): Buffer {
   return Buffer.concat([header, root, metadata, ...tiles.map((tile) => tile.data)]);
 }
 
-test("the owner previews named OSM points from both local tiles before saving a visit pin", async ({ page }) => {
+test("the owner uses local OSM points to correct an existing visit and add a missed visit", async ({ page }) => {
   const day = "2001-03-04";
   const start = Date.parse(day + "T11:00:00Z");
   const id = "D".repeat(64);
@@ -76,12 +77,13 @@ test("the owner previews named OSM points from both local tiles before saving a 
   const [, , tileY] = createXYZ({ maxZoom: zoom }).getTileCoordForCoordAndZ(fromLonLat([longitude, latitude]), zoom);
   const bytes = testArchive(latitude, tileY, zoom);
   let saved: { longitude: number; latitude: number; visitId: string; revision: string | null; name?: string } | undefined;
+  let manual: ManualVisit | undefined;
   let mapRequests = 0;
   await page.route("**/api/v1/location-history/day?*", (route) => {
     if (new URL(route.request().url()).searchParams.get("day") !== day) return route.continue();
     return route.fulfill({ json: {
       day, zone: "Europe/Amsterdam", canEditVisitPosition: true, canEditVisitNames: true,
-      canSaveVisitNameWithPosition: true, localBasemap: true,
+      canSaveVisitNameWithPosition: true, localBasemap: true, manualVisits: manual ? [manual] : [],
       google: [{ id, kind: "visit", placeName: saved?.name ?? "Fixture recorded visit", latitude, longitude, startMs: start,
         endMs: start + 600_000, visitName: saved ? {
           id: "named-fixture", name: saved.name ?? null, revision: "5dd0dd3e-be33-42fd-9e09-edfa1207c06b",
@@ -103,6 +105,10 @@ test("the owner previews named OSM points from both local tiles before saving a 
   await page.route("**/api/v1/location-history/visit-position", (route) => {
     saved = route.request().postDataJSON();
     return route.fulfill({ status: 200, json: {} });
+  });
+  await page.route("**/api/v1/location-history/manual-visits", (route) => {
+    manual = { ...route.request().postDataJSON(), recordedAt: new Date().toISOString(), revision: crypto.randomUUID() };
+    return route.fulfill({ json: manual });
   });
 
   await page.goto("/");
@@ -131,4 +137,20 @@ test("the owner previews named OSM points from both local tiles before saving a 
   expect(saved?.latitude).toBeCloseTo(latitude, 5);
   await expect(timeline.getByText(/51\.49000, 0\.00005/)).toBeVisible();
   await expect(timeline.getByRole("button", { name: /Fixture library/ })).toBeVisible();
+
+  await timeline.getByRole("button", { name: labels.locationAddManualVisit }).click();
+  const form = timeline.getByRole("form", { name: labels.locationAddManualVisit });
+  await form.getByLabel(new RegExp(labels.locationArrivalTime)).fill("14:00");
+  await form.getByRole("button", { name: labels.locationOsmSuggest }).click();
+  await form.getByRole("list", { name: labels.locationOsmManualResults }).getByRole("button", { name: /Fixture cafe/ }).click();
+  const name = form.getByLabel(labels.locationSearchName);
+  await expect(name).toHaveValue("Fixture cafe");
+  await expect(form.locator("output")).toHaveText(/51\.49000, 0\.00120/);
+  expect(manual).toBeUndefined();
+  await name.fill("Fixture cafe lunch");
+  await form.getByRole("button", { name: labels.save, exact: true }).click();
+  await expect(timeline.getByRole("button", { name: /Fixture cafe lunch/ })).toBeVisible();
+  expect(manual).toMatchObject({ name: "Fixture cafe lunch", startMs: Date.parse(day + "T13:00:00Z") });
+  expect(Number(manual!.longitude)).toBeCloseTo(0.0012, 5);
+  expect(Number(manual!.latitude)).toBeCloseTo(latitude, 5);
 });

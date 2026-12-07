@@ -2,9 +2,7 @@ package ink.roes.lifeline
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -17,8 +15,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import java.io.File
 import java.time.LocalDate
-import kotlin.math.roundToInt
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.mapsforge.core.model.LatLong
 
@@ -31,31 +27,9 @@ internal fun ServerVisitPositionEditor(phone: PhoneConnection, day: LocalDate, i
     var error by remember { mutableIntStateOf(0) }
     val recorded = item.paths.singleOrNull()?.singleOrNull() ?: item.visitName?.position
     val offerName = canSaveName && item.visitName?.reuseName != true
-    var suggestions by remember { mutableStateOf<List<OsmPlaceSuggestion>?>(null) }
     var preview by remember { mutableStateOf<OsmPlaceSuggestion?>(null) }
     var useName by remember { mutableStateOf(false) }
-    var searching by remember { mutableStateOf(false) }
-    var searchFailed by remember { mutableStateOf(false) }
     var showingSuggestions by remember { mutableStateOf(false) }
-
-    fun search() {
-        if (region == null || recorded == null || searching || busy) return
-        showingSuggestions = true
-        searching = true
-        suggestions = null
-        searchFailed = false
-        scope.launch {
-            try {
-                suggestions = findOfflineOsmPlaces(region, recorded)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                searchFailed = true
-            } finally {
-                searching = false
-            }
-        }
-    }
 
     fun review(place: OsmPlaceSuggestion) {
         val view = map ?: return
@@ -109,7 +83,8 @@ internal fun ServerVisitPositionEditor(phone: PhoneConnection, day: LocalDate, i
                 }
                 VisitPinMap(items, item.id.takeIf { item.displayPaths.isNotEmpty() }, region) { map = it }
                 if (region != null && recorded != null) {
-                    OutlinedButton(onClick = ::search, enabled = !busy && !searching, modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(onClick = { showingSuggestions = true }, enabled = !busy && map != null,
+                        modifier = Modifier.fillMaxWidth()) {
                         Text(stringResource(R.string.server_location_osm_search))
                     }
                 }
@@ -129,30 +104,8 @@ internal fun ServerVisitPositionEditor(phone: PhoneConnection, day: LocalDate, i
         },
         dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text(stringResource(R.string.cancel)) } },
     )
-    if (showingSuggestions) AlertDialog(
-        onDismissRequest = { showingSuggestions = false },
-        title = { Text(stringResource(R.string.server_location_osm_search)) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                when {
-                    searching -> LinearProgressIndicator(Modifier.fillMaxWidth())
-                    searchFailed -> Text(stringResource(R.string.server_location_osm_failed))
-                    suggestions?.isEmpty() == true -> Text(stringResource(R.string.server_location_osm_empty))
-                }
-                for (place in suggestions.orEmpty()) {
-                    OutlinedCard(onClick = { review(place) }, enabled = map != null, modifier = Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(10.dp)) {
-                            Text(place.name, style = MaterialTheme.typography.titleSmall)
-                            Text(stringResource(R.string.server_location_osm_distance, place.distanceMeters.roundToInt()),
-                                style = MaterialTheme.typography.bodySmall)
-                        }
-                    }
-                }
-                if (!suggestions.isNullOrEmpty()) Text(stringResource(R.string.map_credit),
-                    style = MaterialTheme.typography.labelSmall)
-            }
-        },
-        confirmButton = { TextButton(onClick = { showingSuggestions = false }) { Text(stringResource(R.string.cancel)) } },
+    if (showingSuggestions && region != null && recorded != null) OsmPlaceSuggestionsDialog(
+        region, recorded, onDismiss = { showingSuggestions = false }, choose = ::review,
     )
 }
 

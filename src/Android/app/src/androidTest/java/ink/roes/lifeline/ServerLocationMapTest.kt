@@ -685,6 +685,29 @@ class ServerLocationMapTest {
                     assertEquals(original, corrected.paths.single().single())
                     assertEquals(suggestion.name, corrected.name)
                     assertEquals(suggestion.position, corrected.visitName?.position)
+
+                    if (initialReport.canManageManualTrips) click(app.getString(R.string.server_location_manual_choose_kind))
+                    click(app.getString(R.string.server_location_manual_add))
+                    val pick = app.getString(R.string.server_location_manual_pick_pin)
+                    revealEditorAction(pick)
+                    click(pick)
+                    revealEditorAction(lookup)
+                    click(lookup)
+                    waitFor(app.getString(R.string.server_location_osm_manual_guide))
+                    revealEditorAction(suggestion.name)
+                    click(suggestion.name)
+                    waitFor(suggestion.name)
+                    waitFor(app.getString(R.string.server_location_manual_pin, suggestion.position.latitude, suggestion.position.longitude))
+                    val draft = (runBlocking { loadServerLocationDay(phone, fixtureDay) } as ServerLocationState.Data).report
+                    assertTrue(draft.intervals.none { it.manualVersion != null })
+                    val manualName = "Fixture manual OSM visit"
+                    setEditorName(manualName)
+                    click(app.getString(R.string.server_location_manual_save))
+                    waitFor("$manualName ·")
+                    val added = (runBlocking { loadServerLocationDay(phone, fixtureDay) } as ServerLocationState.Data)
+                        .report.intervals.single { it.name == manualName }
+                    assertNotNull(added.manualVersion)
+                    assertEquals(suggestion.position, added.paths.single().single())
                 }
                 if (args.getString("expectGoogleImport") == "true") {
                     val export = "lifeline-test-timeline.json"

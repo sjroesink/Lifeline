@@ -9,6 +9,7 @@ import {
   type ManualVisit,
 } from "./locationHistory";
 import LocationMap from "./LocationMap";
+import { OsmPlaceResults, useOsmPlaceSearch } from "./OsmPlaceResults";
 import labels from "./locales/nl.json";
 
 export default function ManualVisitEditor({
@@ -50,6 +51,8 @@ export default function ManualVisitEditor({
   const [pin, setPin] = useState<Coordinate | null>(() =>
     visit ? [Number(visit.longitude), Number(visit.latitude)] : null,
   );
+  const [suggestedPin, setSuggestedPin] = useState<Coordinate>();
+  const { state: suggestions, search, clear } = useOsmPlaceSearch();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [confirmErase, setConfirmErase] = useState(false);
@@ -185,17 +188,33 @@ export default function ManualVisitEditor({
         items={items}
         localBasemap={localBasemap}
         selected={focus?.id ?? null}
-        focus={focus}
+        focus={suggestedPin ? null : focus}
+        initialPosition={suggestedPin}
         select={() => {}}
         picker={{
           save: (point) => {
             setPin(point);
             setError("");
+            clear();
           },
           busy,
           label: labels.locationSelectManualPin,
+          search: localBasemap ? {
+            run: (center) => void search(center),
+            busy: suggestions.kind === "loading",
+            label: labels.locationOsmSuggest,
+          } : undefined,
         }}
       />
+      {localBasemap && (
+        <OsmPlaceResults state={suggestions} busy={busy} manual choose={(place) => {
+          setName(place.name);
+          setPin(place.position);
+          setSuggestedPin(place.position);
+          setError("");
+          clear();
+        }} />
+      )}
       {pin && (
         <output aria-label={labels.locationSelectManualPin}>
           {pin[1].toFixed(5)}, {pin[0].toFixed(5)}

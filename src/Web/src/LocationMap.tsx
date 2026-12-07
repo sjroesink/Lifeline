@@ -162,6 +162,7 @@ type Props = {
     save: (coordinate: Coordinate) => void;
     busy: boolean;
     label?: string;
+    search?: { run: (coordinate: Coordinate) => void; busy: boolean; label: string };
   };
 };
 
@@ -364,6 +365,13 @@ export default function LocationMap({
       map.getView().fit(extent, { padding: [48, 40, 48, 40], maxZoom: 16 });
   }, [focus, items]);
 
+  function withCenter(action: (coordinate: Coordinate) => void) {
+    const center = runtime.current?.map.getView().getCenter();
+    if (!center) return;
+    const [longitude, latitude] = toLonLat(center);
+    action([longitude, latitude]);
+  }
+
   return (
     <figure className="location-map">
       <div
@@ -386,18 +394,17 @@ export default function LocationMap({
               : labels.locationOverview}
         </span>
         {picker ? (
-          <button
-            type="button"
-            disabled={picker.busy}
-            onClick={() => {
-              const center = runtime.current?.map.getView().getCenter();
-              if (!center) return;
-              const [longitude, latitude] = toLonLat(center);
-              picker.save([longitude, latitude]);
-            }}
-          >
-            {picker.label ?? labels.locationSaveMapCenter}
-          </button>
+          <>
+            {picker.search && (
+              <button type="button" className="subtle" disabled={picker.busy || picker.search.busy}
+                onClick={() => picker.search && withCenter(picker.search.run)}>
+                {picker.search.label}
+              </button>
+            )}
+            <button type="button" disabled={picker.busy} onClick={() => withCenter(picker.save)}>
+              {picker.label ?? labels.locationSaveMapCenter}
+            </button>
+          </>
         ) : (
           <button
             type="button"

@@ -137,6 +137,7 @@ internal fun ServerManualLocationEditor(phone: PhoneConnection, day: LocalDate, 
     val endpoint = picking
     if (endpoint != null) {
         var map by remember { mutableStateOf<RouteMapView?>(null) }
+        var osmCenter by remember { mutableStateOf<HistoryCoordinate?>(null) }
         val focus = "draft"
         val selectedPin = if (endpoint == ManualEndpoint.END) endPin else pin
         val markers = remember(items, selectedPin, kind) {
@@ -155,6 +156,11 @@ internal fun ServerManualLocationEditor(phone: PhoneConnection, day: LocalDate, 
                     Text(stringResource(R.string.server_location_position_guide))
                     VisitPinMap(markers, focus.takeIf { selectedPin != null }, region,
                         initialPosition = if (selectedPin == null) pin else null) { map = it }
+                    if (!trip && region != null) OutlinedButton(enabled = map != null, onClick = {
+                        map?.model?.mapViewPosition?.center?.let {
+                            osmCenter = HistoryCoordinate(it.latitude, it.longitude)
+                        }
+                    }) { Text(stringResource(R.string.server_location_osm_search)) }
                 }
             },
             confirmButton = {
@@ -173,6 +179,15 @@ internal fun ServerManualLocationEditor(phone: PhoneConnection, day: LocalDate, 
             },
             dismissButton = { TextButton(onClick = { picking = null }) { Text(stringResource(R.string.cancel)) } },
         )
+        val center = osmCenter
+        if (region != null && center != null) OsmPlaceSuggestionsDialog(region, center, manual = true,
+            onDismiss = { osmCenter = null }, choose = { place ->
+                name = place.name
+                latitude = place.position.latitude
+                longitude = place.position.longitude
+                error = 0
+                picking = null
+            })
     }
     if (confirmErase && version != null) {
         AlertDialog(
