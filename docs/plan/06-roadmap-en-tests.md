@@ -153,6 +153,8 @@ De overstapproef is geslaagd als de eigenaar op beide clients een bekend oud bez
 
 Via **Beheer → Gekoppelde telefoons** kan de eigenaar een telefoon afzonderlijk toestemming geven om handmatige bezoeken toe te voegen, te bewerken en te wissen. Dit kan op de native kaart onder **Lifeline-server**, via het LAN of Tailscale. Bewerken behoudt het oorspronkelijke registratiemoment. Gelijktijdige wijzigingen vereisen de actuele revisie. Bij het intrekken van leestoegang vervalt de beheertoestemming.
 
+**Straal rond een bewaarde plek.** De eigenaar kan bij een herbruikbare naam met een kaartpin op web en Android een straal van 25 tot 5.000 meter kiezen. Lifeline past die straal toe bij herkenning van telefoonstops en bij zoeken naar bezoeken zonder Google-plaats-ID. Herkenning houdt ook rekening met meetonnauwkeurigheid en overlappende plekken. Google-plaats-ID's blijven bruikbaar zonder kaartpin. Archiefversie 18 bewaart de ingestelde straal, met 100 meter als standaard voor bestaande plekken en oudere archieven.
+
 ### Google-gegevens exporteren en importeren
 
 **Importeren vanuit Android.** Open **Activiteit → Routes → Lifeline-server → Google-import** en selecteer de export. De native app stuurt het gekozen bestand via HTTPS naar de gekoppelde Lifeline-server. Controleer periode, aantallen en eventuele overlap voordat je bevestigt. De bevestiging geldt voor exact het bestand uit de voorvertoning. De eigenaar kan het aparte recht **Google Maps-tijdlijn laten importeren** per telefoon aanzetten onder **Beheer → Gekoppelde telefoons**. Het recht vervalt bij het intrekken van leesrecht.

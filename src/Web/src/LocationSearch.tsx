@@ -187,6 +187,8 @@ export function LocationSearch({
           )}
           {savedPlace && <div className="location-saved-selection">
             <p>{savedPlace.name}</p>
+            {savedPlace.radiusMeters != null &&
+              <p>{labels.locationSavedPlaceRadiusValue.replace("{meters}", String(savedPlace.radiusMeters))}</p>}
             <button type="button" disabled={busy} onClick={() => {
               setSavedPlace(undefined);
               setReport(undefined);

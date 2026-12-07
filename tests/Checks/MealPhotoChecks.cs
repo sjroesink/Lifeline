@@ -146,7 +146,7 @@ sealed class MealPhotoChecks
         NpgsqlConnection sql
     )
     {
-        for (var version = 16; version >= 1; version--)
+        for (var version = 17; version >= 1; version--)
         {
             var format = version == 1 ? "daglicht-csv-1" : $"lifeline-csv-{version}";
             var supportsPhotos = version >= 3;
@@ -163,7 +163,7 @@ sealed class MealPhotoChecks
                     if (
                         e.FullName == "manifest.json"
                         || (version < 16 && e.FullName == "erased_google_timeline_records.csv")
-                        || e.FullName is "manual_location_trips.csv" or "erased_manual_trips.csv"
+                        || (version < 17 && e.FullName is ("manual_location_trips.csv" or "erased_manual_trips.csv"))
                         || (version < 15 && e.FullName is ("manual_location_visits.csv" or "erased_manual_visits.csv"))
                         || (version < 12 && e.FullName == "location_trip_modes.csv")
                         || (version < 11 && e.FullName == "location_visit_names.csv")
@@ -186,9 +186,9 @@ sealed class MealPhotoChecks
                         )
                     )
                         e.Delete();
-                if (version is >= 11 and < 14)
+                if (version >= 11)
                 {
-                    // This fixture appends numeric and boolean columns. Visit names cannot contain line breaks.
+                    // Visit names cannot contain line breaks. Columns introduced after version 12 follow the time fields.
                     const string visits = "location_visit_names.csv";
                     var positions = zip.GetEntry(visits)!;
                     string[] lines;
@@ -199,7 +199,8 @@ sealed class MealPhotoChecks
                     foreach (var source in lines)
                     {
                         var line = source.TrimEnd('\r');
-                        for (var removed = 0; removed < 1 + (13 - version) * 2; removed++)
+                        var newerColumns = 1 + (version < 14 ? 1 : 0) + (version < 13 ? 2 : 0) + (version < 12 ? 2 : 0);
+                        for (var removed = 0; removed < newerColumns; removed++)
                             line = line[..line.LastIndexOf(',')];
                         await writer.WriteLineAsync(line);
                     }
@@ -221,7 +222,8 @@ sealed class MealPhotoChecks
                 );
             if (version >= 11 && !await sql.ExecuteScalarAsync<bool>("""
                 SELECT EXISTS(SELECT FROM location_visit_names WHERE name='Fixture retained alias'
-                    AND (arrival_ms IS NOT NULL)=@hasTimes AND (corrected_latitude IS NOT NULL)=@hasPosition AND reuse_name=@reuse)
+                    AND (arrival_ms IS NOT NULL)=@hasTimes AND (corrected_latitude IS NOT NULL)=@hasPosition
+                    AND reuse_name=@reuse AND reuse_radius_meters=100)
                 """, new { hasTimes = version >= 12, hasPosition = version >= 13, reuse = version >= 14 }))
                 throw new Exception("Earlier archive versions must restore their supported visit changes.");
             await ResetArchiveTarget(sql);

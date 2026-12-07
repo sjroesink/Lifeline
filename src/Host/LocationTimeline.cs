@@ -26,6 +26,7 @@ internal sealed record LocationTimelineDay(DateOnly Day, string Zone, bool Local
     public bool HasNearbyVisitSearchRadius => true;
     public bool HasTripSearch => true;
     public bool HasSavedPlaces => true;
+    public bool HasSavedPlaceRadius => true;
 }
 
 internal static class LocationTimeline

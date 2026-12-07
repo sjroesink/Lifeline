@@ -111,12 +111,16 @@ static class PortableArchive
         .. VersionFifteen,
         (GoogleTimelineErasure.Table, "id"),
     ];
-    static readonly (string Name, string Columns)[] Tables =
+    static readonly (string Name, string Columns)[] VersionSeventeen =
     [
         .. VersionSixteen,
         (ManualLocationTrips.Table, ManualLocationTrips.Columns),
         (ManualLocationTrips.ErasedTable, "id"),
     ];
+    static readonly (string Name, string Columns)[] Tables = VersionSeventeen
+        .Select(table => table.Name == LocationVisitNames.Table
+            ? (table.Name, LocationVisitNames.ReuseColumns) : table).ToArray();
+    const string ArchiveFormat = "lifeline-csv-18";
     const long ArchiveLimit = 32L * 1024 * 1024 * 1024;
 
     public static void Map(RouteGroupBuilder api)
@@ -154,7 +158,7 @@ static class PortableArchive
                         stream,
                         new
                         {
-                            format = "lifeline-csv-17",
+                            format = ArchiveFormat,
                             photos,
                             zone = zone.Id,
                             createdAt = DateTime.UtcNow,
@@ -266,7 +270,7 @@ static class PortableArchive
                 else if (format == "lifeline-csv-2")
                     tables = VersionTwo;
                 else if (
-                    format is "lifeline-csv-3" or "lifeline-csv-4" or "lifeline-csv-5" or "lifeline-csv-6" or "lifeline-csv-7" or "lifeline-csv-8" or "lifeline-csv-9" or "lifeline-csv-10" or "lifeline-csv-11" or "lifeline-csv-12" or "lifeline-csv-13" or "lifeline-csv-14" or "lifeline-csv-15" or "lifeline-csv-16" or "lifeline-csv-17"
+                    format is "lifeline-csv-3" or "lifeline-csv-4" or "lifeline-csv-5" or "lifeline-csv-6" or "lifeline-csv-7" or "lifeline-csv-8" or "lifeline-csv-9" or "lifeline-csv-10" or "lifeline-csv-11" or "lifeline-csv-12" or "lifeline-csv-13" or "lifeline-csv-14" or "lifeline-csv-15" or "lifeline-csv-16" or "lifeline-csv-17" or ArchiveFormat
                     && doc.RootElement.TryGetProperty("photos", out var list)
                 )
                 {
@@ -284,6 +288,7 @@ static class PortableArchive
                     if (format == "lifeline-csv-14") tables = VersionFourteen;
                     if (format == "lifeline-csv-15") tables = VersionFifteen;
                     if (format == "lifeline-csv-16") tables = VersionSixteen;
+                    if (format == "lifeline-csv-17") tables = VersionSeventeen;
                     photos = list.Deserialize<MealPhotos.Attachment[]>(Database.Json)
                         ?? throw new InvalidDataException("Missing photo manifest.");
                 }
@@ -331,7 +336,7 @@ static class PortableArchive
                     );
                     await CopyText(reader, target, ct);
                 }
-                if (table == LocationVisitNames.Table && columns.EndsWith(",reuse_name", StringComparison.Ordinal) &&
+                if (table == LocationVisitNames.Table && columns.Split(',').Contains("reuse_name") &&
                     await c.ExecuteScalarAsync<int>("SELECT count(*)::int FROM stage WHERE reuse_name", transaction: tx)
                         > LocationPlaceNames.MaximumPlaces)
                     return Results.BadRequest(new { error = "Archive exceeds the number of reusable place names." });

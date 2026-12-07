@@ -461,6 +461,17 @@ static class RouteTrackChecks
         var wider = await Search(owner, search, areaQuery with { Near = areaQuery.Near! with { RadiusMeters = 500 } });
         if (wider.Visits.Count != 3 || wider.Visits[0].Name != null || wider.Visits[1].Id != vicinity[0].Id || wider.Visits[2].Id != match.Id)
             throw new Exception("Widening the map radius also finds farther estimated phone visits in chronological order.");
+        var originalRule = (await owner.GetFromJsonAsync<LocationTimelineDay>(reportPath + "2026-04-04"))!
+            .PhoneActivity.Single(row => row.Kind == "stop").VisitName!;
+        var ruleEdit = new VisitNameEdit(new(2026, 4, 4), retained.Id, knownPlace, originalRule.Revision, true, 500);
+        using var updatedRule = await phone.PostAsJsonAsync("/api/mobile/v1/" + names, ruleEdit);
+        var rule = (await updatedRule.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<VisitName>())!;
+        var recognizedWithRadius = (await owner.GetFromJsonAsync<LocationTimelineDay>(reportPath + recurring))!;
+        if (rule.RadiusMeters != 500 || recognizedWithRadius.PhoneActivity.Count(stop => stop.ReusedName == knownPlace) != 3 ||
+            (await Search(owner, search, recognizedQuery)).Visits.Count != 3)
+            throw new Exception("A phone can widen the rule and both recognition and name search cover the additional stops.");
+        using var resetRule = await owner.PostAsJsonAsync(names, ruleEdit with { Revision = rule.Revision, RadiusMeters = 100 });
+        resetRule.EnsureSuccessStatusCode();
 
         await RecordStay(2 * 1440 + 600, 52.0005);
         var competingDay = new DateOnly(2026, 4, 7);

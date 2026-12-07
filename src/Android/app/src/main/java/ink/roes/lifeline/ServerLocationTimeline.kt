@@ -17,8 +17,11 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 internal data class HistoryCoordinate(val latitude: Double, val longitude: Double)
+internal val savedPlaceRadiusRange = 25..5000
+
 internal data class VisitNameInfo(val id: String, val name: String?, val revision: String,
-    val arrivalMs: Long?, val departureMs: Long?, val position: HistoryCoordinate?, val reuseName: Boolean) {
+    val arrivalMs: Long?, val departureMs: Long?, val position: HistoryCoordinate?, val reuseName: Boolean,
+    val radiusMeters: Int? = null) {
     companion object {
         fun read(row: JSONObject) = VisitNameInfo(row.getString("id"),
             if (row.isNull("name")) null else row.getString("name"), row.getString("revision"),
@@ -28,7 +31,7 @@ internal data class VisitNameInfo(val id: String, val name: String?, val revisio
                 val longitude = coordinate.optDouble("longitude")
                 if (latitude in -90.0..90.0 && longitude in -180.0..180.0)
                     HistoryCoordinate(latitude, longitude) else null
-            }, row.optBoolean("reuseName"))
+            }, row.optBoolean("reuseName"), row.optInt("radiusMeters").takeIf { it in savedPlaceRadiusRange })
     }
 }
 internal data class TripModeInfo(val id: String, val mode: String?, val revision: String) {
@@ -136,6 +139,7 @@ internal data class ServerLocationDay(
     val offlineCopy: OfflineLocationCopy? = null,
     val canSaveOffline: Boolean = false,
     val offlineSaved: Boolean = false,
+    val hasSavedPlaceRadius: Boolean = false,
 ) {
     fun canManage(kind: ManualLocationKind) = when (kind) {
         ManualLocationKind.VISIT -> canManageManualVisits
@@ -298,7 +302,7 @@ internal data class ServerLocationDay(
                     val google = row.text("googleTripId") ?: return@mapNotNull null
                     val phone = row.text("phoneTripId") ?: return@mapNotNull null
                     TripMatch(google, phone)
-                }.toList())
+                }.toList(), hasSavedPlaceRadius = body.optBoolean("hasSavedPlaceRadius"))
         }
 
         private data class TrackSample(val kind: HistoryKind, val at: Long, val point: HistoryCoordinate, val gap: Boolean)
@@ -420,11 +424,13 @@ internal suspend fun loadServerPlaceSearch(phone: PhoneConnection, term: String?
         MobileApi.locationSearch(origin, token, criteria)
     }, PlaceSearchPage::read)
 
-internal data class SavedLocationPlace(val id: String, val name: String, val visitId: String, val day: LocalDate)
+internal data class SavedLocationPlace(val id: String, val name: String, val visitId: String, val day: LocalDate,
+    val radiusMeters: Int? = null)
 
 internal suspend fun loadServerSavedPlaces(phone: PhoneConnection) = fetchServerLocation(phone, MobileApi::locationPlaces) { body ->
     body.objects("places").map { row ->
-        SavedLocationPlace(row.getString("id"), row.getString("name"), row.getString("visitId"), LocalDate.parse(row.getString("day")))
+        SavedLocationPlace(row.getString("id"), row.getString("name"), row.getString("visitId"),
+            LocalDate.parse(row.getString("day")), row.optInt("radiusMeters").takeIf { it in savedPlaceRadiusRange })
     }.toList()
 }
 
@@ -451,10 +457,11 @@ internal suspend fun loadServerTripSearch(phone: PhoneConnection, criteria: Trip
     }, ServerTripSearchPage::read)
 
 internal suspend fun saveServerVisitName(phone: PhoneConnection, day: LocalDate, id: String, name: String?, revision: String?,
-    reuseName: Boolean?) =
+    reuseName: Boolean?, radiusMeters: Int? = null) =
     fetchServerLocation(phone, { origin, token ->
         val edit = JSONObject().put("day", day.toString()).put("visitId", id)
             .put("name", name ?: JSONObject.NULL).put("revision", revision).put("reuseName", reuseName)
+            .put("radiusMeters", radiusMeters)
         MobileApi.post(origin, "location-history/visit-name", edit, token)
     }, VisitNameInfo::read)
 

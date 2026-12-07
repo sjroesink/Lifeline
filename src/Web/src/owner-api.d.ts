@@ -7343,6 +7343,7 @@ export interface components {
             hasLocationCalendar?: boolean;
             hasNearbyVisitSearch?: boolean;
             hasNearbyVisitSearchRadius?: boolean;
+            hasSavedPlaceRadius?: boolean;
             hasSavedPlaces?: boolean;
             hasTripSearch?: boolean;
             hours?: null | components["schemas"]["LocationHourPresence"][];
@@ -7717,6 +7718,8 @@ export interface components {
             /** Format: uuid */
             id: string;
             name: string;
+            /** Format: int32 */
+            radiusMeters: null | number | string;
             visitId: string;
         };
         ScreenNight: {
@@ -8075,6 +8078,8 @@ export interface components {
             id: string;
             name: null | string;
             position?: null | components["schemas"]["ActivityCoordinate"];
+            /** Format: int32 */
+            radiusMeters?: null | number | string;
             /** @default false */
             reuseName?: boolean;
             /** Format: uuid */
@@ -8084,6 +8089,8 @@ export interface components {
             /** Format: date */
             day: string;
             name: null | string;
+            /** Format: int32 */
+            radiusMeters?: null | number | string;
             reuseName?: null | boolean;
             /** Format: uuid */
             revision: null | string;

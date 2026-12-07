@@ -124,6 +124,10 @@ internal fun ServerPlaceSearch(phone: PhoneConnection, day: LocalDate, selectedP
                 }
                 savedPlace?.let { place ->
                     Text(place.name, style = MaterialTheme.typography.titleSmall)
+                    place.radiusMeters?.let { meters ->
+                        Text(stringResource(R.string.server_location_saved_place_radius_value, meters),
+                            style = MaterialTheme.typography.bodySmall)
+                    }
                     TextButton(onClick = { savedPlace = null; result = null; error = 0 }, enabled = !busy) {
                         Text(stringResource(R.string.server_location_saved_place_clear))
                     }
@@ -232,6 +236,10 @@ private fun SavedPlacesDialog(phone: PhoneConnection, onDismiss: () -> Unit,
                             Column(Modifier.padding(10.dp)) {
                                 Text(place.name, style = MaterialTheme.typography.titleSmall)
                                 Text(format.format(place.day), style = MaterialTheme.typography.bodySmall)
+                                place.radiusMeters?.let { meters ->
+                                    Text(stringResource(R.string.server_location_saved_place_radius_value, meters),
+                                        style = MaterialTheme.typography.bodySmall)
+                                }
                             }
                         }
                     }

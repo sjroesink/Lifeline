@@ -556,6 +556,25 @@ class ServerLocationMapTest {
                         click(app.getString(R.string.server_location_saved_place_origin))
                         waitFor(saved.day.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)))
                         waitFor("$place ·")
+                        if (args.getString("expectSavedPlaceRadius") == "true") {
+                            assertTrue(report.hasSavedPlaceRadius)
+                            assertEquals(100, saved.radiusMeters)
+                            click(app.getString(R.string.server_location_name_visit))
+                            waitFor(app.getString(R.string.server_location_saved_place_radius_input))
+                            val radius = requireNotNull(findNode { it.isEditable && it.text?.contains("100") == true })
+                            assertTrue(radius.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply {
+                                putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "250")
+                            }))
+                            waitFor("250")
+                            instrument.waitForIdleSync()
+                            click(app.getString(R.string.server_location_name_save))
+                            runBlocking {
+                                withTimeout(12_000) {
+                                    while ((loadServerSavedPlaces(phone) as ServerLocationState.Data)
+                                            .report.single { it.id == saved.id }.radiusMeters != 250) delay(100)
+                                }
+                            }
+                        }
                     }
                 }
                 if (args.getString("expectGoogleImport") == "true") {

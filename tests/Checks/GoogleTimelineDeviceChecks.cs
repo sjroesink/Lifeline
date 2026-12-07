@@ -470,7 +470,7 @@ static class GoogleTimelineDeviceChecks
         if ((await Search(query)).Visits.Count != 0)
             throw new Exception("Erased visits cannot remain discoverable by place name.");
         var retained = await Day(api, "2002-01-11");
-        await NameVisit(api, retained, "Fixture retained alias", reuse: true);
+        await NameVisit(api, retained, "Fixture retained alias", reuse: true, radiusMeters: 190);
         var named = (await Day(api, "2002-01-11")).Records.Single();
         var laterArrival = lower.AddDays(2).AddHours(1).ToUnixTimeMilliseconds();
         (await api.PostAsJsonAsync("location-history/visit-time", new VisitTimeEdit(retained.Day,
@@ -525,6 +525,7 @@ static class GoogleTimelineDeviceChecks
             .Append(Visit(from.AddHours(4), "Nearby place with another identity", "fixture-neighbor", "50°, 4°"))
             .Append(Visit(from.AddHours(5), "Nearby visit without identity", null, "50.0004°, 4°"))
             .Append(Visit(from.AddHours(6), "Earlier visit without a pin", "fixture-id-only"))
+            .Append(Visit(from.AddHours(7), "Farther visit without identity", null, "50.002°, 4°"))
             .Append(Visit(from.AddDays(1), "Saved place anchor", "fixture-saved-place", "50°, 4°"))
             .Append(Visit(from.AddDays(1).AddHours(1), "Saved place without a pin", "fixture-id-only")) });
         await Upload(api, "import", bytes, (await Upload(api, "preview", bytes)).Digest);
@@ -560,6 +561,27 @@ static class GoogleTimelineDeviceChecks
         var idOnly = await Search(query with { SavedPlace = unpinned.Id });
         if (idOnly.Visits.Single().Name != "Earlier visit without a pin")
             throw new Exception("A Google place can be searched without a geographic position.");
+        if (place.RadiusMeters != 100 || unpinned.RadiusMeters != null)
+            throw new Exception("Existing map pins use a default radius, and identity-only places have no geographic boundary.");
+        var source = (await Day(api, "2011-02-15")).Records.Single(row => row.Id == place.VisitId);
+        var edit = new VisitNameEdit(anchorDay, source.Id, place.Name, source.VisitName!.Revision, true, 250);
+        foreach (var invalid in new[] { edit with { RadiusMeters = 24 }, edit with { RadiusMeters = 5001 },
+            edit with { ReuseName = false } })
+            if ((await api.PostAsJsonAsync("location-history/visit-name", invalid)).StatusCode != HttpStatusCode.BadRequest)
+                throw new Exception("A radius requires a reusable rule and a value within the supported range.");
+        using (var saved = await api.PostAsJsonAsync("location-history/visit-name", edit))
+            if ((await saved.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<VisitName>()) is not { RadiusMeters: 250 })
+                throw new Exception("Radius edits return the persisted value.");
+        using (var stale = await api.PostAsJsonAsync("location-history/visit-name", edit))
+            if (stale.StatusCode != HttpStatusCode.Conflict)
+                throw new Exception("A stale revision cannot overwrite a saved place radius.");
+        using (var staleCursor = await api.PostAsJsonAsync(searchPath, query with { Cursor = first.NextCursor }))
+            if (staleCursor.StatusCode != HttpStatusCode.BadRequest)
+                throw new Exception("A saved place cursor must be bound to the selected radius.");
+        var expanded = await Search(query);
+        if (expanded.Visits[0].Name != "Farther visit without identity" ||
+            (await Places()).Places.Single(item => item.Id == place.Id).RadiusMeters != 250)
+            throw new Exception("The saved place directory and search must use the changed radius.");
         (await api.PostAsJsonAsync("routes/erase", new RoutePeriod(anchorDay, anchorDay))).EnsureSuccessStatusCode();
         if ((await Places()).Places.Any(item => item.Id == place.Id || item.Id == unpinned.Id) || (await Search(query)).Visits.Count != 0)
             throw new Exception("Erasing the source visit must also revoke its saved place reference.");
@@ -658,7 +680,8 @@ static class GoogleTimelineDeviceChecks
             throw new Exception("Portable restore retains a manually corrected mode beside its source classification.");
         var restoredNames = await Day(api, "2002-01-12");
         if (restoredNames.Records.Single().VisitName is not
-            { Name: "Fixture retained alias", ArrivalMs: not null, Position: { Latitude: 51.9, Longitude: 5.2 }, ReuseName: true } alias)
+            { Name: "Fixture retained alias", ArrivalMs: not null, Position: { Latitude: 51.9, Longitude: 5.2 },
+                ReuseName: true, RadiusMeters: 190 } alias)
             throw new Exception("Portable restore must retain the visit's own name, position and corrected times.");
         await CheckRepeatedGoogleVisit(api, "Fixture retained alias");
         await CheckMonth(api);
@@ -736,10 +759,10 @@ static class GoogleTimelineDeviceChecks
             throw new Exception("The calendar shows corrected Google visit dates and month boundaries without exposing erased records.");
     }
 
-    static async Task NameVisit(HttpClient api, GoogleTimelineDay day, string name, bool? reuse = null)
+    static async Task NameVisit(HttpClient api, GoogleTimelineDay day, string name, bool? reuse = null, int? radiusMeters = null)
     {
         var visit = day.Records.Single(row => row.Kind == "visit");
-        (await api.PostAsJsonAsync("location-history/visit-name", new VisitNameEdit(day.Day, visit.Id, name, null, reuse)))
+        (await api.PostAsJsonAsync("location-history/visit-name", new VisitNameEdit(day.Day, visit.Id, name, null, reuse, radiusMeters)))
             .EnsureSuccessStatusCode();
     }
 

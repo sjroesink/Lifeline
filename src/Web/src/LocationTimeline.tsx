@@ -445,6 +445,7 @@ function LocationDayContent({
           day={day}
           visit={chosen}
           allowReuse={report.canReuseVisitNames}
+          allowRadius={report.hasSavedPlaceRadius}
           onSaved={() => setRefresh((value) => value + 1)}
         />
       )}

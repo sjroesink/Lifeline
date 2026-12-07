@@ -253,7 +253,10 @@
     <string name="server_location_saved_places_failed">De bewaarde plekken konden niet worden opgehaald.</string>
     <string name="server_location_saved_place_clear">Andere plek zoeken</string>
     <string name="server_location_saved_place_origin">Oorspronkelijk bezoek openen</string>
-    <string name="server_location_saved_place_hint">Lifeline zoekt op Google-plaats-ID. Als de bewaarde plek een kaartpunt heeft, zoekt Lifeline ook naar bezoeken zonder Google-plaats-ID binnen 100 meter.</string>
+    <string name="server_location_saved_place_hint">Lifeline zoekt op Google-plaats-ID en zoekt ook naar bezoeken zonder Google-plaats-ID binnen de straal van een bewaarde kaartpin.</string>
+    <string name="server_location_saved_place_radius_input">Straal rond de plek in meter</string>
+    <string name="server_location_saved_place_radius_range">Kies een straal van 25 tot 5.000 meter.</string>
+    <string name="server_location_saved_place_radius_value">Straal rond de plek · %1$d m</string>
     <string name="server_location_search_change_map_point">Kaartpunt wijzigen</string>
     <string name="server_location_search_use_map_point">Gebruik dit kaartpunt</string>
     <string name="server_location_search_pick_instruction">Verschuif de kaart tot het kruisje op de plek staat die je wilt doorzoeken.</string>

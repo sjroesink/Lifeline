@@ -422,7 +422,8 @@ private fun ColumnScope.ServerLocationContent(report: ServerLocationDay, region:
                     TextButton(onClick = { eraseGoogle = true }) { Text(stringResource(R.string.server_location_erase_google_record)) }
                 }
             }
-            if (editing) ServerVisitNameEditor(phone, day, selectedItem, report.canReuseVisitNames, onDismiss = { editing = false },
+            if (editing) ServerVisitNameEditor(phone, day, selectedItem, report.canReuseVisitNames,
+                report.hasSavedPlaceRadius, onDismiss = { editing = false },
                 onSaved = { id -> editing = false; onSaved(id) })
             if (correcting) ServerLocationCorrectionEditor(phone, day, report.zone, selectedItem, onDismiss = { correcting = false },
                 onSaved = { id, nextDay -> correcting = false; onCorrection(id, nextDay) })

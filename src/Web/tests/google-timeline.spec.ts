@@ -552,6 +552,11 @@ test("the day map makes two unnamed stops, their trip and a measurement gap sele
   await report
     .getByRole("checkbox", { name: labels.locationReuseVisitName })
     .check();
+  const placeRadius = report.getByRole("spinbutton", { name: labels.locationSavedPlaceRadiusInput });
+  await expect(placeRadius).toHaveValue("100");
+  await placeRadius.fill("24");
+  await expect(report.getByRole("button", { name: labels.locationVisitNameSave })).toBeDisabled();
+  await placeRadius.fill("180");
   await report
     .getByRole("button", { name: labels.locationVisitNameSave })
     .click();
@@ -631,6 +636,7 @@ test("the day map makes two unnamed stops, their trip and a measurement gap sele
   await savedSearch.getByRole("button", { name: labels.locationSavedPlaces }).click();
   await savedSearch.getByRole("region", { name: labels.locationSavedPlaces })
     .getByRole("button", { name: new RegExp(place) }).click();
+  await expect(savedSearch.getByText(labels.locationSavedPlaceRadiusValue.replace("{meters}", "180"))).toBeVisible();
   await savedSearch.getByLabel(labels.locationSearchFrom).fill(returnDay);
   await savedSearch.getByLabel(labels.locationSearchTo).fill(returnDay);
   await savedSearch.getByRole("button", { name: labels.locationSearchSubmit, exact: true }).click();

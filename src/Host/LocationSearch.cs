@@ -178,7 +178,7 @@ internal static class LocationSearch
             ? LocationPlaceNames.SearchAreas(near.Latitude, near.Longitude, near.Radius).Select(area => (Area: area, AfterMs: start)).ToArray()
             : places.Where(place => place.Latitude != null && place.Longitude != null &&
                 place.Name.Contains(term, StringComparison.OrdinalIgnoreCase))
-            .SelectMany(place => LocationPlaceNames.SearchAreas(place.Latitude!.Value, place.Longitude!.Value)
+            .SelectMany(place => LocationPlaceNames.SearchAreas(place.Latitude!.Value, place.Longitude!.Value, place.RadiusMeters)
                 .Select(area => (Area: area, place.AfterMs)))
             .GroupBy(item => item.Area).Select(group => (Area: group.Key, AfterMs: group.Min(item => item.AfterMs))).ToArray();
         if (areas.Length == 0) return ([], null);

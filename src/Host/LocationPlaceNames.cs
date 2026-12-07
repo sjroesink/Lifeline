@@ -3,12 +3,14 @@ using Npgsql;
 
 namespace Life;
 
-internal sealed record ReusablePlaceName(string Name, long AfterMs, string? PlaceId, double? Latitude, double? Longitude);
+internal sealed record ReusablePlaceName(string Name, long AfterMs, string? PlaceId, double? Latitude, double? Longitude, int RadiusMeters);
 internal readonly record struct PlaceSearchArea(double West, double South, double East, double North);
 
 internal static class LocationPlaceNames
 {
     internal const int RadiusMeters = 100;
+    internal const int MinimumRadiusMeters = 25;
+    internal const int MaximumRadiusMeters = 5_000;
     internal const double EarthRadiusMeters = 6_371_000;
     internal const int MaximumPlaces = 1000;
 
@@ -17,7 +19,8 @@ internal static class LocationPlaceNames
         (await c.QueryAsync<ReusablePlaceName>(new CommandDefinition("""
             SELECT n.name,coalesce(n.departure_ms,n.end_ms) AS AfterMs,g.place_id AS PlaceId,
                 coalesce(n.corrected_latitude,g.latitude,p.latitude) AS Latitude,
-                coalesce(n.corrected_longitude,g.longitude,p.longitude) AS Longitude
+                coalesce(n.corrected_longitude,g.longitude,p.longitude) AS Longitude,
+                n.reuse_radius_meters AS RadiusMeters
             FROM location_visit_names n
             LEFT JOIN google_timeline_records g ON g.id=n.google_id
             LEFT JOIN route_points p ON p.device_id=n.device_id AND p.id=n.point_id
@@ -50,7 +53,7 @@ internal static class LocationPlaceNames
         if (annotation?.Position != null)
             return Pinned(annotation, points[first].ObservedAt, places);
         var start = annotation?.ArrivalMs ?? points[first].ObservedAt;
-        return Resolve(places, start, (lat, lon) =>
+        return Resolve(places, start, (lat, lon, radius) =>
         {
             var inside = true;
             var intersects = false;
@@ -59,8 +62,8 @@ internal static class LocationPlaceNames
                 var point = points[i];
                 var distance = Distance(lat, lon, point.Latitude, point.Longitude);
                 var accuracy = point.AccuracyMeters!.Value;
-                inside &= distance + accuracy <= RadiusMeters;
-                intersects |= distance - accuracy <= RadiusMeters;
+                inside &= distance + accuracy <= radius;
+                intersects |= distance - accuracy <= radius;
             }
             return (inside, intersects);
         });
@@ -68,14 +71,15 @@ internal static class LocationPlaceNames
 
     internal static string? Pinned(VisitName annotation, long originalStart, IReadOnlyList<ReusablePlaceName> places) =>
         annotation is { Name: null, Position: { } pin }
-            ? Resolve(places, annotation.ArrivalMs ?? originalStart, (lat, lon) =>
+            ? Resolve(places, annotation.ArrivalMs ?? originalStart, (lat, lon, radius) =>
             {
-                var inside = Distance(lat, lon, pin.Latitude, pin.Longitude) <= RadiusMeters;
+                var inside = Distance(lat, lon, pin.Latitude, pin.Longitude) <= radius;
                 return (inside, inside);
             })
             : null;
 
-    static string? Resolve(IReadOnlyList<ReusablePlaceName> places, long start, Func<double, double, (bool Inside, bool Intersects)> evidence)
+    static string? Resolve(IReadOnlyList<ReusablePlaceName> places, long start,
+        Func<double, double, int, (bool Inside, bool Intersects)> evidence)
     {
         string? match = null;
         string? possible = null;
@@ -83,7 +87,7 @@ internal static class LocationPlaceNames
         {
             if (place.Latitude is not { } lat || place.Longitude is not { } lon || start < place.AfterMs)
                 continue;
-            var (inside, intersects) = evidence(lat, lon);
+            var (inside, intersects) = evidence(lat, lon, place.RadiusMeters);
             if (!intersects)
                 continue;
             if (possible != null && possible != place.Name)

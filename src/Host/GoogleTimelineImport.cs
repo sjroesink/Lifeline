@@ -327,6 +327,7 @@ internal static class GoogleTimelineImport
                     CASE WHEN n.id IS NOT NULL THEN jsonb_build_object(
                         'id','named-'||replace(n.id::text,'-',''),'name',n.name,'revision',n.revision,
                         'arrivalMs',n.arrival_ms,'departureMs',n.departure_ms,'reuseName',n.reuse_name,
+                        'radiusMeters',CASE WHEN n.reuse_name THEN n.reuse_radius_meters END,
                         'position',CASE WHEN n.corrected_latitude IS NOT NULL THEN
                             jsonb_build_object('latitude',n.corrected_latitude,'longitude',n.corrected_longitude) END) END AS "visitName",
                     CASE WHEN m.id IS NOT NULL THEN jsonb_build_object(

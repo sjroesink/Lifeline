@@ -7,21 +7,27 @@ export function LocationVisitNameEditor({
   day,
   visit,
   allowReuse,
+  allowRadius,
   onSaved,
 }: {
   day: string;
   visit: LocationItem;
   allowReuse?: boolean;
+  allowRadius?: boolean;
   onSaved: () => void;
 }) {
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState("");
   const [reuseName, setReuseName] = useState(false);
+  const [radius, setRadius] = useState("100");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const showRadius = !!allowRadius && !!allowReuse && reuseName && visit.shapes.some((shape) => shape.length > 0);
+  const meters = Number(radius);
+  const validRadius = Number.isInteger(meters) && meters >= 25 && meters <= 5000;
 
   async function save(nextName: string | null) {
-    if (!visit.visitId || busy) return;
+    if (!visit.visitId || busy || (nextName != null && showRadius && !validRadius)) return;
     setBusy(true);
     setError("");
     try {
@@ -35,6 +41,7 @@ export function LocationVisitNameEditor({
             name: nextName,
             revision: visit.visitName?.revision ?? null,
             reuseName: allowReuse ? nextName != null && reuseName : undefined,
+            radiusMeters: nextName != null && showRadius ? meters : undefined,
           },
         },
       );
@@ -60,6 +67,7 @@ export function LocationVisitNameEditor({
         onClick={() => {
           setName(visit.placeName ?? "");
           setReuseName(!!visit.visitName?.reuseName);
+          setRadius(String(visit.visitName?.radiusMeters ?? 100));
           setEditing(true);
           setError("");
         }}
@@ -97,7 +105,14 @@ export function LocationVisitNameEditor({
           {labels.locationReuseVisitName}
         </label>
       )}
-      <button disabled={busy || !name.trim()}>
+      {showRadius && (
+        <label>
+          {labels.locationSavedPlaceRadiusInput}
+          <input type="number" inputMode="numeric" min={25} max={5000} step={1} required
+            value={radius} disabled={busy} onChange={(event) => setRadius(event.target.value)} />
+        </label>
+      )}
+      <button disabled={busy || !name.trim() || (showRadius && !validRadius)}>
         {labels.locationVisitNameSave}
       </button>
       {visit.visitName?.name && (
