@@ -320,6 +320,8 @@ h3 {
   text-align: left;
   color: var(--muted);
 }
+.experiment-cycle-table { overflow-x: auto; }
+.experiment-cycle-table td { min-width: 7rem; }
 .period-table small {
   display: block;
 }

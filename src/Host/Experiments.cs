@@ -422,45 +422,25 @@ static class Experiments
         }
         var now = DateTime.UtcNow;
         var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(now, zone));
-        StudySummary Summary(string arm, Func<StudyPoint, bool>? keep = null)
-        {
-            var all = points.Where(p => p.Arm == arm).ToArray();
-            var kept = all.Where(p =>
-                    p.Day <= today
-                    && !p.Washout
-                    && (keep == null || keep(p))
-                )
-                .ToArray();
-            return new(
-                all.Length,
-                all.Count(p => p.Day > today),
-                kept.Count(p => p.Value.HasValue),
-                kept.Count(p => p.Value == null),
-                all.Count(p => p.Washout),
-                kept.Count(p => p.Adherence == "met"),
-                kept.Count(p => p.Adherence != "unknown"),
-                kept.Average(p => p.Value)
-            );
-        }
+        StudySummary Summary(string arm, Func<StudyPoint, bool>? keep = null) => StudyStatistics.Summarize(points, arm, today, keep);
         static bool CheckInIncluded(StudyPoint p) => !p.Illness && !p.Travel && p.Adherence != "missed";
         var a = Summary("A");
         var b = Summary("B");
         var cleanA = Summary("A", CheckInIncluded);
         var cleanB = Summary("B", CheckInIncluded);
-        static double? Difference(StudySummary a, StudySummary b) =>
-            a.Available >= 5 && b.Available >= 5 ? b.Mean - a.Mean : null;
-        var uncertainty = StudyStatistics.BlockInterval(
+        var uncertainty = phases.Length == 2 ? StudyStatistics.BlockInterval(
             points.Where(p => p.Day <= today).ToArray()
-        );
+        ) : null;
         JournalSensitivity? journalSensitivity = null;
+        Func<StudyPoint, bool>? includeJournal = null;
         if (includeJournalPeriods == true)
         {
             var until = phases[^1].End < today ? phases[^1].End : today;
             var days = await JournalPeriods.Read(c, tx, phases[0].Start, until, zone, now, ct);
-            bool Included(StudyPoint p) => CheckInIncluded(p) && !days.ContainsKey(p.Day);
-            var journalA = Summary("A", Included);
-            var journalB = Summary("B", Included);
-            journalSensitivity = new(days, journalA, journalB, Difference(journalA, journalB), "check-in-and-journal-periods-v1");
+            includeJournal = p => CheckInIncluded(p) && !days.ContainsKey(p.Day);
+            var journalA = Summary("A", includeJournal);
+            var journalB = Summary("B", includeJournal);
+            journalSensitivity = new(days, journalA, journalB, StudyStatistics.Difference(journalA, journalB), "check-in-and-journal-periods-v1");
         }
         await tx.CommitAsync();
         return Results.Ok(
@@ -476,15 +456,16 @@ static class Experiments
                 sourceLabel,
                 baseline = a,
                 intervention = b,
-                difference = Difference(a, b),
+                difference = StudyStatistics.Difference(a, b),
                 sensitivity = new
                 {
                     baseline = cleanA,
                     intervention = cleanB,
-                    difference = Difference(cleanA, cleanB),
+                    difference = StudyStatistics.Difference(cleanA, cleanB),
                 },
                 uncertainty,
                 journalSensitivity,
+                cycleComparison = StudyStatistics.CompareCycles(phases, points, today, CheckInIncluded, includeJournal),
                 method,
             }
         );

@@ -3,6 +3,65 @@ import { test, expect } from "./owner";
 import labels from "../src/locales/nl.json" with { type: "json" };
 import journal from "../../Host/Locales/nl.json" with { type: "json" };
 
+test("the owner compares equally weighted cycles and changes the exclusions", async ({ page }) => {
+  const headers = { "X-Life-Request": "1" };
+  const first = Date.parse("2009-03-01T12:00:00Z");
+  const time = (offset: number) => new Date(first + offset * 86_400_000).toISOString();
+  const day = (offset: number) => time(offset).slice(0, 10);
+  const values = [1, 3, 3, 4];
+  const measurements = await Promise.all(Array.from({ length: 20 }, (_, offset) =>
+    page.request.post("/api/v1/entries", { headers, data: {
+      id: randomUUID(), type: "energy", typeVersion: 1, observedAt: time(offset), recordedAt: time(offset),
+      zone: "Europe/Amsterdam", values: { score: values[Math.floor(offset / 5)] },
+    } }),
+  ));
+  for (const saved of measurements) expect(saved.ok()).toBe(true);
+  expect((await page.request.post("/api/v1/entries", { headers, data: {
+    id: randomUUID(), type: "journal.illness", typeVersion: 1, observedAt: time(15), recordedAt: time(15),
+    zone: "Europe/Amsterdam", values: { last_day: day(15) },
+  } })).ok()).toBe(true);
+  const experiment = await page.request.post("/api/v1/experiments", { headers, data: {
+    name: "Fixture repeated energy comparison", outcome: "energy", baselineStart: day(0),
+    changeStart: day(5), endDay: day(9), repeats: 2,
+  } });
+  expect(experiment.ok()).toBe(true);
+  const { id } = await experiment.json();
+  try {
+    expect((await page.request.put(`/api/v1/experiments/${id}/days/${day(0)}`, { headers, data: {
+      version: 1, adherence: "missed", illness: false, travel: false, note: "Fixture missed routine",
+    } })).ok()).toBe(true);
+    await page.goto("/");
+    await page.getByRole("button", { name: labels.insights, exact: true }).click();
+    await page.getByLabel(labels.selectExperiment).selectOption(id);
+    await page.getByText(labels.studyCycleComparison, { exact: true }).click();
+    const region = page.getByRole("region", { name: labels.studyCycleComparison });
+    const average = page.getByText(labels.studyCycleAverage, { exact: false });
+    await expect(average).toContainText("1,5 " + labels.scoreUnit);
+    await expect(region.getByRole("row", { name: /^1 · A/ })).toContainText(`2 ${labels.scoreUnit}`);
+    const filter = page.getByRole("combobox", { name: labels.studyCycleFilter });
+    await filter.selectOption("checkIns");
+    await expect(average).toContainText(labels.notEstimable);
+    await expect(region.getByRole("row", { name: /^1 · A/ })).toContainText(`1 ${labels.studyCycleExcludedDays}`);
+    await filter.selectOption("journal");
+    await expect(region.getByRole("row", { name: /^2 · A/ })).toContainText(labels.notEstimable);
+    await expect(page.getByText(labels.studyComparableCycles.replace("{available}", "0").replace("{planned}", "2"))).toBeVisible();
+
+    await page.getByRole("button", { name: labels.settings, exact: true }).click();
+    const share = page.getByRole("region", { name: labels.shareAnalysis });
+    await share.getByText(labels.selectReport, { exact: true }).click();
+    await share.getByLabel(labels.analysis, { exact: true }).selectOption("analyze_experiment");
+    await share.getByLabel(labels.selectExperiment).selectOption(id);
+    await share.getByRole("button", { name: labels.calculatePreview }).click();
+    const preview = share.getByLabel(labels.reportPreview);
+    await expect(preview).toBeVisible();
+    const { result } = JSON.parse(await preview.innerText());
+    expect(result).not.toHaveProperty("cycleComparison");
+    expect(result).not.toHaveProperty("journalSensitivity");
+  } finally {
+    expect((await page.request.delete(`/api/v1/experiments/${id}`, { headers })).ok()).toBe(true);
+  }
+});
+
 test("the owner sees confirmed, conflicting and missing headache days in the experiment timeline", async ({
   page,
 }) => {

@@ -49,6 +49,25 @@ type Summary = {
   reported: number;
   mean: number | null;
 };
+type Contrast = { baseline: Summary; intervention: Summary; difference: number | null };
+type CyclePolicy = "all" | "checkIns" | "journal";
+type CycleSummary = { comparable: number; difference: number | null; minimum: number | null; maximum: number | null };
+type CycleReport = {
+  minimumDaysPerPhase: number;
+  minimumCycles: number;
+  all: CycleSummary;
+  checkIns: CycleSummary;
+  journal: CycleSummary | null;
+  cycles: {
+    number: number;
+    status: "scheduled" | "ongoing" | "complete";
+    first: Phase;
+    second: Phase;
+    all: Contrast;
+    checkIns: Contrast;
+    journal: Contrast | null;
+  }[];
+};
 type Report = {
   id: string;
   version: number;
@@ -62,11 +81,8 @@ type Report = {
   sourceLabel?: string | null;
   difference: number | null;
   uncertainty: number[] | null;
-  sensitivity: {
-    baseline: Summary;
-    intervention: Summary;
-    difference: number | null;
-  };
+  sensitivity: Contrast;
+  cycleComparison?: CycleReport | null;
   journalSensitivity?: {
     days: Record<string, { illness: boolean; vacation: boolean }>;
     baseline: Summary;
@@ -74,6 +90,75 @@ type Report = {
     difference: number | null;
   } | null;
 };
+
+function ExperimentCycles({ comparison, display, displayDifference }: {
+  comparison: CycleReport;
+  display: (value: number | null) => string;
+  displayDifference: (value: number | null) => string;
+}) {
+  const [policy, setPolicy] = useState<CyclePolicy>("all");
+  const summary = comparison[policy] ?? comparison.all;
+  function phaseDetails(phase: Phase, counts: Summary, unfiltered: Summary) {
+    const excluded = unfiltered.available + unfiltered.missing - counts.available - counts.missing;
+    return (
+      <>
+        <strong>{display(counts.mean)}</strong>
+        <div>{phase.start} – {phase.end}</div>
+        <small>{counts.available} {labels.measurementsLower} · {counts.missing} {labels.missingDays}</small>
+        {counts.washout > 0 && <div><small>{counts.washout} {labels.studyCycleWashoutDays}</small></div>}
+        {excluded > 0 && <div><small>{excluded} {labels.studyCycleExcludedDays}</small></div>}
+      </>
+    );
+  }
+  return (
+    <details>
+      <summary>{labels.studyCycleComparison}</summary>
+      <p>{labels.studyCycleMethod
+        .replace("{days}", String(comparison.minimumDaysPerPhase))
+        .replace("{cycles}", String(comparison.minimumCycles))}</p>
+      <label>
+        {labels.studyCycleFilter}
+        <select value={policy} onChange={(event) => setPolicy(event.target.value as CyclePolicy)}>
+          <option value="all">{labels.studyCycleAll}</option>
+          <option value="checkIns">{labels.studyCycleCheckIns}</option>
+          {comparison.journal && <option value="journal">{labels.studyCycleJournal}</option>}
+        </select>
+      </label>
+      <p>{labels.studyCycleAverage} · <strong>{summary.difference == null ? labels.notEstimable : displayDifference(summary.difference)}</strong></p>
+      <p>
+        {labels.studyComparableCycles.replace("{available}", String(summary.comparable)).replace("{planned}", String(comparison.cycles.length))}
+        {summary.minimum != null && summary.maximum != null && (
+          <> · {labels.studyCycleSpread.replace("{min}", displayDifference(summary.minimum)).replace("{max}", displayDifference(summary.maximum))}</>
+        )}
+      </p>
+      <div className="experiment-cycle-table" role="region" aria-label={labels.studyCycleComparison} tabIndex={0}>
+        <table className="analysis-table">
+          <thead><tr>
+            <th scope="col">{labels.studyCycleColumn}</th>
+            <th scope="col">{labels.baselineArm}</th>
+            <th scope="col">{labels.interventionArm}</th>
+            <th scope="col">{labels.studyCycleDifference}</th>
+          </tr></thead>
+          <tbody>{comparison.cycles.map((cycle) => {
+            const result = cycle[policy] ?? cycle.all;
+            const baseline = cycle.first.arm === "A" ? cycle.first : cycle.second;
+            const intervention = cycle.first.arm === "B" ? cycle.first : cycle.second;
+            return (
+              <tr key={cycle.number}>
+                <th scope="row">{cycle.number} · {cycle.first.arm} → {cycle.second.arm}</th>
+                <td>{phaseDetails(baseline, result.baseline, cycle.all.baseline)}</td>
+                <td>{phaseDetails(intervention, result.intervention, cycle.all.intervention)}</td>
+                <td>{cycle.status === "scheduled" ? labels.studyCycleScheduled
+                  : cycle.status === "ongoing" ? labels.studyCycleOngoing
+                  : result.difference == null ? labels.notEstimable : displayDifference(result.difference)}</td>
+              </tr>
+            );
+          })}</tbody>
+        </table>
+      </div>
+    </details>
+  );
+}
 type Study = { id: string; name: string; version: number };
 const outcomes: Record<string, string> = {
   sleep: labels.sleepDuration,
@@ -599,7 +684,7 @@ export function ExperimentPanel() {
                 ))}
               </div>
               <p>
-                {labels.phaseDifference} ·{" "}
+                {report.cycleComparison ? labels.studyPooledDifference : labels.phaseDifference} ·{" "}
                 {displayDifference(report.difference)}
               </p>
               <p>
@@ -627,12 +712,14 @@ export function ExperimentPanel() {
                   </small>
                 </div>
               )}
-              <p>
-                {labels.blockInterval} ·{" "}
-                {report.uncertainty
-                  ? report.uncertainty.map(displayDifference).join(" – ")
-                  : labels.notEstimable}
-              </p>
+              {report.cycleComparison ? (
+                <ExperimentCycles comparison={report.cycleComparison} display={display} displayDifference={displayDifference} />
+              ) : (
+                <p>
+                  {labels.blockInterval} ·{" "}
+                  {report.uncertainty ? report.uncertainty.map(displayDifference).join(" – ") : labels.notEstimable}
+                </p>
+              )}
               <small>{labels.experimentLimits}</small>
               <details>
                 <summary>{labels.studyTimeline}</summary>

@@ -195,4 +195,56 @@ static class ExperimentChecks
         );
         return id;
     }
+
+    internal static async Task CheckCycles(HttpClient api, NpgsqlConnection sql, Guid source)
+    {
+        var first = new DateOnly(2014, 6, 1);
+        const string metric = "fixture.cycle";
+        await sql.ExecuteAsync("""
+            INSERT INTO points(source_id,dataset,day,metric,observed_at,value,unit)
+            SELECT @source,'history',@first::date+i,@metric,(@first::date+i)::timestamp AT TIME ZONE 'Europe/Amsterdam',
+                CASE WHEN i<8 THEN 0 WHEN i=8 THEN 999 WHEN i<16 THEN 2 WHEN i<24 THEN 104
+                    WHEN i=24 THEN -999 WHEN i<32 THEN 100 WHEN i<40 THEN 10 ELSE 11 END,'fixture-unit'
+            FROM generate_series(0,47) i WHERE i<=4 OR i BETWEEN 8 AND 20 OR i BETWEEN 24 AND 35 OR i>=40;
+            """, new { source, first, metric });
+        var input = new ExperimentInput("Synthetic cycle contrasts", first, first.AddDays(8), first.AddDays(15),
+            Outcome: "series", Repeats: 3, WashoutDays: 1, Randomize: true, Series: new(source, "history", metric, "fixture-unit"));
+        using var created = await api.PostAsJsonAsync("experiments", input);
+        created.EnsureSuccessStatusCode();
+        var id = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        var path = $"experiments/{id}";
+        var phases = new[] { "A", "B", "B", "A", "A", "B" }.Select((arm, index) =>
+            new ExperimentPhase(arm, first.AddDays(index * 8), first.AddDays(index * 8 + 7))).ToArray();
+        // Use a reproducible draw with both orders while keeping the production randomization independent.
+        await sql.ExecuteAsync("UPDATE experiment_protocols SET phases=CAST(@phases AS jsonb) WHERE experiment_id=@id AND version=1",
+            new { id, phases = JsonSerializer.Serialize(phases, Database.Json) });
+        var checkInDay = first.AddDays(4);
+        (await api.PutAsJsonAsync($"{path}/days/{checkInDay:yyyy-MM-dd}", new ExperimentDay(1, "missed", true, false, "")))
+            .EnsureSuccessStatusCode();
+        (await api.PostAsJsonAsync("entries", new
+        {
+            id = Guid.NewGuid(), type = "journal.illness", typeVersion = 1,
+            observedAt = "2014-06-17T15:00:00Z", recordedAt = "2014-06-18T10:00:00Z",
+            zone = "Europe/Amsterdam", values = new { last_day = "2014-06-17" }
+        })).EnsureSuccessStatusCode();
+        var report = await api.GetFromJsonAsync<JsonElement>(path + "/report?version=1&includeJournalPeriods=true");
+        var comparison = report.GetProperty("cycleComparison").Deserialize<StudyCycleReport>(Database.Json)!;
+        if (report.GetProperty("difference").GetDouble() >= 0 || report.GetProperty("uncertainty").ValueKind != JsonValueKind.Null
+            || comparison.All != new StudyCycleSummary(2, 3, 2, 4)
+            || comparison.CheckIns != new StudyCycleSummary(1, null, null, null)
+            || comparison.Journal != new StudyCycleSummary(0, null, null, null)
+            || comparison.Cycles[0].All is not { Baseline.Available: 5, Intervention.Available: 7, Intervention.Washout: 1, Difference: 2 }
+            || comparison.Cycles[1] is not { First.Arm: "B", All.Difference: 4, All.Baseline.Mean: 100, All.Intervention.Washout: 0 }
+            || comparison.Cycles[2].All is not { Baseline.Available: 4, Difference: null })
+            throw new Exception("Repeated experiments must compare A and B within their frozen cycle, skipping washout and applying the selected exclusions.");
+        var withoutOptIn = await api.GetFromJsonAsync<JsonElement>(path + "/report?version=1");
+        if (withoutOptIn.GetProperty("cycleComparison").GetProperty("journal").ValueKind != JsonValueKind.Null)
+            throw new Exception("Only the owner report with journal analysis enabled may include diary-filtered results.");
+        var points = report.GetProperty("points").Deserialize<StudyPoint[]>(Database.Json)!;
+        var snapshot = StudyStatistics.CompareCycles(phases, points, phases[3].End, _ => true, null)!;
+        if (snapshot.Cycles[1] is not { Status: "ongoing", All.Difference: null } || snapshot.Cycles[2].Status != "scheduled"
+            || snapshot.All != new StudyCycleSummary(1, null, null, null))
+            throw new Exception("An ongoing cycle may show coverage and may contribute only after its final day.");
+        Console.WriteLine("OK equal cycle weights, reversed order, washout, missing measurements, diary filters and unfinished schedules");
+    }
 }

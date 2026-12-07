@@ -76,6 +76,8 @@ Voor energie, stemming, concentratie, ervaren stress, motivatie, vermoeidheid, p
 
 Rapporteer na afloop beide fasen op dezelfde tijdas, groepsgrootte, naleving, verschil in oorspronkelijke eenheden en onzekerheid waar schatbaar. Benoem bij een eenvoudige voor/na-opzet tijdtrend en gelijktijdige veranderingen. Voeg daarna herhaalde AB/BA-blokken, optionele randomisering en een vooraf gekozen uitwasperiode toe. Een korte proef blijft zichtbaar wanneer er te weinig gegevens zijn voor een betrouwbare effectschatting. [CENT-richtlijn voor N-of-1-onderzoek](https://doi.org/10.1136/bmj.h1793)
 
+Het eigenaarsrapport toont bij herhaalde experimenten de volgorde, kalenderdatums en dekking per AB/BA-cyclus. Per afgeronde cyclus berekent het B min A vanaf vijf meetdagen per fase. Het gemiddelde van die verschillen geeft elke bruikbare cyclus hetzelfde gewicht en verschijnt vanaf twee cycli. Het minimum en maximum zijn waargenomen verschillen. Check-ins en de optionele dagboekperiodes kunnen als filters op dezelfde vergelijking worden toegepast. Het blokinterval op dagniveau blijft beschikbaar voor een enkele cyclus met voldoende complete gegevens. De bestaande MCP-vrijgave bevat de samengevoegde faseresultaten.
+
 ## AI-ondersteunde invoer
 
 1. **Verzamelen.** Ondersteun Nederlandse tekst, korte spraak en een maaltijdfoto. Geef de parser de lokale referentiedatum, tijdzone en beschikbare registratietypen.
