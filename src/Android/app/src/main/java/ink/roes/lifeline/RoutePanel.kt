@@ -13,6 +13,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -23,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -525,6 +527,8 @@ private fun profileLabel(profile: RouteProfile) = when (profile) {
 private fun RouteSettingsDialog(onDismiss: () -> Unit) {
     val context = LocalContext.current
     val saved = remember { RouteSettings.load(context) }
+    val motionSupported = remember(context) { RouteMotionSignal.supported(context) }
+    var wakeOnMotion by rememberSaveable { mutableStateOf(saved.wakeOnMotion) }
     var fields by rememberSaveable {
         mutableStateOf(
             arrayOf(saved.moving, saved.balanced, saved.stationary, saved.saver, saved.lowBattery, saved.balancedBattery)
@@ -534,7 +538,7 @@ private fun RouteSettingsDialog(onDismiss: () -> Unit) {
     }
     val labels = RouteProfile.entries.map(::profileLabel) + listOf(R.string.route_low_threshold, R.string.route_balanced_threshold)
     val numbers = fields.map { it.toIntOrNull() ?: -1 }
-    val next = RouteSettings(numbers[0], numbers[1], numbers[2], numbers[3], numbers[4], numbers[5])
+    val next = RouteSettings(numbers[0], numbers[1], numbers[2], numbers[3], numbers[4], numbers[5], wakeOnMotion)
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -559,6 +563,15 @@ private fun RouteSettingsDialog(onDismiss: () -> Unit) {
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     )
                 }
+                Row(
+                    Modifier.fillMaxWidth().toggleable(wakeOnMotion && motionSupported, enabled = motionSupported, role = Role.Switch) { wakeOnMotion = it },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(stringResource(R.string.route_wake_on_motion), modifier = Modifier.weight(1f))
+                    Switch(checked = wakeOnMotion && motionSupported, onCheckedChange = null, enabled = motionSupported)
+                }
+                Text(stringResource(if (motionSupported) R.string.route_wake_on_motion_detail else R.string.route_wake_on_motion_unavailable),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (!next.valid()) {
                     Text(
                         stringResource(R.string.route_settings_invalid),

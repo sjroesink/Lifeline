@@ -24,7 +24,7 @@ internal fun Context.routeBattery(): RouteBattery {
 @Serializable
 internal data class RouteSettings(
     val moving: Int = 30, val balanced: Int = 120, val stationary: Int = 600, val saver: Int = 900,
-    val lowBattery: Int = 15, val balancedBattery: Int = 30,
+    val lowBattery: Int = 15, val balancedBattery: Int = 30, val wakeOnMotion: Boolean = true,
 ) {
     fun valid() = moving in 5..3600 && balanced in moving..3600 && stationary in balanced..7200 &&
         saver in balanced..7200 && lowBattery in 1..98 && balancedBattery in (lowBattery + 1)..99
@@ -59,8 +59,18 @@ internal data class RouteSettings(
 
 internal class RouteMotion {
     private var anchor: Location? = null
+    private var resumedAt = 0L
     var still = false
         private set
+
+    fun resumeAt(timestamp: Long, lastFix: Long) {
+        if (!still || timestamp <= lastFix) return
+        resumedAt = timestamp
+        anchor = null
+        still = false
+    }
+
+    fun accepts(timestamp: Long): Boolean = timestamp >= resumedAt
 
     fun observe(fix: Location, gap: Boolean) {
         val start = anchor

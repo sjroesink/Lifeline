@@ -10,6 +10,7 @@ import java.time.ZoneId
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -241,6 +242,74 @@ class RouteHistoryTest {
         assertFalse(motion.still)
         motion.observe(fix(1500, 0.01, 500f), false)
         assertFalse(motion.still)
+    }
+
+    @Test
+    fun motionSignalEndsStationarySamplingWithoutUsingAnOlderFix() {
+        fun nanos(seconds: Int) = seconds * 1_000_000_000L
+        fun fix(seconds: Int) = Location("fixture").also {
+            it.latitude = 52.1
+            it.longitude = 5.1
+            it.accuracy = 5f
+            it.elapsedRealtimeNanos = nanos(seconds)
+        }
+        val motion = RouteMotion()
+        val settings = RouteSettings()
+        motion.observe(fix(1), false)
+        motion.observe(fix(121), false)
+        assertTrue(motion.still)
+        motion.resumeAt(nanos(120), nanos(121))
+        assertTrue(motion.still)
+
+        motion.resumeAt(nanos(151), nanos(121))
+        assertFalse(motion.still)
+        assertFalse(motion.accepts(nanos(150)))
+        assertTrue(motion.accepts(nanos(151)))
+        assertEquals(RouteProfile.MOVING, settings.profile(60, false, false, motion.still))
+        assertEquals(RouteProfile.BALANCED, settings.profile(20, false, false, motion.still))
+        assertEquals(RouteProfile.SAVER, settings.profile(60, true, true, motion.still))
+        assertEquals(RouteProfile.SAVER, settings.profile(14, false, false, motion.still))
+
+        motion.observe(fix(155), false)
+        motion.observe(fix(274), false)
+        assertFalse(motion.still)
+        motion.observe(fix(275), false)
+        assertTrue(motion.still)
+        assertTrue(Json.decodeFromString<RouteSettings>("""{"moving":20}""").wakeOnMotion)
+        assertFalse(Json.decodeFromString<RouteSettings>(Json.encodeToString(settings.copy(wakeOnMotion = false))).wakeOnMotion)
+    }
+
+    @Test
+    fun motionSignalRetriesAndIgnoresDeliveryAfterCancellation() {
+        val requests = mutableListOf<(Long?) -> Unit>()
+        val received = mutableListOf<Long>()
+        var available = false
+        var cancelled = 0
+        val signal = RouteMotionSignal(request = { deliver ->
+            if (available) {
+                requests += deliver
+                ({ cancelled++ })
+            } else null
+        }, onMotion = { received += it })
+        signal.update(true)
+        assertTrue(requests.isEmpty())
+        available = true
+        signal.update(true)
+        signal.update(true)
+        assertEquals(1, requests.size)
+        requests[0](111)
+        requests[0](112)
+        assertEquals(listOf(111L), received)
+
+        signal.update(true)
+        signal.update(false)
+        assertEquals(1, cancelled)
+        signal.update(true)
+        requests[1](222)
+        requests[2](333)
+        assertEquals(listOf(111L, 333L), received)
+        signal.update(false)
+        assertEquals(1, cancelled)
     }
 
     @Test

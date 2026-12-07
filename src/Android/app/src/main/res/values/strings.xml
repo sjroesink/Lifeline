@@ -113,6 +113,9 @@
     <string name="route_moving">In beweging</string>
     <string name="route_balanced">Verminderd accuniveau</string>
     <string name="route_stationary">Stilstand</string>
+    <string name="route_wake_on_motion">Sneller meten bij beweging</string>
+    <string name="route_wake_on_motion_detail">Na stilstand schakelt de opname bij een bewegingssignaal over op het gebruikelijke interval voor beweging. De accugrenzen en systeemspaarstand houden voorrang.</string>
+    <string name="route_wake_on_motion_unavailable">Dit toestel gebruikt het ingestelde meetinterval om een vertrek te herkennen.</string>
     <string name="route_saver">Spaarstand</string>
     <string name="route_low_threshold">Spaarstand onder (%)</string>
     <string name="route_balanced_threshold">Verminderd accuniveau tot en met (%)</string>

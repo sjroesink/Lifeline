@@ -24,6 +24,7 @@ class RouteService : Service(), LocationListener {
     private lateinit var worker: Handler
     private val locations by lazy { getSystemService(LocationManager::class.java) }
     private val history by lazy { JournalDatabase.open(this).routes() }
+    private val motionSignal by lazy { RouteMotionSignal.open(this, worker, ::resumeOnMotion) }
     private var session: String? = null
     private var command = 0
     private var settings = RouteSettings()
@@ -127,6 +128,14 @@ class RouteService : Service(), LocationListener {
         return settings.profile(percent, charging, getSystemService(PowerManager::class.java).isPowerSaveMode, motion.still)
     }
 
+    private fun resumeOnMotion(timestamp: Long) = guarded {
+        if (session == null || provider == null || profile != RouteProfile.STATIONARY || !mayRecord()) return@guarded
+        if (locations.isLocationEnabled && powerProfile() == RouteProfile.STATIONARY) {
+            motion.resumeAt(timestamp.coerceAtMost(SystemClock.elapsedRealtimeNanos()), lastNanos)
+        }
+        configure()
+    }
+
     @SuppressLint("MissingPermission")
     private fun configure() {
         val id = session ?: return
@@ -158,6 +167,7 @@ class RouteService : Service(), LocationListener {
             profile = nextProfile
             history.profile(id, profile.name, seconds)
         }
+        motionSignal?.update(settings.wakeOnMotion && profile == RouteProfile.STATIONARY)
         if (automatic) {
             RouteAutomation.report(RouteAutomationStatus.Recording)
             if (waitingForLocation) updateNotification(waiting = false)
@@ -167,6 +177,7 @@ class RouteService : Service(), LocationListener {
     }
 
     private fun waitForLocation() {
+        motionSignal?.update(false)
         if (provider != null) locations.removeUpdates(this)
         provider = null
         if (!waitingForLocation) {
@@ -194,7 +205,7 @@ class RouteService : Service(), LocationListener {
             return@guarded
         }
         if (waitingForLocation) return@guarded
-        if (location.elapsedRealtimeNanos <= lastNanos) return@guarded
+        if (location.elapsedRealtimeNanos <= lastNanos || !motion.accepts(location.elapsedRealtimeNanos)) return@guarded
         if (location.latitude !in -90.0..90.0 || location.longitude !in -180.0..180.0 || location.time <= 0) return@guarded
         val interval = settings.seconds(profile)
         val gap = pendingGap ||
@@ -236,6 +247,7 @@ class RouteService : Service(), LocationListener {
 
     private fun stopRecording(reason: String) {
         worker.removeCallbacks(refresh)
+        motionSignal?.update(false)
         if (provider != null) try { locations.removeUpdates(this) } catch (_: SecurityException) { }
         provider = null
         val id = session ?: return
