@@ -468,6 +468,8 @@ Under **Plek zoeken → Bewaarde plekken**, choose a place whose name was saved 
 
 Choose **Bezoeken per dag** for a saved place to review up to 31 calendar days on the web or Android. The overview lists visit days, first recorded arrival, last recorded departure and the combined recorded stay within each day. Overlapping records are counted once. Overnight stays are split at midnight in the installation time zone, including clock changes. The rows mark estimated phone stops, unknown departure times, erasures and days with no location evidence. Select a visit day to open the corresponding entry on the map.
 
+Open **Vertrek en terugkomst** in that same period overview for the first recorded departure and last recorded arrival each day. Tap a time or estimated time window to open its source visit. Phone estimates require reliable fixes on both sides of the saved radius with continuous recording. A midnight departure belongs to the new date, even if the source visit is on its previous date. The weekday table shows coverage, estimated counts, a median local time and the observed clock span after three qualifying days per weekday. Times near midnight are compared across the clock boundary. Erased and truncated days are excluded from the weekday figures.
+
 ### View the shared location timeline on Android
 
 In the web app, open **Beheer → Gekoppelde telefoons** and enable **Locatiegeschiedenis laten lezen** for the paired phone. This gives that phone read access to imported Google visits and routes and synchronized tracks from all phones. You can turn it off independently of pairing and uploads. The permission is disabled for new and existing devices until you enable it.

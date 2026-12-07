@@ -163,6 +163,8 @@ Via **Beheer → Gekoppelde telefoons** kan de eigenaar een telefoon afzonderlij
 
 **Bezoeken per dag.** Bij een bewaarde plek kan de eigenaar op web en Android maximaal 31 dagen vergelijken. Het rapport toont de eerste geregistreerde aankomst, het laatste geregistreerde vertrek en de geregistreerde verblijfsduur per dag. Overlappende tijd telt eenmaal en loopt over middernacht door op de volgende kalenderdag. Geschatte telefoonstops, onbekend vertrek, gewiste periodes en dagen zonder locatiegegevens blijven zichtbaar. Een bezoekdag opent de bijbehorende kaart.
 
+**Vertrek en terugkomst.** Hetzelfde overzicht toont ook het eerste geregistreerde vertrek en de laatste geregistreerde aankomst. Een GPS-schatting vereist twee opeenvolgende betrouwbare metingen aan weerszijden van de opgeslagen straal en verschijnt als tijdvak. De weektabel gebruikt bij een schatting het midden van het tijdvak en toont vanaf drie dagen een mediaan en spreiding in lokale kloktijd. Gewiste en onvolledige dagen vallen buiten het weekritme. De tests bestrijken vertrek op middernacht, verspreide tijden, mobiele leestoegang en een stop waarvan alleen de aankomst vaststaat.
+
 ### Google-gegevens exporteren en importeren
 
 **Importeren vanuit Android.** Open **Activiteit → Routes → Lifeline-server → Google-import** en selecteer de export. De native app stuurt het gekozen bestand via HTTPS naar de gekoppelde Lifeline-server. Controleer periode, aantallen en eventuele overlap voordat je bevestigt. De bevestiging geldt voor exact het bestand uit de voorvertoning. De eigenaar kan het aparte recht **Google Maps-tijdlijn laten importeren** per telefoon aanzetten onder **Beheer → Gekoppelde telefoons**. Het recht vervalt bij het intrekken van leesrecht.

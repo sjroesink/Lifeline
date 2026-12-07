@@ -215,8 +215,8 @@ class ServerLocationMapTest {
                 putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value)
             }))
         }
-        fun revealEditorAction(label: String) {
-            repeat(6) {
+        fun revealEditorAction(label: String, attempts: Int = 6) {
+            repeat(attempts) {
                 if (find(label) != null) return
                 val scroll = findNode { it.isScrollable &&
                     AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD in it.actionList }
@@ -579,10 +579,26 @@ class ServerLocationMapTest {
                             assertTrue(report.hasSavedPlaceSummary)
                             click(app.getString(R.string.server_location_place_summary))
                             waitFor(app.getString(R.string.server_location_place_summary_days, 1))
+                            val period = runBlocking {
+                                (loadSavedPlaceSummary(phone, saved.id, returnDay.minusDays(6), returnDay)
+                                    as ServerLocationState.Data).report
+                            }
+                            assertTrue(period.days.last().estimated)
                             val caption = DateTimeFormatter.ofPattern("EEE d MMM", Locale.forLanguageTag("nl")).format(returnDay)
                             revealEditorAction(caption)
-                            waitFor(app.getString(R.string.server_location_place_summary_estimated))
-                            click(caption)
+                            if (args.getString("expectSavedPlaceRhythm") == "true") {
+                                val departure = requireNotNull(period.days.last().firstDeparture)
+                                assertTrue(departure.estimated)
+                                assertEquals(120_000L, departure.toMs - departure.fromMs)
+                                val monday = period.weekdays.single { it.isoDay == 1 }
+                                assertEquals(1, monday.departure.estimatedDays)
+                                assertNull(monday.departure.medianMinute)
+                                click(app.getString(R.string.server_location_rhythm_tab))
+                                waitFor(app.getString(R.string.server_location_rhythm_weekdays))
+                                val window = app.getString(R.string.server_location_rhythm_estimate, "15:06 UTC+02:00 – 15:08 UTC+02:00")
+                                revealEditorAction(window, attempts = 12)
+                                click(window)
+                            } else click(caption)
                             waitFor("$place ·")
                             openSearch()
                             click(app.getString(R.string.server_location_saved_places))

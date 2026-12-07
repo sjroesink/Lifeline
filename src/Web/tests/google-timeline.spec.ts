@@ -489,10 +489,11 @@ test("the day map makes two unnamed stops, their trip and a measurement gap sele
     data: {
       requestId: crypto.randomUUID(),
       installationKey,
-      points: [0, 6].map((minutes, index) => ({
+      points: [[0, 52.013], [2, 52.009], [8, 52.009], [10, 52.013]].map(([minutes, latitude], index) => ({
         ...points[3],
         id: crypto.randomUUID(),
         sessionId: returnSession,
+        latitude,
         observedAt: returnAt + minutes * 60_000,
         receivedAt: returnAt + minutes * 60_000,
         elapsedNanos: (minutes + 1) * 60_000_000_000,
@@ -663,7 +664,14 @@ test("the day map makes two unnamed stops, their trip and a measurement gap sele
   await expect(returnRow).toContainText(labels.locationPlaceSummaryEstimated);
   await expect(returnRow).toContainText(labels.locationDurationMinutes.replace("{value}", "6"));
   await expect(placeSummary.getByText(labels.locationPlaceSummaryDays.replace("{count}", "2"))).toBeVisible();
-  await returnRow.getByRole("button").click();
+  await placeSummary.getByRole("button", { name: labels.locationRhythmTab }).click();
+  const weekdays = placeSummary.getByRole("table", { name: labels.locationRhythmWeekdays });
+  const tuesday = weekdays.getByRole("row").filter({ hasText: "dinsdag" });
+  await expect(tuesday.getByRole("cell").first()).toContainText(labels.locationRhythmSparse);
+  const daily = placeSummary.getByRole("table", { name: labels.locationRhythmDaily });
+  const returnTransitions = daily.getByRole("row").filter({ hasText: /28 okt/ });
+  await expect(returnTransitions.getByRole("button", { name: /Geschat.*09:30.*09:32/ })).toBeVisible();
+  await returnTransitions.getByRole("button", { name: /Geschat.*09:38.*09:40/ }).click();
   await expect(page.getByLabel(labels.timelineDate)).toHaveValue(returnDay);
   await savedSearch.getByRole("button", { name: labels.locationPlaceSummary, exact: true }).click();
   await savedSearch.getByLabel(labels.locationSearchFrom).fill(returnDay);

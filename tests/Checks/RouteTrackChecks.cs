@@ -102,6 +102,7 @@ static class RouteTrackChecks
         await CheckTripMatches(owner, phone, Send, batch.InstallationKey);
         await CheckTravelSummary(owner, phone);
         var savedPlaceReport = await CheckPlaceSummary(owner, phone, Send, batch.InstallationKey);
+        await CheckSavedPlaceRhythm(owner, phone, Send, batch.InstallationKey);
         (await owner.PutAsJsonAsync(permission, new LocationHistoryAccess(false))).EnsureSuccessStatusCode();
         using (var denied = await phone.GetAsync(mobileDay))
             Check(denied.StatusCode == HttpStatusCode.Forbidden && !denied.Headers.Contains("X-Life-Location-Revision"),
@@ -198,6 +199,70 @@ static class RouteTrackChecks
             throw new Exception("Place summaries require an existing place and a bounded range.");
         Console.WriteLine("OK saved place summary clips a DST visit, combines matched evidence, and keeps unknown and erased days distinct");
         return path;
+    }
+
+    static async Task CheckSavedPlaceRhythm(HttpClient owner, HttpClient phone, Func<RouteBatch, Task<JsonElement>> send,
+        string installationKey)
+    {
+        static long At(string instant) => DateTimeOffset.Parse(instant).ToUnixTimeMilliseconds();
+        await ImportTimeline(owner, """
+            {"semanticSegments":[{"startTime":"2025-11-01T23:40:00+01:00","endTime":"2025-11-02T00:00:00+01:00",
+              "visit":{"topCandidate":{"name":"Fixture rhythm anchor","placeId":"fixture-rhythm","placeLocation":{"latLng":"51.2°, 4.2°"}}}}]}
+            """);
+        var anchorDay = new DateOnly(2025, 11, 1);
+        var anchor = (await owner.GetFromJsonAsync<LocationTimelineDay>("location-history/day?day=2025-11-01"))!
+            .Google.Single(row => row.PlaceId == "fixture-rhythm");
+        (await owner.PostAsJsonAsync("location-history/visit-name",
+            new VisitNameEdit(anchorDay, anchor.Id, "Fixture saved rhythm", null, true))).EnsureSuccessStatusCode();
+        var place = (await owner.GetFromJsonAsync<LocationPlaceDirectoryReport>("location-history/places"))!
+            .Places.Single(value => value.Name == "Fixture saved rhythm");
+
+        foreach (var (start, end) in new[]
+        {
+            ("2025-11-02T08:00+01:00", "2025-11-02T08:15+01:00"),
+            ("2025-11-09T23:35+01:00", "2025-11-09T23:55+01:00"),
+            ("2025-11-16T00:01+01:00", "2025-11-16T00:04+01:00"),
+            ("2025-11-23T00:03+01:00", "2025-11-23T00:08+01:00"),
+            ("2025-11-23T15:00+01:00", "2025-11-23T15:15+01:00"),
+        })
+            (await owner.PostAsJsonAsync("location-history/manual-visits", new ManualVisitEdit(Guid.NewGuid(),
+                "Fixture routine visit", At(start), At(end), 51.2, 4.2))).EnsureSuccessStatusCode();
+
+        async Task PhoneStop(string date, params (int Minute, double Latitude)[] points)
+        {
+            var start = At(date);
+            var session = Guid.NewGuid();
+            await send(new RouteBatch(Guid.NewGuid(), installationKey, points.Select(point =>
+                new RouteSample(Guid.NewGuid(), session, start + point.Minute * 60_000L, start + point.Minute * 60_000L,
+                    (point.Minute + 1L) * 60_000_000_000, point.Latitude, 4.2, 4,
+                    "fixture", true, "MOVING", 360, point.Minute == 0, "Europe/Amsterdam", false)).ToArray()));
+        }
+        await PhoneStop("2025-11-03T06:55Z", (0, 51.203), (2, 51.2), (8, 51.2), (10, 51.203));
+        await PhoneStop("2025-11-04T06:55Z", (0, 51.203), (2, 51.2), (8, 51.2));
+
+        var path = $"location-history/place-summary?place={place.Id}&from=2025-11-02&to=2025-11-23";
+        var report = (await owner.GetFromJsonAsync<SavedPlaceSummaryReport>(path))!;
+        var midnight = At("2025-11-02T00:00+01:00");
+        if (report.Days[0].FirstDeparture != new SavedPlaceTransition(anchor.Id, anchorDay, midnight, midnight)
+            || report.Days[1].FirstDeparture is not { Estimated: true } left
+            || left.FromMs != At("2025-11-03T07:03Z") || left.ToMs != At("2025-11-03T07:05Z")
+            || report.Days[1].LastArrival is not { Estimated: true } arrived
+            || arrived.FromMs != At("2025-11-03T06:55Z") || arrived.ToMs != At("2025-11-03T06:57Z")
+            || report.Days[2].FirstDeparture != null || report.Days[2].LastArrival?.Estimated != true
+            || report.Weekdays[0].Departure != new SavedPlaceClockPattern(1, 1)
+            || report.Weekdays[6].Departure != new SavedPlaceClockPattern(4, 0, 2, 1435, 8)
+            || report.Weekdays[6].Arrival != new SavedPlaceClockPattern(4, 0, Dispersed: true))
+            throw new Exception("Saved place transitions use bounded GPS evidence, local midnight and circular weekday times.");
+        using var shared = await phone.GetAsync("/api/mobile/v1/" + path);
+        if (!(await shared.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<SavedPlaceSummaryReport>())!.Weekdays.SequenceEqual(report.Weekdays))
+            throw new Exception("Mobile and web show the same weekday pattern for a saved place.");
+        var erased = new DateOnly(2025, 11, 9);
+        (await owner.PostAsJsonAsync("routes/erase", new RoutePeriod(erased, erased))).EnsureSuccessStatusCode();
+        var after = (await owner.GetFromJsonAsync<SavedPlaceSummaryReport>(path))!;
+        if (after.Weekdays[6].Departure != new SavedPlaceClockPattern(3, 0, 4, 0, 8) ||
+            after.Days.Single(row => row.Day == erased) is not { Erased: true, FirstDeparture: null, LastArrival: null })
+            throw new Exception("An erased day must no longer contribute to place rhythm.");
+        Console.WriteLine("OK saved place rhythm uses the next local midnight, phone transitions, circular weeks, small samples and erasure");
     }
 
     static async Task<string> OfflineRevision(HttpClient phone, string path)

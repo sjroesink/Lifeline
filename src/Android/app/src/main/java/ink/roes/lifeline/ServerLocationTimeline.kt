@@ -442,17 +442,36 @@ internal suspend fun loadServerSavedPlaces(phone: PhoneConnection) = fetchServer
 
 internal data class SavedPlaceDay(val day: LocalDate, val visitId: String?, val visits: Int, val arrivalMs: Long?,
     val departureMs: Long?, val stayMs: Long?, val estimated: Boolean, val unknownEnd: Boolean, val erased: Boolean,
-    val truncated: Boolean, val hasLocationData: Boolean)
+    val truncated: Boolean, val hasLocationData: Boolean, val firstDeparture: SavedPlaceTransition?, val lastArrival: SavedPlaceTransition?)
 
-internal data class SavedPlaceSummary(val zone: ZoneId, val days: List<SavedPlaceDay>)
+internal data class SavedPlaceTransition(val visitId: String, val visitDay: LocalDate, val fromMs: Long, val toMs: Long) {
+    val estimated: Boolean get() = fromMs != toMs
+}
+
+internal data class SavedPlaceClockPattern(val days: Int, val estimatedDays: Int, val medianMinute: Int?,
+    val firstMinute: Int?, val lastMinute: Int?, val dispersed: Boolean)
+internal data class SavedPlaceWeekday(val isoDay: Int, val departure: SavedPlaceClockPattern, val arrival: SavedPlaceClockPattern)
+internal data class SavedPlaceSummary(val zone: ZoneId, val days: List<SavedPlaceDay>, val weekdays: List<SavedPlaceWeekday>)
 
 internal suspend fun loadSavedPlaceSummary(phone: PhoneConnection, place: String, from: LocalDate, to: LocalDate) =
     fetchServerLocation(phone, { origin, token -> MobileApi.locationPlaceSummary(origin, token, place, from, to) }) { body ->
+        fun JSONObject.transition(key: String) = optJSONObject(key)?.let { time ->
+            SavedPlaceTransition(time.getString("visitId"), LocalDate.parse(time.getString("visitDay")),
+                time.getLong("fromMs"), time.getLong("toMs"))
+        }
+        fun JSONObject.pattern(key: String) = getJSONObject(key).let { pattern ->
+            fun minute(name: String) = pattern.optInt(name, -1).takeIf { it in 0 until 1_440 }
+            SavedPlaceClockPattern(pattern.getInt("days"), pattern.getInt("estimatedDays"), minute("medianMinute"),
+                minute("firstMinute"), minute("lastMinute"), pattern.getBoolean("dispersed"))
+        }
         SavedPlaceSummary(ZoneId.of(body.getString("zone")), body.objects("days").map { row ->
             SavedPlaceDay(LocalDate.parse(row.getString("day")), row.text("visitId"), row.getInt("visits"),
                 row.optLong("arrivalMs", -1).takeIf { it >= 0 }, row.optLong("departureMs", -1).takeIf { it >= 0 },
                 row.optLong("stayMs", -1).takeIf { it >= 0 }, row.optBoolean("estimated"), row.optBoolean("unknownEnd"),
-                row.optBoolean("erased"), row.optBoolean("truncated"), row.optBoolean("hasLocationData"))
+                row.optBoolean("erased"), row.optBoolean("truncated"), row.optBoolean("hasLocationData"),
+                row.transition("firstDeparture"), row.transition("lastArrival"))
+        }.toList(), body.objects("weekdays").map { row ->
+            SavedPlaceWeekday(row.getInt("isoDay"), row.pattern("departure"), row.pattern("arrival"))
         }.toList())
     }
 

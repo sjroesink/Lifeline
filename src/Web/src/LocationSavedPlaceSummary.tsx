@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { ownerApi, requireData } from "./data";
 import { locationElapsed } from "./locationHistory";
+import { LocationSavedPlaceRhythm } from "./LocationSavedPlaceRhythm";
 import type { components } from "./owner-api";
 import labels from "./locales/nl.json";
 
@@ -27,6 +28,7 @@ export function LocationSavedPlaceSummary({
   const [report, setReport] = useState<Summary>();
   const [busy, setBusy] = useState(true);
   const [failed, setFailed] = useState(false);
+  const [rhythm, setRhythm] = useState(false);
   const valid = period.from >= minimumDay && period.to <= maximumDay && period.from <= period.to &&
     Date.parse(period.to) - Date.parse(period.from) <= 30 * dayMs;
   useEffect(() => {
@@ -47,6 +49,8 @@ export function LocationSavedPlaceSummary({
     timeZone: report.zone, hour: "2-digit", minute: "2-digit", timeZoneName: "shortOffset",
   });
   const include = report && period.from === query.from && period.to === query.to;
+  const hasRhythm = !!report?.weekdays?.length;
+  const showRhythm = rhythm && hasRhythm;
   return (
     <section aria-label={labels.locationPlaceSummary} className="location-hours">
       <h3>{place.name}</h3>
@@ -69,7 +73,12 @@ export function LocationSavedPlaceSummary({
       {!valid && <p role="status">{labels.locationPlaceSummaryDates}</p>}
       {busy && <p role="status">{labels.locationSearchLoading}</p>}
       {failed && <p role="status">{labels.locationPlaceSummaryFailed}</p>}
-      {include && (
+      {include && hasRhythm && <div className="segments">
+        <button type="button" aria-pressed={!rhythm} onClick={() => setRhythm(false)}>{labels.locationRhythmVisitsTab}</button>
+        <button type="button" aria-pressed={rhythm} onClick={() => setRhythm(true)}>{labels.locationRhythmTab}</button>
+      </div>}
+      {include && showRhythm && <LocationSavedPlaceRhythm report={report} open={open} />}
+      {include && !showRhythm && (
         <>
           <p>{labels.locationPlaceSummaryInfo}</p>
           <p>{labels.locationPlaceSummaryDays.replace("{count}", String(report.days.filter((entry) => Number(entry.visits) > 0).length))}</p>

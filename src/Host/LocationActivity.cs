@@ -3,6 +3,7 @@ using System.Text.Json.Serialization;
 namespace Life;
 
 internal sealed record ActivityCoordinate(double Latitude, double Longitude);
+internal sealed record LocationStopEdge(PhoneLocationPoint Before, PhoneLocationPoint After);
 
 internal sealed record LocationActivityInterval(string Id, string Kind, long StartMs, long EndMs,
     IReadOnlyList<ActivityCoordinate> Path, long? ArrivalAfterMs = null, long? DepartureBeforeMs = null,
@@ -10,7 +11,9 @@ internal sealed record LocationActivityInterval(string Id, string Kind, long Sta
     [property: JsonIgnore] Guid? EndPointId = null, string? ReusedName = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] LocationTravelEstimate? TravelEstimate = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? StartOffsetMinutes = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? EndOffsetMinutes = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? EndOffsetMinutes = null,
+    [property: JsonIgnore] LocationStopEdge? ArrivalEdge = null,
+    [property: JsonIgnore] LocationStopEdge? DepartureEdge = null);
 
 internal static class LocationActivity
 {
@@ -100,7 +103,9 @@ internal static class LocationActivity
                         [Position(best)], first > 0 ? points[first - 1].ObservedAt : null,
                         next < points.Count ? points[next].ObservedAt : null, VisitName: label,
                         ReusedName: LocationPlaceNames.Observed(points, first, last, label, places),
-                        StartOffsetMinutes: Offset(anchor), EndOffsetMinutes: Offset(points[last])));
+                        StartOffsetMinutes: Offset(anchor), EndOffsetMinutes: Offset(points[last]),
+                        ArrivalEdge: first > 0 ? new(points[first - 1], anchor) : null,
+                        DepartureEdge: next < points.Count ? new(points[last], points[next]) : null));
                 tripStart = last;
             }
             first = next;

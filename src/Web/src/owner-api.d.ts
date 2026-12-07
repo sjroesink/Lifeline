@@ -7941,6 +7941,20 @@ export interface components {
             radiusMeters: null | number | string;
             visitId: string;
         };
+        SavedPlaceClockPattern: {
+            /** Format: int32 */
+            days: number | string;
+            /** @default false */
+            dispersed?: boolean;
+            /** Format: int32 */
+            estimatedDays: number | string;
+            /** Format: int32 */
+            firstMinute?: null | number | string;
+            /** Format: int32 */
+            lastMinute?: null | number | string;
+            /** Format: int32 */
+            medianMinute?: null | number | string;
+        };
         SavedPlaceDay: {
             /** Format: int64 */
             arrivalMs: null | number | string;
@@ -7950,7 +7964,9 @@ export interface components {
             departureMs: null | number | string;
             erased: boolean;
             estimated: boolean;
+            firstDeparture: null | components["schemas"]["SavedPlaceTransition"];
             hasLocationData: boolean;
+            lastArrival: null | components["schemas"]["SavedPlaceTransition"];
             /** Format: int64 */
             stayMs: null | number | string;
             truncated: boolean;
@@ -7965,7 +7981,24 @@ export interface components {
             from: string;
             /** Format: date */
             to: string;
+            weekdays: components["schemas"]["SavedPlaceWeekday"][];
             zone: string;
+        };
+        SavedPlaceTransition: {
+            estimated?: boolean;
+            /** Format: int64 */
+            fromMs: number | string;
+            /** Format: int64 */
+            toMs: number | string;
+            /** Format: date */
+            visitDay: string;
+            visitId: string;
+        };
+        SavedPlaceWeekday: {
+            arrival: components["schemas"]["SavedPlaceClockPattern"];
+            departure: components["schemas"]["SavedPlaceClockPattern"];
+            /** Format: int32 */
+            isoDay: number | string;
         };
         ScreenNight: {
             ambiguous: boolean;

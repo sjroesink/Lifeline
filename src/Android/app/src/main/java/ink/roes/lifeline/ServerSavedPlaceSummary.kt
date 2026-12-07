@@ -24,6 +24,7 @@ internal fun ServerSavedPlaceSummary(phone: PhoneConnection, place: SavedLocatio
     var to by remember { mutableStateOf(day) }
     var query by remember { mutableStateOf(from to to) }
     var attempt by remember { mutableIntStateOf(0) }
+    var rhythm by remember { mutableStateOf(false) }
     var state by remember { mutableStateOf<ServerLocationState<SavedPlaceSummary>>(ServerLocationState.Loading) }
     val valid = from >= minimumSummaryDay && to.year <= 9998 && to.toEpochDay() - from.toEpochDay() in 0L..30L
     LaunchedEffect(query, attempt, place.id) {
@@ -53,12 +54,22 @@ internal fun ServerSavedPlaceSummary(phone: PhoneConnection, place: SavedLocatio
                     ServerLocationState.Loading -> LinearProgressIndicator(Modifier.fillMaxWidth())
                     is ServerLocationState.Data -> if (query == (from to to)) {
                         val report = current.report
-                        Text(stringResource(R.string.server_location_place_summary_days, report.days.count { it.visits > 0 }),
-                            style = MaterialTheme.typography.titleSmall)
-                        Text(stringResource(R.string.server_location_place_summary_detail), style = MaterialTheme.typography.bodySmall)
-                        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 260.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            items(report.days, key = { it.day.toString() }) { row ->
-                                SavedPlaceDayCard(row, report.zone, place.name, onOpen)
+                        if (report.weekdays.isNotEmpty()) SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                            listOf(R.string.server_location_rhythm_visits_tab, R.string.server_location_rhythm_tab).forEachIndexed { index, label ->
+                                SegmentedButton(selected = rhythm == (index == 1), onClick = { rhythm = index == 1 },
+                                    shape = SegmentedButtonDefaults.itemShape(index, 2)) { Text(stringResource(label)) }
+                            }
+                        }
+                        if (rhythm && report.weekdays.isNotEmpty()) {
+                            ServerSavedPlaceRhythm(report, place.name, onOpen)
+                        } else {
+                            Text(stringResource(R.string.server_location_place_summary_days, report.days.count { it.visits > 0 }),
+                                style = MaterialTheme.typography.titleSmall)
+                            Text(stringResource(R.string.server_location_place_summary_detail), style = MaterialTheme.typography.bodySmall)
+                            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 260.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                items(report.days, key = { it.day.toString() }) { row ->
+                                    SavedPlaceDayCard(row, report.zone, place.name, onOpen)
+                                }
                             }
                         }
                     }
