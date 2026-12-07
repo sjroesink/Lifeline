@@ -28,6 +28,7 @@ internal sealed record LocationTimelineDay(DateOnly Day, string Zone, bool Local
     public bool HasTripSearch => true;
     public bool HasSavedPlaces => true;
     public bool HasSavedPlaceRadius => true;
+    public bool HasSavedPlaceSummary => true;
 }
 
 internal static class LocationTimeline
@@ -45,6 +46,7 @@ internal static class LocationTimeline
         LocationCalendar.Map(api);
         LocationSearch.Map(api);
         LocationPlaceDirectory.Map(api);
+        LocationPlaceSummary.Map(api);
         LocationTripSearch.Map(api);
         LocationVisitNames.Map(api);
         LocationTripModes.Map(api);
@@ -59,6 +61,7 @@ internal static class LocationTimeline
         LocationCalendar.MapMobile(mobile);
         LocationSearch.MapMobile(mobile);
         LocationPlaceDirectory.MapMobile(mobile);
+        LocationPlaceSummary.MapMobile(mobile);
         LocationTripSearch.MapMobile(mobile);
         LocationVisitNames.MapMobile(mobile);
         LocationTripModes.MapMobile(mobile);
@@ -150,12 +153,16 @@ internal static class LocationTimeline
     }
 
     internal static async Task<IReadOnlyList<LocationActivityInterval>> ReadPhoneStops(DateOnly day, TimeZoneInfo zone,
+        IReadOnlyList<ReusablePlaceName> places, NpgsqlConnection c, NpgsqlTransaction tx, CancellationToken ct) =>
+        (await ReadPhoneStopEvidence(day, zone, places, c, tx, ct)).Stops;
+
+    internal static async Task<(IReadOnlyList<LocationActivityInterval> Stops, bool Truncated)> ReadPhoneStopEvidence(DateOnly day, TimeZoneInfo zone,
         IReadOnlyList<ReusablePlaceName> places, NpgsqlConnection c, NpgsqlTransaction tx, CancellationToken ct)
     {
         var (start, end) = RouteTracks.Bounds(day, day, zone);
         var (phones, truncated) = await ReadPhones(start, end, c, tx, ct);
         var names = await LocationVisitNames.PhoneNames(start - ContextMs, end + ContextMs, c, tx, ct);
-        return LocationActivity.Infer(truncated ? [] : phones, names, [], start, end, places, includeTravel: false);
+        return (LocationActivity.Infer(truncated ? [] : phones, names, [], start, end, places, includeTravel: false), truncated);
     }
 
     internal static async Task<(IReadOnlyList<LocationActivityInterval> Trips, bool Truncated)> ReadPhoneTrips(DateOnly day,

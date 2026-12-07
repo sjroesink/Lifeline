@@ -60,6 +60,7 @@ export function LocationTimeline({
       <LocationCalendar day={day} revision={historyRevision} chooseDay={openDay} />
       <LocationSearch
         key={historyRevision}
+        day={day}
         open={openVisit}
         map={searchMap?.day === day ? searchMap : undefined}
       />

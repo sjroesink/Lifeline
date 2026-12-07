@@ -36,7 +36,7 @@ private val radiusLabels = mapOf(100 to R.string.server_location_search_radius_1
 
 @Composable
 internal fun ServerPlaceSearch(phone: PhoneConnection, day: LocalDate, selectedPin: HistoryCoordinate?, map: PlaceSearchMap?,
-    hasSavedPlaces: Boolean,
+    hasSavedPlaces: Boolean, hasSavedPlaceSummary: Boolean,
     onOpen: (PlaceSearchMatch) -> Unit,
     onDismiss: () -> Unit, onAccessLost: (ServerLocationState<Nothing>) -> Unit) {
     val focus = LocalFocusManager.current
@@ -49,6 +49,7 @@ internal fun ServerPlaceSearch(phone: PhoneConnection, day: LocalDate, selectedP
     var choosingRadius by remember { mutableStateOf(false) }
     var choosingPlace by remember { mutableStateOf(false) }
     var savedPlace by remember { mutableStateOf<SavedLocationPlace?>(null) }
+    var showingSummary by remember { mutableStateOf(false) }
     val pin = pickedPoint ?: selectedPin
     val near = pin.takeIf { usePin && savedPlace == null }
     var from by remember { mutableStateOf<LocalDate?>(null) }
@@ -114,6 +115,12 @@ internal fun ServerPlaceSearch(phone: PhoneConnection, day: LocalDate, selectedP
         return
     }
 
+    val activePlace = savedPlace
+    if (showingSummary && activePlace != null) {
+        ServerSavedPlaceSummary(phone, activePlace, day, onOpen, onDismiss = { showingSummary = false }, onAccessLost = onAccessLost)
+        return
+    }
+
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.server_location_search)) },
@@ -133,6 +140,9 @@ internal fun ServerPlaceSearch(phone: PhoneConnection, day: LocalDate, selectedP
                     }
                     TextButton(onClick = { onOpen(PlaceSearchMatch(place.visitId, place.name, place.day, 0)) }) {
                         Text(stringResource(R.string.server_location_saved_place_origin))
+                    }
+                    if (hasSavedPlaceSummary) TextButton(onClick = { focus.clearFocus(); showingSummary = true }, enabled = !busy) {
+                        Text(stringResource(R.string.server_location_place_summary))
                     }
                 }
                 if (savedPlace == null && map != null) TextButton(onClick = { focus.clearFocus(); picking = true }, enabled = !busy) {

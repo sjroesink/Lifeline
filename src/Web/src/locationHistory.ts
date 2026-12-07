@@ -133,7 +133,7 @@ function sourceTime(ms: number, offset: number, seconds = false) {
   return `${sourceDate.format(wallTime)}, ${clock.format(wallTime)} UTC${offsetSuffix(offset)}`;
 }
 
-function elapsed(ms: number) {
+export function locationElapsed(ms: number) {
   const seconds = Math.floor(ms / 1000);
   if (ms > 0 && seconds === 0) return labels.locationDurationSubsecond;
   if (seconds < 60)
@@ -174,7 +174,7 @@ export function locationItemDetails(
     details.push(labels.locationDepartureUnknown);
   else if (durationLabel && item.end >= item.start)
     details.push(
-      durationLabel.replace("{duration}", elapsed(item.end - item.start)),
+      durationLabel.replace("{duration}", locationElapsed(item.end - item.start)),
     );
   if (item.manualTrip) {
     const mode = correctedModes.get(item.manualTrip.mode ?? "");

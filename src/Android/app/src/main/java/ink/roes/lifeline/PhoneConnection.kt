@@ -119,6 +119,8 @@ internal object MobileApi {
     fun locationSearch(origin: String, token: String, criteria: JSONObject) =
         request(origin, "location-history/search?fullHistory=true&includeManual=true", criteria, token, 512 * 1024)
     fun locationPlaces(origin: String, token: String) = request(origin, "location-history/places", null, token, 2 * 1024 * 1024)
+    fun locationPlaceSummary(origin: String, token: String, place: String, from: java.time.LocalDate, to: java.time.LocalDate) =
+        request(origin, "location-history/place-summary?place=${android.net.Uri.encode(place)}&from=$from&to=$to", null, token, 24 * 1024)
     fun tripSearch(origin: String, token: String, criteria: JSONObject) =
         request(origin, "location-history/trips/search", criteria, token, 32 * 1024)
     fun eraseManualLocation(origin: String, token: String, version: ManualLocationVersion) =

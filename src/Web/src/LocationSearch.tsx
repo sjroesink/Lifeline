@@ -10,6 +10,7 @@ import {
 import { ownerApi, requireData, writeHeaders } from "./data";
 import type { components } from "./owner-api";
 import type { Coordinate, LocationItem } from "./locationHistory";
+import { LocationSavedPlaceSummary } from "./LocationSavedPlaceSummary";
 import labels from "./locales/nl.json";
 
 type SearchQuery = components["schemas"]["LocationSearchQuery"];
@@ -28,9 +29,11 @@ export type PlaceSearchMap = {
 
 export function LocationSearch({
   open,
+  day,
   map,
 }: {
   open: (match: Pick<PlaceMatch, "id" | "day">) => void;
+  day: string;
   map?: PlaceSearchMap;
 }) {
   const [term, setTerm] = useState("");
@@ -42,6 +45,7 @@ export function LocationSearch({
   const [savedPlaces, setSavedPlaces] = useState<SavedPlace[]>();
   const [placeError, setPlaceError] = useState(false);
   const [savedPlace, setSavedPlace] = useState<SavedPlace>();
+  const [showSummary, setShowSummary] = useState(false);
   const pin = map && (pickedPoint ?? map.pin);
   const near = usePin && !savedPlace ? pin : undefined;
   const selected = map?.selected;
@@ -174,6 +178,7 @@ export function LocationSearch({
                       <li className="location-item" key={place.id}>
                         <button type="button" className="location-item-body" onClick={() => {
                           setSavedPlace(place);
+                          setShowSummary(false);
                           setChoosingPlace(false);
                           setReport(undefined);
                         }}>
@@ -191,9 +196,13 @@ export function LocationSearch({
               <p>{labels.locationSavedPlaceRadiusValue.replace("{meters}", String(savedPlace.radiusMeters))}</p>}
             <button type="button" disabled={busy} onClick={() => {
               setSavedPlace(undefined);
+              setShowSummary(false);
               setReport(undefined);
             }}>{labels.locationSavedPlaceClear}</button>{" "}
             <button type="button" onClick={() => open({ id: savedPlace.visitId, day: savedPlace.day })}>{labels.locationSavedPlaceOrigin}</button>
+            {" "}<button type="button" aria-expanded={showSummary} onClick={() => setShowSummary(!showSummary)}>
+              {labels.locationPlaceSummary}
+            </button>
           </div>}
           {!savedPlace && map && (
             <button
@@ -279,6 +288,9 @@ export function LocationSearch({
               )
             : labels.locationRecognizedVisitSearchHint}
         </p>
+      )}
+      {!picking && savedPlace && showSummary && (
+        <LocationSavedPlaceSummary key={savedPlace.id} place={savedPlace} day={day} open={open} />
       )}
       {error && <p role="status">{error}</p>}
       {busy && <p role="status">{labels.locationSearchLoading}</p>}

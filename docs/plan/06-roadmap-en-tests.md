@@ -157,6 +157,8 @@ Via **Beheer → Gekoppelde telefoons** kan de eigenaar een telefoon afzonderlij
 
 **OpenStreetMap-voorstellen.** Via **Plek aanpassen** kan de eigenaar op web en Android tot vijf benoemde OSM-punten binnen 150 meter van de oorspronkelijke bezoekpositie bekijken. De browser leest daarvoor tegels uit de lokale Protomaps-kaart. Android leest de geïnstalleerde Mapsforge-regiokaart op het toestel. De eigenaar kiest een voorstel, controleert de kaartpin en kan ook de naam overnemen. Op Android vraagt het opslaan een verbinding met de eigen Lifeline-server. Beide wijzigingen worden in dezelfde revisie bewaard. Web en Android tonen daarna de gekozen pin en de oorspronkelijke positie.
 
+**Bezoeken per dag.** Bij een bewaarde plek kan de eigenaar op web en Android maximaal 31 dagen vergelijken. Het rapport toont de eerste geregistreerde aankomst, het laatste geregistreerde vertrek en de geregistreerde verblijfsduur per dag. Overlappende tijd telt eenmaal en loopt over middernacht door op de volgende kalenderdag. Geschatte telefoonstops, onbekend vertrek, gewiste periodes en dagen zonder locatiegegevens blijven zichtbaar. Een bezoekdag opent de bijbehorende kaart.
+
 ### Google-gegevens exporteren en importeren
 
 **Importeren vanuit Android.** Open **Activiteit → Routes → Lifeline-server → Google-import** en selecteer de export. De native app stuurt het gekozen bestand via HTTPS naar de gekoppelde Lifeline-server. Controleer periode, aantallen en eventuele overlap voordat je bevestigt. De bevestiging geldt voor exact het bestand uit de voorvertoning. De eigenaar kan het aparte recht **Google Maps-tijdlijn laten importeren** per telefoon aanzetten onder **Beheer → Gekoppelde telefoons**. Het recht vervalt bij het intrekken van leesrecht.

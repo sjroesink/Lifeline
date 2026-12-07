@@ -86,6 +86,7 @@
 .location-calendar .phone { background: #176451; }
 .location-calendar .manual { background: #8a671b; }
 .location-selection-detail { display: block; font-size: .85em; }
+.location-place-table { overflow-x: auto; }
 .google-coverage-table { max-width: 100%; overflow-x: auto; }
 .google-conflicts ul { display: grid; gap: .5rem; padding-left: 1.3rem; }
 .google-conflicts li span, .google-conflicts li small { display: block; }

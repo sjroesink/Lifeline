@@ -460,6 +460,8 @@ In the web **Locatietijdlijn**, select **Locatiedag downloaden als GeoJSON** to 
 
 Under **Plek zoeken → Bewaarde plekken**, choose a place whose name was saved for reuse. The search includes earlier Google visits with the same place ID. If the saved place has a map position, the search also includes visits without a Google place ID whose displayed pin falls within the configured radius. You can limit the dates, open a matching visit, or open the original visit to edit the saved name and radius. This works on the web and in the Android server timeline.
 
+Choose **Bezoeken per dag** for a saved place to review up to 31 calendar days on the web or Android. The overview lists visit days, first recorded arrival, last recorded departure and the combined recorded stay within each day. Overlapping records are counted once. Overnight stays are split at midnight in the installation time zone, including clock changes. The rows mark estimated phone stops, unknown departure times, erasures and days with no location evidence. Select a visit day to open the corresponding entry on the map.
+
 ### View the shared location timeline on Android
 
 In the web app, open **Beheer → Gekoppelde telefoons** and enable **Locatiegeschiedenis laten lezen** for the paired phone. This gives that phone read access to imported Google visits and routes and synchronized tracks from all phones. You can turn it off independently of pairing and uploads. The permission is disabled for new and existing devices until you enable it.

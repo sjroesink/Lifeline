@@ -62,7 +62,7 @@ internal static class LocationCalendar
         return await ReadWindows(bounds, connection, tx, ct);
     }
 
-    static async Task<IReadOnlyList<LocationHourPresence>> ReadWindows(
+    internal static async Task<IReadOnlyList<LocationHourPresence>> ReadWindows(
         IReadOnlyList<(long Start, long End)> bounds, NpgsqlConnection connection, NpgsqlTransaction? tx, CancellationToken ct)
     {
         var windows = await connection.QueryAsync<LocationHourPresence>(new CommandDefinition($"""

@@ -553,6 +553,19 @@ class ServerLocationMapTest {
                                 as ServerLocationState.Data).report.visits
                         }
                         assertTrue(visits.any { it.name == place && it.day == returnDay })
+                        if (args.getString("expectSavedPlaceSummary") == "true") {
+                            assertTrue(report.hasSavedPlaceSummary)
+                            click(app.getString(R.string.server_location_place_summary))
+                            waitFor(app.getString(R.string.server_location_place_summary_days, 1))
+                            val caption = DateTimeFormatter.ofPattern("EEE d MMM", Locale.forLanguageTag("nl")).format(returnDay)
+                            revealEditorAction(caption)
+                            waitFor(app.getString(R.string.server_location_place_summary_estimated))
+                            click(caption)
+                            waitFor("$place ·")
+                            openSearch()
+                            click(app.getString(R.string.server_location_saved_places))
+                            click(place)
+                        }
                         click(app.getString(R.string.server_location_saved_place_origin))
                         waitFor(saved.day.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)))
                         waitFor("$place ·")

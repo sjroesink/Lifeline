@@ -97,6 +97,7 @@ static class RouteTrackChecks
         await CheckRepeatedLocationHours(owner, phone, Send, batch.InstallationKey);
         await CheckActivity(owner, phone, Send, batch.InstallationKey, writePermission, correctionPermission);
         await CheckTripMatches(owner, phone, Send, batch.InstallationKey);
+        var savedPlaceReport = await CheckPlaceSummary(owner, phone, Send, batch.InstallationKey);
         (await owner.PutAsJsonAsync(permission, new LocationHistoryAccess(false))).EnsureSuccessStatusCode();
         using (var denied = await phone.GetAsync(mobileDay))
             Check(denied.StatusCode == HttpStatusCode.Forbidden && !denied.Headers.Contains("X-Life-Location-Revision"),
@@ -107,6 +108,8 @@ static class RouteTrackChecks
             "Revoked devices cannot find location information through search.");
         Check((await phone.GetAsync(mobilePlaces)).StatusCode == HttpStatusCode.Forbidden,
             "Revoked devices cannot read saved places.");
+        Check((await phone.GetAsync("/api/mobile/v1/" + savedPlaceReport)).StatusCode == HttpStatusCode.Forbidden,
+            "Revoked devices cannot read the saved place period overview.");
         (await owner.PutAsJsonAsync(permission, new LocationHistoryAccess(true))).EnsureSuccessStatusCode();
         var reenabled = (await phone.GetFromJsonAsync<LocationTimelineDay>(mobileDay))!;
         Check(!reenabled.CanEditVisitNames && !reenabled.CanEditLocationCorrections,
@@ -132,6 +135,63 @@ static class RouteTrackChecks
         XNamespace ns = "http://www.topografix.com/GPX/1/1";
         Check(gpx.Descendants(ns+"trkseg").Count()==2 && gpx.Descendants(ns+"trkpt").Count()==2,
             "GPX preserves both retained fixes and breaks the segment across a deletion.");
+    }
+
+    static async Task<string> CheckPlaceSummary(HttpClient owner, HttpClient phone, Func<RouteBatch, Task<JsonElement>> send,
+        string installationKey)
+    {
+        const string fixture = """
+            {"semanticSegments":[
+              {"startTime":"2025-10-25T21:50:00Z","endTime":"2025-10-26T01:10:00Z","visit":{"topCandidate":{
+                "name":"Fixture overnight place","placeId":"fixture-overview-a","placeLocation":{"latLng":"51.1°, 4.1°"}}}},
+              {"startTime":"2025-10-26T09:00:00Z","endTime":"2025-10-26T09:12:00Z","visit":{"topCandidate":{
+                "name":"Fixture daytime return","placeId":"fixture-overview-a","placeLocation":{"latLng":"51.1°, 4.1°"}}}},
+              {"startTime":"2025-10-26T13:00:00Z","endTime":"2025-10-26T13:20:00Z","visit":{"topCandidate":{
+                "name":"Fixture other identity","placeId":"fixture-overview-b","placeLocation":{"latLng":"51.1°, 4.1°"}}}},
+              {"startTime":"2025-10-27T09:00:00Z","endTime":"2025-10-27T09:20:00Z","visit":{"topCandidate":{
+                "name":"Fixture erased visit","placeId":"fixture-overview-a","placeLocation":{"latLng":"51.1°, 4.1°"}}}}
+            ]}
+            """;
+        long At(string utc) => DateTimeOffset.Parse(utc).ToUnixTimeMilliseconds();
+        var bytes = System.Text.Encoding.UTF8.GetBytes(fixture);
+        var preview = await GoogleTimelineDeviceChecks.Upload(owner, "preview", bytes);
+        await GoogleTimelineDeviceChecks.Upload(owner, "import", bytes, preview.Digest);
+        var original = (await owner.GetFromJsonAsync<LocationTimelineDay>("location-history/day?day=2025-10-25"))!
+            .Google.Single(row => row.PlaceId == "fixture-overview-a");
+        (await owner.PostAsJsonAsync("location-history/visit-name",
+            new VisitNameEdit(new(2025, 10, 25), original.Id, "Fixture place summary", null, true))).EnsureSuccessStatusCode();
+        var saved = (await owner.GetFromJsonAsync<LocationPlaceDirectoryReport>("location-history/places"))!
+            .Places.Single(place => place.Name == "Fixture place summary");
+        var session = Guid.NewGuid();
+        var time = At("2025-10-26T09:00:00Z");
+        await send(new RouteBatch(Guid.NewGuid(), installationKey, new[] { 0, 6, 12 }.Select(minutes =>
+            new RouteSample(Guid.NewGuid(), session, time + minutes * 60_000, time + minutes * 60_000,
+                (minutes + 1L) * 60_000_000_000, 51.1, 4.1, 4, "test", true, "MOVING", 360, false, "Europe/Amsterdam", false)).ToArray()));
+        (await owner.PostAsJsonAsync("location-history/manual-visits", new ManualVisitEdit(Guid.NewGuid(),
+            "Fixture overlapping note", time + 180_000, time + 480_000, 51.1, 4.1))).EnsureSuccessStatusCode();
+        (await owner.PostAsJsonAsync("location-history/manual-visits", new ManualVisitEdit(Guid.NewGuid(),
+            "Fixture unknown departure", time + 3_600_000, time + 3_600_000, 51.1, 4.1))).EnsureSuccessStatusCode();
+        (await owner.PostAsJsonAsync("routes/erase",
+            new RoutePeriod(new(2025, 10, 27), new(2025, 10, 27)))).EnsureSuccessStatusCode();
+        var path = $"location-history/place-summary?place={saved.Id}&from=2025-10-25&to=2025-10-28";
+        var report = (await owner.GetFromJsonAsync<SavedPlaceSummaryReport>(path))!;
+        if (report.Zone != "Europe/Amsterdam" || report.Days.Count != 4 ||
+            report.Days[0] is not { Visits: 1, StayMs: 600_000, DepartureMs: null } ||
+            report.Days[0].ArrivalMs != At("2025-10-25T21:50:00Z") ||
+            report.Days[1] is not { Visits: 3, StayMs: 12_120_000, UnknownEnd: true, Estimated: false } ||
+            report.Days[1].ArrivalMs != time || report.Days[1].DepartureMs != time + 720_000 ||
+            report.Days[2] is not { Visits: 0, Erased: true, StayMs: null } ||
+            report.Days[3] is not { Visits: 0, HasLocationData: false, StayMs: null })
+            throw new Exception("Saved place summaries split the DST night, combine overlapping evidence and distinguish unknown and erased days.");
+        using var mobile = await phone.GetAsync("/api/mobile/v1/" + path);
+        if (mobile.Headers.CacheControl?.NoStore != true ||
+            !(await mobile.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<SavedPlaceSummaryReport>())!.Days.SequenceEqual(report.Days))
+            throw new Exception("A paired phone uses the same private saved place summary as the web.");
+        if ((await owner.GetAsync(path.Replace("2025-10-28", "2025-12-01"))).StatusCode != HttpStatusCode.BadRequest ||
+            (await owner.GetAsync(path.Replace(saved.Id.ToString(), Guid.NewGuid().ToString()))).StatusCode != HttpStatusCode.NotFound)
+            throw new Exception("Place summaries require an existing place and a bounded range.");
+        Console.WriteLine("OK saved place summary clips a DST visit, combines matched evidence, and keeps unknown and erased days distinct");
+        return path;
     }
 
     static async Task<string> OfflineRevision(HttpClient phone, string path)

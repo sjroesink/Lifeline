@@ -637,6 +637,18 @@ test("the day map makes two unnamed stops, their trip and a measurement gap sele
   await savedSearch.getByRole("region", { name: labels.locationSavedPlaces })
     .getByRole("button", { name: new RegExp(place) }).click();
   await expect(savedSearch.getByText(labels.locationSavedPlaceRadiusValue.replace("{meters}", "180"))).toBeVisible();
+  await savedSearch.getByRole("button", { name: labels.locationPlaceSummary, exact: true }).click();
+  const placeSummary = savedSearch.getByRole("region", { name: labels.locationPlaceSummary });
+  await placeSummary.getByLabel(labels.locationSearchFrom).fill(day);
+  await placeSummary.getByLabel(labels.locationSearchTo).fill(returnDay);
+  await placeSummary.getByRole("button", { name: labels.locationPlaceSummaryShow }).click();
+  const returnRow = placeSummary.getByRole("row").filter({ hasText: /28 okt/ });
+  await expect(returnRow).toContainText(labels.locationPlaceSummaryEstimated);
+  await expect(returnRow).toContainText(labels.locationDurationMinutes.replace("{value}", "6"));
+  await expect(placeSummary.getByText(labels.locationPlaceSummaryDays.replace("{count}", "2"))).toBeVisible();
+  await returnRow.getByRole("button").click();
+  await expect(page.getByLabel(labels.timelineDate)).toHaveValue(returnDay);
+  await savedSearch.getByRole("button", { name: labels.locationPlaceSummary, exact: true }).click();
   await savedSearch.getByLabel(labels.locationSearchFrom).fill(returnDay);
   await savedSearch.getByLabel(labels.locationSearchTo).fill(returnDay);
   await savedSearch.getByRole("button", { name: labels.locationSearchSubmit, exact: true }).click();

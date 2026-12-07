@@ -308,12 +308,12 @@ internal static class GoogleTimelineImport
     }
 
     internal static async Task<GoogleTimelineDay> ReadDay(DateOnly day, TimeZoneInfo zone, long start, long end,
-        NpgsqlConnection connection, NpgsqlTransaction? tx, CancellationToken ct, string? focus = null)
+        NpgsqlConnection connection, NpgsqlTransaction? tx, CancellationToken ct, string? focus = null, bool visitsOnly = false)
     {
         const string sql = $"""
             WITH in_scope AS ({ScopedRecords}), within_day AS MATERIALIZED (
                 SELECT *,lag(start_ms) OVER (PARTITION BY track_id ORDER BY start_ms,id) AS previous
-                FROM in_scope
+                FROM in_scope WHERE NOT @visitsOnly OR kind='visit'
             ) SELECT row_to_json(day_record)::text FROM (
                 SELECT v.id,kind,v.start_ms AS "startMs",v.end_ms AS "endMs",
                     start_offset_minutes AS "startOffsetMinutes",end_offset_minutes AS "endOffsetMinutes",
@@ -341,7 +341,7 @@ internal static class GoogleTimelineImport
             ) day_record
             """;
         var rows = (await connection.QueryAsync<string>(new CommandDefinition(sql,
-            new { start, end, focus, limit = MaxDayRows + 1 }, tx, cancellationToken: ct))).AsList();
+            new { start, end, focus, visitsOnly, limit = MaxDayRows + 1 }, tx, cancellationToken: ct))).AsList();
         return new(day, zone.Id, rows.Take(MaxDayRows)
             .Select(row => JsonSerializer.Deserialize<GoogleTimelineRecord>(row, Database.Json)!).ToArray(), rows.Count > MaxDayRows);
     }

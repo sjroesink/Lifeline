@@ -4389,6 +4389,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/location-history/place-summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query: {
+                    from: string;
+                    place: string;
+                    to: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SavedPlaceSummaryReport"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Owner sign-in required. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/location-history/places": {
         parameters: {
             query?: never;
@@ -7346,6 +7406,7 @@ export interface components {
             hasNearbyVisitSearchRadius?: boolean;
             hasSavedPlaceRadius?: boolean;
             hasSavedPlaces?: boolean;
+            hasSavedPlaceSummary?: boolean;
             hasTripSearch?: boolean;
             hours?: null | components["schemas"]["LocationHourPresence"][];
             localBasemap: boolean;
@@ -7722,6 +7783,32 @@ export interface components {
             /** Format: int32 */
             radiusMeters: null | number | string;
             visitId: string;
+        };
+        SavedPlaceDay: {
+            /** Format: int64 */
+            arrivalMs: null | number | string;
+            /** Format: date */
+            day: string;
+            /** Format: int64 */
+            departureMs: null | number | string;
+            erased: boolean;
+            estimated: boolean;
+            hasLocationData: boolean;
+            /** Format: int64 */
+            stayMs: null | number | string;
+            truncated: boolean;
+            unknownEnd: boolean;
+            visitId: null | string;
+            /** Format: int32 */
+            visits: number | string;
+        };
+        SavedPlaceSummaryReport: {
+            days: components["schemas"]["SavedPlaceDay"][];
+            /** Format: date */
+            from: string;
+            /** Format: date */
+            to: string;
+            zone: string;
         };
         ScreenNight: {
             ambiguous: boolean;

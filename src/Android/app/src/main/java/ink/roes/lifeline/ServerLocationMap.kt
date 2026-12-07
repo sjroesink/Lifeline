@@ -192,7 +192,8 @@ internal fun ColumnScope.ServerLocationMap(
                         report.hasNearbyVisitSearchRadius)
                 }
             }
-            ServerPlaceSearch(phone, day, searchPin, searchMap, current.report.hasSavedPlaces, onOpen = ::openResult,
+            ServerPlaceSearch(phone, day, searchPin, searchMap, current.report.hasSavedPlaces, current.report.hasSavedPlaceSummary,
+                onOpen = ::openResult,
                 onDismiss = { search = null }, onAccessLost = ::accessLost)
         }
         if (online && search == LocationSearchType.TRIP) ServerTripSearch(phone, day, onOpen = ::openResult,

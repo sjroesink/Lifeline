@@ -141,6 +141,7 @@ internal data class ServerLocationDay(
     val offlineSaved: Boolean = false,
     val hasSavedPlaceRadius: Boolean = false,
     val canSaveVisitNameWithPosition: Boolean = false,
+    val hasSavedPlaceSummary: Boolean = false,
 ) {
     fun canManage(kind: ManualLocationKind) = when (kind) {
         ManualLocationKind.VISIT -> canManageManualVisits
@@ -304,7 +305,8 @@ internal data class ServerLocationDay(
                     val phone = row.text("phoneTripId") ?: return@mapNotNull null
                     TripMatch(google, phone)
                 }.toList(), hasSavedPlaceRadius = body.optBoolean("hasSavedPlaceRadius"),
-                canSaveVisitNameWithPosition = body.optBoolean("canSaveVisitNameWithPosition"))
+                canSaveVisitNameWithPosition = body.optBoolean("canSaveVisitNameWithPosition"),
+                hasSavedPlaceSummary = body.optBoolean("hasSavedPlaceSummary"))
         }
 
         private data class TrackSample(val kind: HistoryKind, val at: Long, val point: HistoryCoordinate, val gap: Boolean)
@@ -435,6 +437,22 @@ internal suspend fun loadServerSavedPlaces(phone: PhoneConnection) = fetchServer
             LocalDate.parse(row.getString("day")), row.optInt("radiusMeters").takeIf { it in savedPlaceRadiusRange })
     }.toList()
 }
+
+internal data class SavedPlaceDay(val day: LocalDate, val visitId: String?, val visits: Int, val arrivalMs: Long?,
+    val departureMs: Long?, val stayMs: Long?, val estimated: Boolean, val unknownEnd: Boolean, val erased: Boolean,
+    val truncated: Boolean, val hasLocationData: Boolean)
+
+internal data class SavedPlaceSummary(val zone: ZoneId, val days: List<SavedPlaceDay>)
+
+internal suspend fun loadSavedPlaceSummary(phone: PhoneConnection, place: String, from: LocalDate, to: LocalDate) =
+    fetchServerLocation(phone, { origin, token -> MobileApi.locationPlaceSummary(origin, token, place, from, to) }) { body ->
+        SavedPlaceSummary(ZoneId.of(body.getString("zone")), body.objects("days").map { row ->
+            SavedPlaceDay(LocalDate.parse(row.getString("day")), row.text("visitId"), row.getInt("visits"),
+                row.optLong("arrivalMs", -1).takeIf { it >= 0 }, row.optLong("departureMs", -1).takeIf { it >= 0 },
+                row.optLong("stayMs", -1).takeIf { it >= 0 }, row.optBoolean("estimated"), row.optBoolean("unknownEnd"),
+                row.optBoolean("erased"), row.optBoolean("truncated"), row.optBoolean("hasLocationData"))
+        }.toList())
+    }
 
 internal data class TripSearchCriteria(val term: String?, val from: LocalDate?, val to: LocalDate?, val mode: String?, val source: String?)
 
