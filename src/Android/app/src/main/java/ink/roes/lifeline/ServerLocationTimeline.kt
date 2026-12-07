@@ -125,6 +125,7 @@ internal data class ServerLocationDay(
     val hasTripSearch: Boolean,
     val hasSavedPlaces: Boolean,
     val visitMatches: List<VisitMatch> = emptyList(),
+    val tripMatches: List<TripMatch> = emptyList(),
 ) {
     fun canManage(kind: ManualLocationKind) = when (kind) {
         ManualLocationKind.VISIT -> canManageManualVisits
@@ -134,12 +135,14 @@ internal data class ServerLocationDay(
     fun timelineGroups(): List<List<HistoryItem>> {
         val byId = intervals.associateBy { it.id }
         val peers = mutableMapOf<String, HistoryItem>()
-        for (match in visitMatches) {
-            val google = byId["visit-${match.googleVisitId}"]?.takeIf { it.kind == HistoryKind.VISIT } ?: continue
-            val phone = byId[match.phoneStopId]?.takeIf { it.kind == HistoryKind.PHONE_STOP } ?: continue
+        fun pair(googleId: String, phoneId: String, googleKind: HistoryKind, phoneKind: HistoryKind) {
+            val google = byId[googleId]?.takeIf { it.kind == googleKind } ?: return
+            val phone = byId[phoneId]?.takeIf { it.kind == phoneKind } ?: return
             peers[google.id] = phone
             peers[phone.id] = google
         }
+        for (match in visitMatches) pair("visit-${match.googleVisitId}", match.phoneStopId, HistoryKind.VISIT, HistoryKind.PHONE_STOP)
+        for (match in tripMatches) pair("trip-${match.googleTripId}", match.phoneTripId, HistoryKind.TRIP, HistoryKind.PHONE_TRIP)
         val included = mutableSetOf<String>()
         return intervals.mapNotNull { item ->
             if (!included.add(item.id)) return@mapNotNull null
@@ -149,6 +152,7 @@ internal data class ServerLocationDay(
     }
 
     data class VisitMatch(val googleVisitId: String, val phoneStopId: String)
+    data class TripMatch(val googleTripId: String, val phoneTripId: String)
 
     companion object {
         fun read(day: LocalDate, body: JSONObject): ServerLocationDay {
@@ -280,6 +284,10 @@ internal data class ServerLocationDay(
                     val google = row.text("googleVisitId") ?: return@mapNotNull null
                     val phone = row.text("phoneStopId") ?: return@mapNotNull null
                     VisitMatch(google, phone)
+                }.toList(), body.objects("tripMatches").mapNotNull { row ->
+                    val google = row.text("googleTripId") ?: return@mapNotNull null
+                    val phone = row.text("phoneTripId") ?: return@mapNotNull null
+                    TripMatch(google, phone)
                 }.toList())
         }
 

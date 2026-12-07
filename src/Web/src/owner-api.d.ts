@@ -7344,6 +7344,7 @@ export interface components {
             navigation?: null | components["schemas"]["LocationDayNavigation"];
             phone: components["schemas"]["PhoneLocationPoint"][];
             phoneActivity: components["schemas"]["LocationActivityInterval"][];
+            tripMatches?: null | components["schemas"]["LocationTripMatch"][];
             truncated: boolean;
             visitMatches?: null | components["schemas"]["LocationVisitMatch"][];
             zone: string;
@@ -7362,6 +7363,10 @@ export interface components {
             mode: null | string;
             /** Format: int64 */
             startMs: number | string;
+        };
+        LocationTripMatch: {
+            googleTripId: string;
+            phoneTripId: string;
         };
         LocationVisitMatch: {
             googleVisitId: string;

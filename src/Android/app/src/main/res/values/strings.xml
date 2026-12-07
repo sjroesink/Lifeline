@@ -265,7 +265,8 @@
     <string name="server_location_reuse_visit_name">Naam hergebruiken bij nieuwe bezoeken</string>
     <string name="server_location_known_place">Herkende plek</string>
     <string name="server_location_matching_visits">Mogelijk hetzelfde bezoek · 2 bronnen</string>
-    <string name="server_location_other_visit_source">Bekijk andere bron</string>
+    <string name="server_location_matching_trips">Mogelijk dezelfde rit · 2 bronnen</string>
+    <string name="server_location_other_source">Bekijk andere bron</string>
     <string name="server_location_calendar">Locatiekalender</string>
     <string name="route_local_calendar">Locatiekalender op dit toestel</string>
     <string name="server_location_calendar_previous">Vorige maand</string>

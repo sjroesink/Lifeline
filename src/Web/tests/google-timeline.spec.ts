@@ -37,10 +37,47 @@ test("a matching Google visit and phone stop share a group with independent map 
   await google.click();
   await expect(google).toHaveAttribute("aria-pressed", "true");
   await expect(remove).toBeVisible();
-  await report.getByRole("button", { name: labels.locationOtherVisitSource }).click();
+  await report.getByRole("button", { name: labels.locationOtherSource }).click();
   await expect(phone).toHaveAttribute("aria-pressed", "true");
   await expect(google).toHaveAttribute("aria-pressed", "false");
   await expect(remove).toHaveCount(0);
+});
+
+test("the web timeline groups matched trips and switches between the original and observed evidence", async ({ page }) => {
+  const day = "2003-01-20";
+  const start = Date.parse(`${day}T08:00:00Z`);
+  const end = start + 10 * 60_000;
+  const googleId = "B".repeat(64);
+  const phoneId = "fixture-phone-trip";
+  await page.route("**/api/v1/location-history/day?*", (route) => {
+    if (new URL(route.request().url()).searchParams.get("day") !== day) return route.continue();
+    return route.fulfill({ json: {
+      day, zone: "Europe/Amsterdam", canEraseGoogleRecords: true,
+      google: [{ id: googleId, kind: "trip", category: "IN_TRAIN", startMs: start, endMs: end,
+        latitude: 52.1, longitude: 5.1, endLatitude: 52.13, endLongitude: 5.1 }],
+      phoneActivity: [{ id: phoneId, kind: "trip", startMs: start + 60_000, endMs: end - 60_000,
+        path: [{ latitude: 52.1, longitude: 5.1 }, { latitude: 52.115, longitude: 5.102 }, { latitude: 52.13, longitude: 5.1 }] }],
+      tripMatches: [{ googleTripId: googleId, phoneTripId: phoneId }],
+    } });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: labels.timeline, exact: true }).click();
+  await page.getByLabel(labels.timelineDate).fill(day);
+  const report = page.getByRole("region", { name: labels.locationTimeline });
+  const group = report.getByRole("listitem").filter({ hasText: labels.locationMatchingTrips });
+  const google = group.getByRole("button", { name: new RegExp(labels.googleTravelModes.IN_TRAIN) });
+  const phone = group.getByRole("button", { name: new RegExp(labels.locationPhoneTrip) });
+  const otherSource = report.getByRole("button", { name: labels.locationOtherSource });
+  await expect(google).toContainText("09:00");
+  await expect(phone).toContainText("09:01");
+  await google.click();
+  await expect(google).toHaveAttribute("aria-pressed", "true");
+  await expect(report.getByRole("button", { name: labels.locationEraseGoogleRecord })).toBeVisible();
+  await otherSource.click();
+  await expect(phone).toHaveAttribute("aria-pressed", "true");
+  await expect(report.getByRole("button", { name: labels.locationEraseGoogleRecord })).toHaveCount(0);
+  await otherSource.click();
+  await expect(google).toHaveAttribute("aria-pressed", "true");
 });
 
 test("the Google preview compares variants and keeps the selected import policy", async ({ page }) => {

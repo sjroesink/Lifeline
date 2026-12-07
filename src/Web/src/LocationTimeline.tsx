@@ -130,7 +130,8 @@ function LocationDayContent({
     () => (report ? locationItems(report) : { items: [], fixes: [] }),
     [report],
   );
-  const groups = useMemo(() => locationGroups(items, report?.visitMatches), [items, report?.visitMatches]);
+  const groups = useMemo(() => locationGroups(items, report?.visitMatches, report?.tripMatches),
+    [items, report?.visitMatches, report?.tripMatches]);
   const markers = useMemo(
     () => [...items.filter((item) => item.shapes.length), ...fixes],
     [items, fixes],
@@ -423,7 +424,7 @@ function LocationDayContent({
         <button type="button" onClick={() => {
           setSelected(otherSource.id);
           setFocus({ id: otherSource.id });
-        }}>{labels.locationOtherVisitSource}</button>
+        }}>{labels.locationOtherSource}</button>
       )}
       {chosen?.manualVisit && (
         <button
@@ -507,8 +508,9 @@ function LocationDayContent({
       {items.length > 0 && (
         <ol className="location-items">
           {groups.map(group => (
-            <li key={group[0].id} className={group.length > 1 ? "location-visit-group" : undefined}>
-              {group.length > 1 && <p>{labels.locationMatchingVisits}</p>}
+            <li key={group[0].id} className={group.length > 1 ? "location-source-group" : undefined}>
+              {group.length > 1 && <p>{group[0].kind === "phone-trip" || group[0].kind === "google-trip"
+                ? labels.locationMatchingTrips : labels.locationMatchingVisits}</p>}
               {group.map(renderItem)}
             </li>
           ))}

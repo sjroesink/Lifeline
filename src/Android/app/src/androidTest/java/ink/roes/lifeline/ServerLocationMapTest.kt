@@ -69,9 +69,12 @@ class ServerLocationMapTest {
             ],"phoneActivity":[
               {"kind":"stop","id":"p-stop","startMs":1729988000000,"endMs":1729988600000,
                "arrivalAfterMs":1729987990000,"departureBeforeMs":1729988610000,"path":[{"latitude":52,"longitude":5}]},
+              {"kind":"trip","id":"p-trip","startMs":1729988000000,"endMs":1729988120000,
+               "path":[{"latitude":52,"longitude":5},{"latitude":52.01,"longitude":5.01}]},
               {"kind":"gap","id":"p-gap","startMs":1729988600000,"endMs":1729988700000,"path":[]}
             ],"visitMatches":[{"googleVisitId":"visit-fixture","phoneStopId":"p-stop"},
-              {"googleVisitId":"b","phoneStopId":"p-gap"}]}
+              {"googleVisitId":"b","phoneStopId":"p-gap"}],"tripMatches":[{"googleTripId":"a","phoneTripId":"p-trip"},
+              {"googleTripId":"b","phoneTripId":"p-gap"},{"googleTripId":"missing","phoneTripId":"p-trip"}]}
         """))
         assertEquals("Europe/Amsterdam", report.zone.id)
         assertTrue(report.hours.isEmpty())
@@ -90,10 +93,15 @@ class ServerLocationMapTest {
         assertEquals(HistoryKind.POSITION, report.positions.single().kind)
         val stop = report.intervals.single { it.kind == HistoryKind.PHONE_STOP }
         assertNull(stop.googleRecordId)
-        val matched = report.timelineGroups().single { it.size == 2 }
+        val groups = report.timelineGroups()
+        val matched = groups.single { group -> group.any { it.id == "p-stop" } }
         assertEquals(setOf(HistoryKind.VISIT, HistoryKind.PHONE_STOP), matched.map { it.kind }.toSet())
         assertEquals("visit-fixture", matched.single { it.kind == HistoryKind.VISIT }.googleRecordId)
-        assertEquals(report.intervals.toSet(), report.timelineGroups().flatten().toSet())
+        val matchedTrip = groups.single { group -> group.any { it.id == "p-trip" } }
+        assertEquals(setOf("trip-a", "p-trip"), matchedTrip.map { it.id }.toSet())
+        assertEquals(listOf(1, 1), matchedTrip.single { it.kind == HistoryKind.TRIP }.displayPaths.map { it.size })
+        assertEquals(2, matchedTrip.single { it.kind == HistoryKind.PHONE_TRIP }.displayPaths.single().size)
+        assertEquals(report.intervals.toSet(), groups.flatten().toSet())
         assertEquals(1729987990000L, stop.arrivalAfterMs)
         assertEquals(1729988610000L, stop.departureBeforeMs)
         assertEquals(HistoryCoordinate(52.0, 5.0), stop.paths.single().single())
@@ -652,7 +660,7 @@ class ServerLocationMapTest {
                     }
                 }
                 if (args.getString("expectVisitMatches") == "true") {
-                    val group = report.timelineGroups().single { it.size == 2 }
+                    val group = report.timelineGroups().single { it.size == 2 && it.any { item -> item.kind == HistoryKind.VISIT } }
                     val name = "Fixture paired import"
                     assertEquals(name, group.single { it.kind == HistoryKind.VISIT }.name)
                     assertNull(group.single { it.kind == HistoryKind.PHONE_STOP }.googleRecordId)
@@ -662,11 +670,29 @@ class ServerLocationMapTest {
                     click(app.getString(R.string.server_location_search_submit))
                     click(name)
                     waitFor("$name ·")
-                    val otherSource = app.getString(R.string.server_location_other_visit_source)
+                    val otherSource = app.getString(R.string.server_location_other_source)
                     click(otherSource)
                     waitFor(app.getString(R.string.server_location_visit) + " ·")
                     click(otherSource)
                     waitFor("$name ·")
+                }
+                if (args.getString("expectTripMatches") == "true") {
+                    val group = report.timelineGroups().single { it.size == 2 && it.any { item -> item.kind == HistoryKind.TRIP } }
+                    assertEquals("IN_TRAM", group.single { it.kind == HistoryKind.TRIP }.category)
+                    assertEquals("CYCLING", group.single { it.kind == HistoryKind.PHONE_TRIP }.travelEstimate?.mode)
+                    val tram = app.getString(R.string.server_location_tram)
+                    val cycle = app.getString(R.string.travel_cycle)
+                    openSearch(trip = true)
+                    click(app.getString(R.string.server_trip_search_all_modes))
+                    click(tram)
+                    click(app.getString(R.string.server_location_search_submit))
+                    click(app.getString(R.string.server_location_google))
+                    waitFor("$tram ·")
+                    val otherSource = app.getString(R.string.server_location_other_source)
+                    click(otherSource)
+                    waitFor("$cycle ·")
+                    click(otherSource)
+                    waitFor("$tram ·")
                 }
                 signal("visible")
                 runBlocking {

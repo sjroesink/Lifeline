@@ -289,7 +289,7 @@ private fun ColumnScope.ServerLocationContent(report: ServerLocationDay, region:
                     target = otherSource.id
                     fit++
                     listFocusRequest++
-                }) { Text(stringResource(R.string.server_location_other_visit_source)) }
+                }) { Text(stringResource(R.string.server_location_other_source)) }
                 if (report.canEditVisitNames && selectedItem.visitId != null) {
                     TextButton(onClick = { editing = true }) { Text(stringResource(R.string.server_location_name_visit)) }
                 }
@@ -351,8 +351,9 @@ private fun ColumnScope.ServerLocationContent(report: ServerLocationDay, region:
             verticalArrangement = Arrangement.spacedBy(7.dp)) {
             items(groups, key = { it.first().id }) { group ->
                 Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    if (group.size > 1) Text(stringResource(R.string.server_location_matching_visits),
-                        Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.labelMedium)
+                    if (group.size > 1) Text(stringResource(if (group.first().kind.isVisit) R.string.server_location_matching_visits
+                        else R.string.server_location_matching_trips), Modifier.padding(horizontal = 12.dp),
+                        style = MaterialTheme.typography.labelMedium)
                     for (item in group) {
                         val colors = CardDefaults.cardColors(containerColor = if (selected == item.id)
                             MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)

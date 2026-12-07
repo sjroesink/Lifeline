@@ -94,6 +94,7 @@ static class RouteTrackChecks
         var correctionPermission = $"mobile-devices/{deviceId}/location-correction-edit";
         await CheckRepeatedLocationHours(owner, phone, Send, batch.InstallationKey);
         await CheckActivity(owner, phone, Send, batch.InstallationKey, writePermission, correctionPermission);
+        await CheckTripMatches(owner, phone, Send, batch.InstallationKey);
         (await owner.PutAsJsonAsync(permission, new LocationHistoryAccess(false))).EnsureSuccessStatusCode();
         Check((await phone.GetAsync(mobileDay)).StatusCode == HttpStatusCode.Forbidden,
             "Revoking a phone's location access blocks further reads immediately.");
@@ -160,6 +161,55 @@ static class RouteTrackChecks
             || hours[4] is not { Google: false, Phone: false, Manual: false, Erased: false }
             || !hours.SequenceEqual(mobile.Hours!))
             throw new Exception("Repeated hours must stay distinct, use half-open edges, and describe each retained source on both clients.");
+    }
+
+    static async Task CheckTripMatches(HttpClient owner, HttpClient phone, Func<RouteBatch, Task<JsonElement>> send, string key)
+    {
+        var start = DateTimeOffset.Parse("2011-06-04T21:55:00Z").ToUnixTimeMilliseconds();
+        var session = Guid.NewGuid();
+        RouteSample Point(int index) => new(Guid.NewGuid(), session, start + index * 120_000L, start + index * 120_000L,
+            (index + 1) * 120_000_000_000L, 52.1 + index * .003, 5.1, 4, "fixture", true,
+            "MOVING", 120, index == 0, "Europe/Amsterdam", false);
+        await send(new RouteBatch(Guid.NewGuid(), key, Enumerable.Range(0, 6).Select(Point).ToArray()));
+        await ImportTimeline(owner, """
+            {"semanticSegments":[{"startTime":"2011-06-04T21:54:00Z","endTime":"2011-06-04T22:06:00Z",
+              "activity":{"start":{"latLng":"52.1005°, 5.1°"},"end":{"latLng":"52.1155°, 5.1°"},
+                "topCandidate":{"type":"IN_TRAIN"}}}]}
+            """);
+        const string path = "location-history/day?day=";
+        var earlier = (await owner.GetFromJsonAsync<LocationTimelineDay>(path + "2011-06-04"))!;
+        var later = (await owner.GetFromJsonAsync<LocationTimelineDay>(path + "2011-06-05"))!;
+        var mobile = (await phone.GetFromJsonAsync<LocationTimelineDay>("/api/mobile/v1/" + path + "2011-06-05"))!;
+        var google = earlier.Google.Single(row => row.Kind == "trip");
+        var trip = earlier.PhoneActivity.Single(row => row.Kind == "trip");
+        var pair = new LocationTripMatch(google.Id, trip.Id);
+        if (earlier.TripMatches!.Single() != pair || later.TripMatches!.Single() != pair || mobile.TripMatches!.Single() != pair
+            || google.RouteEvidence != null || trip.Path.Count != 6 || google.Category != "IN_TRAIN")
+            throw new Exception("A matched trip over midnight keeps both source representations on both clients and dates.");
+
+        foreach (var unpaired in new[]
+        {
+            trip with { StartMs = trip.StartMs + 4 * 60_000 },
+            trip with { StartMs = trip.StartMs - 7 * 60_000 },
+            trip with { Path = trip.Path.Reverse().ToArray() },
+            trip with { Path = [] },
+            trip with { Path = [trip.Path[0], new(52.118, 5.1)] },
+            trip with { Kind = "gap" },
+        })
+            if (LocationTripMatch.Find([google], [unpaired]).Count != 0)
+                throw new Exception("Short overlaps, inconsistent times or endpoints, and missing routes must leave trips unpaired.");
+        if (LocationTripMatch.Find([google, google with { Id = "another-google-trip" }], [trip]).Count != 0
+            || LocationTripMatch.Find([google], [trip, trip with { Id = "another-phone-trip" }]).Count != 0
+            || LocationTripMatch.Find([google with { EndLatitude = null }], [trip]).Count != 0)
+            throw new Exception("A trip match must be unambiguous and have both imported endpoints.");
+
+        using var erase = new HttpRequestMessage(HttpMethod.Delete, "location-history/google/records/" + google.Id);
+        erase.Headers.IfMatch.ParseAdd($"\"{google.Id}\"");
+        (await owner.SendAsync(erase)).EnsureSuccessStatusCode();
+        var retained = (await phone.GetFromJsonAsync<LocationTimelineDay>("/api/mobile/v1/" + path + "2011-06-05"))!;
+        if (retained.TripMatches!.Count != 0 || !retained.PhoneActivity.Any(row => row.Id == trip.Id))
+            throw new Exception("Erasing one source removes the group while preserving the other trip.");
+        Console.WriteLine("OK matching Google and phone trips across midnight, independent sources and ambiguity checks");
     }
 
     static async Task ImportTimeline(HttpClient owner, string imported)

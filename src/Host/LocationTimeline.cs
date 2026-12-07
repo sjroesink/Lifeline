@@ -15,7 +15,7 @@ internal sealed record LocationTimelineDay(DateOnly Day, string Zone, bool Local
     IReadOnlyList<ManualLocationVisit> ManualVisits, bool CanManageManualVisits = false, LocationDayNavigation? Navigation = null,
     bool CanEraseGoogleRecords = false, IReadOnlyList<LocationHourPresence>? Hours = null,
     IReadOnlyList<ManualLocationTrip>? ManualTrips = null, bool CanManageManualTrips = false,
-    IReadOnlyList<LocationVisitMatch>? VisitMatches = null)
+    IReadOnlyList<LocationVisitMatch>? VisitMatches = null, IReadOnlyList<LocationTripMatch>? TripMatches = null)
 {
     public bool CanEditVisitPosition => CanEditLocationCorrections;
     public bool CanReuseVisitNames => CanEditVisitNames;
@@ -121,6 +121,7 @@ internal static class LocationTimeline
         var placeOverflow = places.Count > LocationPlaceNames.MaximumPlaces;
         if (placeOverflow) places = [];
         var activity = LocationActivity.Infer(truncated ? [] : phones, names, modes, start, end, places);
+        var matchSources = includeOverview && !google.Truncated && !truncated;
         return new(day, zone.Id, localBasemap, places.Count == 0 ? google.Records : google.Records
                 .Select(row => row with { ReusedName = LocationPlaceNames.Imported(row, places) }).ToArray(),
             phone.Count > MaxPhonePoints ? phone.Take(MaxPhonePoints).Select(point => point with { GapBefore = true }).ToArray() : phone,
@@ -130,7 +131,8 @@ internal static class LocationTimeline
             Navigation: includeOverview ? await LocationDayNavigation.Read(start, end, zone, c, tx, ct) : null,
             Hours: includeOverview ? await LocationCalendar.ReadHours(start, end, c, tx, ct) : null,
             ManualTrips: manualTrips,
-            VisitMatches: includeOverview && !google.Truncated && !truncated ? LocationVisitMatch.Find(google.Records, activity) : []);
+            VisitMatches: matchSources ? LocationVisitMatch.Find(google.Records, activity) : [],
+            TripMatches: matchSources ? LocationTripMatch.Find(google.Records, activity) : []);
     }
 
     internal static async Task<IReadOnlyList<LocationActivityInterval>> ReadPhoneStops(DateOnly day, TimeZoneInfo zone,

@@ -404,6 +404,8 @@ Select an imported Google visit or trip and choose **Google-onderdeel wissen** t
 
 When an imported visit and a phone stop probably describe the same visit, web and Android list them together under **Mogelijk hetzelfde bezoek · 2 bronnen**. Use **Bekijk andere bron** on the map to switch between their pins and times. The group requires a single candidate on each side, pins within 75 metres, and at least five minutes of overlap covering half of both intervals. A position or time correction can change the grouping.
 
+**Mogelijk dezelfde rit · 2 bronnen** also groups an imported Google trip with a trip derived from phone fixes. At least two minutes and 70% of both time windows must overlap. Departures and arrivals must be within five minutes and 150 metres of their counterparts. Exactly one candidate must qualify on each side. **Bekijk andere bron** switches between the original Google evidence and the measured phone track. Each trip retains its own times and travel mode, and an endpoint-only import appears as two pins.
+
 ### Web location timeline and basemap
 
 Open **Tijdlijn** and select a day. **Locatietijdlijn** combines imported visits and trips with synchronized phone tracks in time order. Select a list item to center the map, or tap a marker or line to see its time and source. An imported trip with endpoints alone shows two markers. Estimated Takeout waypoints without times per point use a dashed line. Phone tracks break at detected gaps and across erasures.

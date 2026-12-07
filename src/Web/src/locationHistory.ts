@@ -52,16 +52,18 @@ export type LocationItem = {
   observations?: { at: number; position: Coordinate; gap: boolean }[];
 };
 
-export function locationGroups(items: LocationItem[], matches: LocationDay["visitMatches"]) {
+export function locationGroups(items: LocationItem[], visitMatches: LocationDay["visitMatches"], tripMatches: LocationDay["tripMatches"]) {
   const byId = new Map(items.map(item => [item.id, item]));
   const peers = new Map<string, LocationItem>();
-  for (const match of matches ?? []) {
-    const google = byId.get("google-" + match.googleVisitId);
-    const phone = byId.get(match.phoneStopId);
-    if (google?.kind !== "visit" || phone?.kind !== "phone-stop") continue;
+  function pair(googleId: string, phoneId: string, googleKind: LocationKind, phoneKind: LocationKind) {
+    const google = byId.get("google-" + googleId);
+    const phone = byId.get(phoneId);
+    if (google?.kind !== googleKind || phone?.kind !== phoneKind) return;
     peers.set(google.id, phone);
     peers.set(phone.id, google);
   }
+  for (const match of visitMatches ?? []) pair(match.googleVisitId, match.phoneStopId, "visit", "phone-stop");
+  for (const match of tripMatches ?? []) pair(match.googleTripId, match.phoneTripId, "google-trip", "phone-trip");
   const included = new Set<string>();
   const groups: LocationItem[][] = [];
   for (const item of items) {
