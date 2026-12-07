@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
-import { ownerApi, requireData } from "./data";
+import { ownerApi, requireData, seriesKey, seriesLabel, type SeriesDescriptor } from "./data";
 import type { components } from "./owner-api";
 import { ShareReport } from "./ReportApproval";
 import labels from "./locales/nl.json";
 
-type Report = components["schemas"]["AnomalyReport"];
+type Report = components["schemas"]["AnomalyReport"] | components["schemas"]["SeriesAnomalyReport"];
 const metrics = {
   rest: labels.restingHeartRate,
   hrv: labels.nightHrv,
@@ -20,7 +20,7 @@ const classes = {
   zeroMad: labels.zeroMad,
 };
 const display = (v: number | string, unit: string) =>
-  Number(v).toLocaleString("nl-NL", { maximumFractionDigits: 2 }) + " " + unit;
+  [Number(v).toLocaleString("nl-NL", { maximumFractionDigits: 2 }), unit].filter(Boolean).join(" ");
 
 export function AnomalyDays({
   end,
@@ -31,30 +31,53 @@ export function AnomalyDays({
   days: number;
   onDay: (day: string) => void;
 }) {
-  const [metric, setMetric] = useState<keyof typeof metrics>("rest");
+  const [selection, setSelection] = useState("rest");
+  const [series, setSeries] = useState<SeriesDescriptor[]>([]);
+  const [seriesFailed, setSeriesFailed] = useState(false);
   const [report, setReport] = useState<Report>();
   const [error, setError] = useState("");
   const [expanded, setExpanded] = useState("");
+  const selectedSeries = series.find((item) => seriesKey(item) === selection);
+  const metricLabel = selectedSeries ? seriesLabel(selectedSeries) : metrics[selection as keyof typeof metrics];
+
+  useEffect(() => {
+    const request = new AbortController();
+    ownerApi.GET("/api/v1/series", { params: { query: { numericOnly: true } }, signal: request.signal })
+      .then(requireData)
+      .then((catalog) => { if (!request.signal.aborted) setSeries(catalog); })
+      .catch(() => { if (!request.signal.aborted) setSeriesFailed(true); });
+    return () => request.abort();
+  }, []);
+
   useEffect(() => {
     const controller = new AbortController();
     setReport(undefined);
     setError("");
     setExpanded("");
-    ownerApi
-      .GET("/api/v1/analyses/anomalies/days", {
-        params: { query: { metric, end, days } },
-        signal: controller.signal,
-      })
-      .then(requireData)
-      .then((data) => {
+    async function read() {
+      try {
+        const data = selectedSeries
+          ? requireData(await ownerApi.GET("/api/v1/series/{source}/anomalies", {
+            params: { path: { source: selectedSeries.source }, query: {
+              dataset: selectedSeries.dataset, metric: selectedSeries.metric, unit: selectedSeries.unit, end, days,
+            } },
+            signal: controller.signal,
+          }))
+          : requireData(await ownerApi.GET("/api/v1/analyses/anomalies/days", {
+            params: { query: { metric: selection, end, days } }, signal: controller.signal,
+          }));
         if (!controller.signal.aborted) setReport(data);
-      })
-      .catch((e) => {
-        if (!controller.signal.aborted) setError(e.message);
-      });
+      } catch {
+        if (!controller.signal.aborted) setError(labels.anomalyError);
+      }
+    }
+    void read();
     return () => controller.abort();
-  }, [metric, end, days]);
+  }, [selection, selectedSeries, end, days]);
   const summary = report?.summary;
+  const seriesSummary = summary && "source" in summary ? summary : undefined;
+  const current = summary && summary.end === end && Number(summary.days) === days &&
+    (seriesSummary ? seriesKey(seriesSummary) === selection : summary.metric === selection);
   const unit =
     report?.unit === "score" ? labels.scoreUnit : (report?.unit ?? "");
   return (
@@ -63,19 +86,21 @@ export function AnomalyDays({
       <label>
         {labels.metric}
         <select
-          value={metric}
-          onChange={(e) => setMetric(e.target.value as keyof typeof metrics)}
+          value={selection}
+          onChange={(e) => setSelection(e.target.value)}
         >
-          {Object.entries(metrics).map(([key, title]) => (
-            <option key={key} value={key}>
-              {title}
-            </option>
-          ))}
+          <optgroup label={labels.anomalyRecoveryGroup}>
+            {Object.entries(metrics).map(([key, title]) => <option key={key} value={key}>{title}</option>)}
+          </optgroup>
+          {series.length > 0 && <optgroup label={labels.thresholdSeriesGroup}>
+            {series.map((item) => <option key={seriesKey(item)} value={seriesKey(item)}>{seriesLabel(item)}</option>)}
+          </optgroup>}
         </select>
       </label>
+      {seriesFailed && <p role="status">{labels.thresholdSeriesUnavailable}</p>}
       {error && <p role="alert">{error}</p>}
       {!report && !error && <p role="status">{labels.calculating}</p>}
-      {report && summary?.metric === metric && (
+      {report && summary && current && (
         <>
           <p>
             {summary.from} – {summary.end} · {summary.zone}
@@ -83,12 +108,13 @@ export function AnomalyDays({
           <dl>
             {(Object.keys(classes) as (keyof typeof classes)[]).map((key) => (
               <div key={key}>
-                <dt>{classes[key]}</dt>
+                <dt>{key === "missing" && seriesSummary ? labels.anomalyMissingSeries : classes[key]}</dt>
                 <dd>{summary[key]}</dd>
               </div>
             ))}
+            {seriesSummary && <div><dt>{labels.anomalyExcludedDays}</dt><dd>{seriesSummary.excluded}</dd></div>}
           </dl>
-          <p>{labels.anomalyMethod}</p>
+          <p>{seriesSummary ? labels.anomalySeriesMethod : labels.anomalyMethod}</p>
           {report.flagged.length === 0 && <p>{labels.noFlaggedDays}</p>}
           {report.flagged
             .slice()
@@ -129,7 +155,7 @@ export function AnomalyDays({
                       <tr>
                         <th scope="col">{labels.date}</th>
                         <th scope="col">
-                          {metrics[metric]} ({unit})
+                          {seriesSummary || !unit ? metricLabel : `${metricLabel} (${unit})`}
                         </th>
                       </tr>
                     </thead>
@@ -149,7 +175,7 @@ export function AnomalyDays({
             title={labels.shareAnomalyCounts}
             preview={{
               tool: "detect_anomalies",
-              selection: metric,
+              selection: seriesSummary ? "series" : selection,
               result: summary,
             }}
           />

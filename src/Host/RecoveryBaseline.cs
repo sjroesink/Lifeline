@@ -16,7 +16,7 @@ sealed class RecoveryBaseline
     readonly ILookup<DateOnly, Reading> byDay;
     internal SourceOption[] Sources { get; }
 
-    RecoveryBaseline(Reading[] rows)
+    internal RecoveryBaseline(Reading[] rows)
     {
         byDay = rows.ToLookup(r => r.Day);
         Sources = rows.Select(r => new SourceOption(r.Source, r.Label)).Distinct()

@@ -80,9 +80,60 @@ static class AnomalyChecks
         if (refs.Length != 26 || refs.Any(r => r.GetProperty("day").GetString() is "2011-03-11" or "2011-03-12"))
             throw new Exception("An excluded reference day must disappear from the calculation and drill-down.");
         await CheckDailyBaseline(api, garmin, other, revised);
+        await CheckExactSeries(api, sql, other, garmin);
         Console.WriteLine(
             "OK aggregate anomaly counts across a clock change, both tails, source switches, missing days and zero dispersion"
         );
+    }
+
+    static async Task CheckExactSeries(HttpClient api, NpgsqlConnection sql, Guid source, Guid other)
+    {
+        await sql.ExecuteAsync("""
+            INSERT INTO points(source_id,dataset,day,metric,observed_at,value,unit)
+            SELECT @source,'history',day,'fixture.temperature',day::timestamp AT TIME ZONE 'UTC',20+i%3,'°C'
+                FROM (SELECT i,date '2017-03-01'+i AS day FROM generate_series(0,27) i) dates;
+            INSERT INTO points(source_id,dataset,day,metric,observed_at,value,state,unit) VALUES
+                (@source,'history','2017-03-29','fixture.temperature','2017-03-29T04:00Z',30,NULL,'°C'),
+                (@source,'history','2017-03-29','fixture.temperature','2017-03-29T05:00Z',32,NULL,'°C'),
+                (@source,'history','2017-03-29','fixture.temperature','2017-03-29T06:00Z',31,NULL,'°C'),
+                (@source,'history','2017-03-29','fixture.temperature','2017-03-29T07:00Z',999,NULL,'°F'),
+                (@source,'hourly','2017-03-29','fixture.temperature','2017-03-29T04:00Z',999,NULL,'°C'),
+                (@other,'history','2017-03-29','fixture.temperature','2017-03-29T04:00Z',999,NULL,'°C'),
+                (@source,'history','2017-03-30','fixture.temperature','2017-03-30T04:00Z',10,NULL,'°C'),
+                (@source,'history','2017-03-31','fixture.temperature','2017-03-31T04:00Z',NULL,'unknown','°C'),
+                (@source,'history','2017-03-31','fixture.temperature','2017-03-31T05:00Z','Infinity',NULL,'°C'),
+                (@source,'history','2017-04-01','fixture.temperature','2017-04-01T04:00Z',100,NULL,'°C'),
+                (@source,'history','2017-04-02','fixture.temperature','2017-04-02T04:00Z',21,NULL,'°C');
+            INSERT INTO points(source_id,dataset,day,metric,observed_at,value,unit)
+            SELECT @source,'history',day,'fixture.unitless',day::timestamp AT TIME ZONE 'UTC',3,''
+                FROM (SELECT date '2017-03-01'+i AS day FROM generate_series(0,28) i) dates;
+            INSERT INTO excluded_days VALUES(@source,'2017-03-06'),(@source,'2017-04-01');
+            """, new { source, other });
+        var path = $"series/{source}/anomalies?dataset=history&metric=fixture.temperature&end=2017-04-02&days=5";
+        var report = await api.GetFromJsonAsync<JsonElement>(path + "&unit=%C2%B0C");
+        var summary = report.GetProperty("summary");
+        var flags = report.GetProperty("flagged");
+        var first = flags[0];
+        var references = first.GetProperty("references").EnumerateArray().ToArray();
+        if (summary.GetProperty("method").GetString() != "rolling-series-day-median-mad-v1"
+            || summary.GetProperty("source").GetGuid() != source || summary.GetProperty("unit").GetString() != "°C"
+            || new[] { "high", "low", "missing", "excluded", "typical" }.Any(key => summary.GetProperty(key).GetInt32() != 1)
+            || flags.GetArrayLength() != 2 || !first.GetProperty("high").GetBoolean() || flags[1].GetProperty("high").GetBoolean()
+            || first.GetProperty("value").GetDouble() != 31 || first.GetProperty("median").GetDouble() != 21
+            || first.GetProperty("mad").GetDouble() != 1 || references.Length != 27
+            || references.Any(row => row.GetProperty("day").GetString() == "2017-03-06")
+            || references[^1].GetProperty("day").GetString() != "2017-03-28")
+            throw new Exception("Series anomalies must use one daily median and preceding non-erased days from the exact selected series.");
+
+        var early = await api.GetFromJsonAsync<JsonElement>(path.Replace("2017-04-02&days=5", "2017-03-02&days=1") + "&unit=%C2%B0C");
+        var constant = await api.GetFromJsonAsync<JsonElement>(path.Replace("fixture.temperature", "fixture.unitless")
+            .Replace("2017-04-02&days=5", "2017-03-29&days=1") + "&unit=");
+        if (early.GetProperty("summary").GetProperty("insufficient").GetInt32() != 1
+            || constant.GetProperty("summary").GetProperty("zeroMad").GetInt32() != 1
+            || (await api.GetAsync(path)).StatusCode != HttpStatusCode.BadRequest
+            || (await api.GetAsync(path + "&unit=K")).StatusCode != HttpStatusCode.NotFound)
+            throw new Exception("Short or constant references stay unclassified and exact unit selection is required.");
+        Console.WriteLine("OK exact series anomaly days, earlier references, date exclusions, finite day medians, unit filtering and zero dispersion");
     }
 
     static async Task CheckDailyBaseline(HttpClient api, Guid first, Guid second, JsonElement anomalyReport)

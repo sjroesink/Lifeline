@@ -48,7 +48,9 @@ static class ReportSharePolicy
                     : ValidatePreview<Coverage>(input, tool, (selection, report) => ValidCoverage(report)
                         && MatchesQuery(selection, $"/connections/{report.Source:D}/coverage/summary",
                             ("from", DateStamp(report.From)), ("to", DateStamp(report.To))));
-                case "detect_anomalies": return ValidatePreview<AnomalyReports.AnomalySummary>(input, tool, ValidAnomaly);
+                case "detect_anomalies": return ValidatePreview<JsonElement>(input, tool, (selection, report) => selection == "series"
+                    ? Read<AnomalyReports.SeriesAnomalySummary>(report) is { } series && ValidSeriesAnomaly(series)
+                    : Read<AnomalyReports.AnomalySummary>(report) is { } recovery && ValidAnomaly(selection, recovery));
                 case "summarize_period": return ValidatePreview<JsonElement>(input, tool, ValidSummary);
                 case "analyze_experiment": return ValidatePreview<StudyReport>(input, tool, ValidStudy);
                 case "get_series": return DetailedReportShare.Series(input);
@@ -84,6 +86,15 @@ static class ReportSharePolicy
         && CountDays(report.Days, report.High, report.Low, report.Typical, report.Missing, report.Insufficient, report.ZeroMad)
         && (selection == report.Metric || MatchesQuery(selection, "/analyses/anomalies", ("end", DateStamp(report.End)),
             ("days", NumberStamp(report.Days)), ("metric", report.Metric)));
+
+    static bool ValidSeriesAnomaly(AnomalyReports.SeriesAnomalySummary report) =>
+        report.Method == AnomalyReports.SeriesMethod && report.Source != Guid.Empty && Present(report.Dataset)
+        && Present(report.Metric) && report.Unit != null && Present(report.Zone)
+        && PeriodComparisonShare.ValidDays(report.From, report.End, report.Days)
+        && report.Lookback == RecoveryBaseline.Lookback && report.MinimumReference == RecoveryBaseline.MinimumReference
+        && report.Threshold == AnomalyReports.Threshold
+        && CountDays(report.Days, report.High, report.Low, report.Typical, report.Missing, report.Insufficient,
+            report.ZeroMad, report.Excluded);
 
     static bool ValidSummary(string selection, JsonElement report) => selection switch
     {

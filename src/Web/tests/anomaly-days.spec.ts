@@ -90,3 +90,42 @@ test("the owner traces a flagged HRV day to its reference nights and shares the 
   await page.getByRole("button", { name: labels.openAnomalyDay }).click();
   await expect(page.getByLabel(labels.timelineDate)).toHaveValue(end);
 });
+
+test("the owner selects an exact sensor series, inspects its baseline and approves only aggregate counts", async ({ page }) => {
+  const end = "2017-04-02";
+  const source = "00000000-0000-4000-8000-000000000003";
+  const series = { source, dataset: "history", metric: "fixture.temperature", unit: "°C" };
+  const catalog = { ...series, label: "Fixture bedroom", first: "2017-03-01", last: end };
+  const summary = {
+    ...series, method: "rolling-series-day-median-mad-v1", zone: "Europe/Amsterdam",
+    from: "2017-03-29", end, days: 5, lookback: 28, minimumReference: 14, threshold: 3.5,
+    high: 1, low: 0, typical: 2, missing: 1, insufficient: 0, zeroMad: 0, excluded: 1,
+  };
+  const day = "2017-03-29";
+  const references = Array.from({ length: 14 }, (_, index) => ({
+    day: "2017-03-" + String(index + 1).padStart(2, "0"), value: 20 + index % 3,
+  }));
+  await page.route(/\/api\/v1\/series\?numericOnly=true$/, (route) => route.fulfill({ json: [catalog, { ...catalog, dataset: "hourly" }] }));
+  await page.route(`**/api/v1/series/${source}/anomalies?*`, (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    expect(Object.fromEntries(query)).toEqual({ dataset: "history", metric: series.metric, unit: series.unit, end, days: "5" });
+    return route.fulfill({ json: { unit: series.unit, summary, flagged: [{
+      day, source, label: catalog.label, value: 31, median: 21, mad: 1, high: true, references,
+    }] } });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: labels.insights, exact: true }).click();
+  await page.getByRole("searchbox", { name: labels.findQuestion }).fill("uitschieter 2017-03-29 t/m " + end);
+  await page.getByRole("button", { name: labels.anomalyQuestion }).click();
+  const choice = page.getByRole("combobox", { name: labels.metric, exact: true });
+  await choice.selectOption({ label: `${catalog.label} · ${series.metric} · ${series.unit} · history` });
+  await page.getByText(`${day} · ${labels.higherThanBaseline} · 31 °C`, { exact: true }).click();
+  await expect(page.getByRole("table", { name: `${labels.referenceDays} (14)` }).getByRole("row")).toHaveCount(15);
+  await expect(page.getByText(labels.anomalyExcludedDays, { exact: true }).locator("..").locator("dd")).toHaveText("1");
+  await page.getByText(labels.shareAnomalyCounts, { exact: true }).click();
+  expect(JSON.parse(await page.getByLabel(labels.reportPreview).innerText())).toEqual({
+    tool: "detect_anomalies", selection: "series", result: summary,
+  });
+  await page.getByRole("button", { name: labels.openAnomalyDay }).click();
+  await expect(page.getByLabel(labels.timelineDate)).toHaveValue(day);
+});

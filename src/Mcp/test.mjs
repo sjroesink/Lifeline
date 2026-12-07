@@ -136,6 +136,26 @@ try {
     arguments: { grant: (await approvalForCounts.json()).grant },
   });
   assert.deepEqual(JSON.parse(counts.content[0].text), anomalies);
+  const seriesAnomalies = { tool: anomalies.tool, selection: "series", result: {
+    ...anomalies.result, method: "rolling-series-day-median-mad-v1", source: "00000000-0000-4000-8000-000000000001",
+    dataset: "history", metric: "fixture.temperature", unit: "°C", excluded: 1, missing: 29,
+  } };
+  for (const result of [{ ...seriesAnomalies.result, excluded: 2 }, { ...seriesAnomalies.result, references: [] }]) {
+    const denied = await fetch(new URL("/api/v1/shares", url), {
+      method: "POST", headers: { ...headers, cookie },
+      body: JSON.stringify({ tool: seriesAnomalies.tool, result: { ...seriesAnomalies, result } }),
+    });
+    assert.equal(denied.status, 400);
+  }
+  const seriesApproval = await fetch(new URL("/api/v1/shares", url), {
+    method: "POST", headers: { ...headers, cookie },
+    body: JSON.stringify({ tool: seriesAnomalies.tool, result: seriesAnomalies }),
+  });
+  assert.equal(seriesApproval.status, 200);
+  const seriesGrant = { grant: (await seriesApproval.json()).grant };
+  const deliveredSeries = await client.callTool({ name: seriesAnomalies.tool, arguments: seriesGrant });
+  assert.deepEqual(JSON.parse(deliveredSeries.content[0].text), seriesAnomalies);
+  assert.equal((await client.callTool({ name: seriesAnomalies.tool, arguments: seriesGrant })).isError, true);
   const pattern = {
     tool: "summarize_patterns", selection: "series-pattern", result: {
       method: "series-calendar-median-v1", source: "Fixture", dataset: "history", metric: "environment", unit: "ppm",

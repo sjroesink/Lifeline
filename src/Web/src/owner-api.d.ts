@@ -6324,6 +6324,72 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/series/{source}/anomalies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Compares each day median for one series with its preceding 28 calendar days. Includes the source days and values for flagged observations. */
+        get: {
+            parameters: {
+                query: {
+                    dataset: string;
+                    days: number | string;
+                    end: string;
+                    metric: string;
+                    /** @description An empty string selects readings recorded without a unit. */
+                    unit: string;
+                };
+                header?: never;
+                path: {
+                    source: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SeriesAnomalyReport"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Owner sign-in required. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/series/{source}/bins": {
         parameters: {
             query?: never;
@@ -8149,6 +8215,46 @@ export interface components {
             sources: components["schemas"]["ScreenOption"][];
             /** Format: int32 */
             usableNights: number | string;
+        };
+        SeriesAnomalyReport: {
+            flagged: components["schemas"]["FlaggedDay"][];
+            summary: components["schemas"]["SeriesAnomalySummary"];
+            unit: string;
+        };
+        SeriesAnomalySummary: {
+            dataset: string;
+            /** Format: int32 */
+            days: number | string;
+            /** Format: date */
+            end: string;
+            /** Format: int32 */
+            excluded: number | string;
+            /** Format: date */
+            from: string;
+            /** Format: int32 */
+            high: number | string;
+            /** Format: int32 */
+            insufficient: number | string;
+            /** Format: int32 */
+            lookback: number | string;
+            /** Format: int32 */
+            low: number | string;
+            method: string;
+            metric: string;
+            /** Format: int32 */
+            minimumReference: number | string;
+            /** Format: int32 */
+            missing: number | string;
+            /** Format: uuid */
+            source: string;
+            /** Format: double */
+            threshold: number | string;
+            /** Format: int32 */
+            typical: number | string;
+            unit: string;
+            /** Format: int32 */
+            zeroMad: number | string;
+            zone: string;
         };
         SeriesCorrelationReport: {
             points: components["schemas"]["Pair"][];

@@ -5,7 +5,7 @@
   "search_events": "Read one reviewed page of journal events matching the selected period and filters, with field values when approved.",
   "compare_periods": "Read an approved aggregate comparison of two calendar periods for recovery, a measurement series, or one journal field. Also supports caffeine exposure groups or one ingredient across matched symptom and control windows.",
   "compute_correlation": "Read an aggregate lagged Spearman rank correlation for one approved pair of recovery measures, source series or journal fields. Includes period, coverage and available block interval.",
-  "detect_anomalies": "Count unusually high, low and typical days against the preceding 28 days from the same source, with coverage counts.",
+  "detect_anomalies": "Read approved counts of unusually high, low and typical days for recovery or one exact measurement series against the preceding 28 days, with coverage counts.",
   "analyze_experiment": "Compare baseline and intervention phases for the selected personal experiment outcome.",
   "summarize_period": "Read a period summary of recovery, nutrition, journal totals or a selected measurement-series statistic with units and coverage.",
   "summarize_patterns": "Read aggregate weekday medians, quartiles and coverage for one selected measurement series, date range and local time band. Band -1 means the full day. Bands 0 through 3 are consecutive six-hour windows starting at local midnight."
