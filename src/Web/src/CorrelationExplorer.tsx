@@ -37,6 +37,7 @@ type Detail = {
     symptomY?: SymptomDayCoverage | null;
   };
   points: Point[];
+  sensitivity?: components["schemas"]["CorrelationSensitivity"] | null;
 };
 const format = (v: number) =>
   v.toLocaleString("nl-NL", { maximumFractionDigits: 2 });
@@ -85,6 +86,7 @@ export function CorrelationExplorer({
   const [namedSymptoms, setNamedSymptoms] = useState<string[]>([]);
   const [chooseSymptom, setChooseSymptom] = useState(startWithSymptom);
   const [shareNames, setShareNames] = useState(false);
+  const [includeJournalPeriods, setIncludeJournalPeriods] = useState(false);
   const matrixId = useId();
   const catalog = useReport<SeriesDescriptor[]>("/series");
   const options: AxisOption[] = [
@@ -139,6 +141,7 @@ export function CorrelationExplorer({
       lag,
       x: first.request,
       y: second.request,
+      ...(includeJournalPeriods && { includeJournalPeriods: true }),
     }),
   );
   const report = detail?.value;
@@ -254,6 +257,10 @@ export function CorrelationExplorer({
           </label>
         ))}
       </div>
+      <label className="check">
+        <input type="checkbox" checked={includeJournalPeriods} onChange={(event) => setIncludeJournalPeriods(event.target.checked)} />
+        {labels.correlationJournalSensitivity}
+      </label>
       {report && (
         <div aria-live="polite">
           <h4>
@@ -301,6 +308,34 @@ export function CorrelationExplorer({
               </div>
             ))}
           </dl>
+          {report.sensitivity && <>
+            <p>{labels.correlationJournalSensitivityHelp}</p>
+            <div className="series-days">
+              <table className="analysis-table period-table">
+                <caption>{labels.correlationJournalSensitivity}</caption>
+                <thead><tr>
+                  <th scope="col">{labels.correlationSensitivitySelection}</th>
+                  <th scope="col">{labels.analyzedPairs}</th>
+                  <th scope="col">{labels.correlationSensitivityExcluded}</th>
+                  <th scope="col">Spearman ρ</th>
+                </tr></thead>
+                <tbody>
+                  {([
+                    [labels.correlationSensitivityAll, { n: report.summary.n, excluded: 0, rho: report.summary.rho }],
+                    [labels.correlationSensitivityWithoutIllness, report.sensitivity.withoutIllness],
+                    [labels.correlationSensitivityWithoutVacation, report.sensitivity.withoutVacation],
+                    [labels.correlationSensitivityWithoutEither, report.sensitivity.withoutEither],
+                  ] as const).map(([label, row]) => (
+                    <tr key={label}>
+                      <th scope="row">{label}</th>
+                      <td>{row.n}</td><td>{row.excluded}</td>
+                      <td>{row.rho == null ? "—" : format(Number(row.rho))}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>}
           {report.points.length > 0 && (
             <Scatter points={report.points} x={first.axis} y={second.axis} />
           )}

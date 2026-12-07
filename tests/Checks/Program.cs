@@ -895,6 +895,7 @@ try
         await IllnessAnalysisChecks.Run(http, sql, garmin, ha);
         await CorrelationChecks.Run(http, sql, garmin, ha);
         await JournalCorrelationChecks.Run(http, sql, garmin);
+        await CorrelationSensitivityChecks.Run(http, sql, ha);
         await HeadacheCorrelationChecks.Run(http, sql, garmin);
         await DailyRecoveryChecks.Run(http, sql, db, garmin, ha);
         await PeriodReportChecks.Run(http, sql, garmin, ha);

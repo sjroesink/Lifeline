@@ -1439,6 +1439,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /** @description Compare two series with a calendar-day lag. Optionally recalculate the same coefficient after excluding matched pairs with either date in a recorded illness or vacation period. */
         post: {
             parameters: {
                 query?: never;
@@ -7631,10 +7632,17 @@ export interface components {
             days: number | string;
             /** Format: date */
             end: string;
+            /** @default false */
+            includeJournalPeriods?: boolean;
             /** Format: int32 */
             lag: number | string;
             x: components["schemas"]["CorrelationAxis"];
             y: components["schemas"]["CorrelationAxis"];
+        };
+        CorrelationSensitivity: {
+            withoutEither: components["schemas"]["SensitivityRow"];
+            withoutIllness: components["schemas"]["SensitivityRow"];
+            withoutVacation: components["schemas"]["SensitivityRow"];
         };
         DeviceLabel: {
             label: string;
@@ -8747,6 +8755,14 @@ export interface components {
             /** Format: int32 */
             usableNights: number | string;
         };
+        SensitivityRow: {
+            /** Format: int32 */
+            excluded: number;
+            /** Format: int32 */
+            n: number;
+            /** Format: double */
+            rho: null | number | string;
+        };
         SensorMappingChange: {
             /** Format: date */
             day: string;
@@ -8819,6 +8835,7 @@ export interface components {
         };
         SeriesCorrelationReport: {
             points: components["schemas"]["Pair"][];
+            sensitivity?: null | components["schemas"]["CorrelationSensitivity"];
             summary: components["schemas"]["SeriesCorrelationSummary"];
         };
         SeriesCorrelationSummary: {

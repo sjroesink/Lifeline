@@ -61,14 +61,19 @@ static class Correlations
         }
     }
 
-    record CorrelationSelection(CorrelationAxis X, CorrelationAxis Y, DateOnly End, int Days, int Lag);
+    record CorrelationSelection(CorrelationAxis X, CorrelationAxis Y, DateOnly End, int Days, int Lag,
+        bool IncludeJournalPeriods = false);
     record SeriesCorrelationSummary(CorrelationAxis X, CorrelationAxis Y, DateOnly From, DateOnly End, int Lag,
         string Zone, string Method, int N, int Missing, double? Rho, Interval? Interval,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SymptomDayCoverage? HeadacheX = null,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SymptomDayCoverage? HeadacheY = null,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SymptomDayCoverage? SymptomX = null,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SymptomDayCoverage? SymptomY = null);
-    record SeriesCorrelationReport(SeriesCorrelationSummary Summary, Pair[] Points);
+    [JsonNumberHandling(JsonNumberHandling.Strict)]
+    record SensitivityRow(int N, int Excluded, double? Rho);
+    record CorrelationSensitivity(SensitivityRow WithoutIllness, SensitivityRow WithoutVacation, SensitivityRow WithoutEither);
+    record SeriesCorrelationReport(SeriesCorrelationSummary Summary, Pair[] Points,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] CorrelationSensitivity? Sensitivity = null);
     record SeriesMatrixSelection(CorrelationAxis[] Axes, DateOnly End, int Days, int Lag);
     [JsonNumberHandling(JsonNumberHandling.Strict)]
     record MatrixCell(int Row, int Column, int N, int Missing, double? Rho);
@@ -84,7 +89,7 @@ static class Correlations
             input.Y.Validate();
             ValidateRange(input.Days, input.Lag);
             var from = input.End.AddDays(1 - input.Days);
-            var values = await LoadAxes(db, [input.X, input.Y], from, input.End, zone, ct);
+            var (values, journalPeriods) = await LoadAxes(db, [input.X, input.Y], from, input.End, zone, ct, input.IncludeJournalPeriods);
             var left = values[input.X];
             var right = values[input.Y];
             var pairs = Match(input.Days, from, i => left[i], i => right[i], input.Lag);
@@ -93,11 +98,13 @@ static class Correlations
             var rho = Coefficient(pairs, groupsX, groupsY);
             var missing = input.Days - input.Lag - pairs.Length;
             var interval = rho.HasValue && missing == 0 && groupsX == null && groupsY == null ? Bootstrap(pairs) : null;
+            var sensitivity = journalPeriods == null ? null : WithoutJournalPeriods(pairs, journalPeriods, input.X.IsSymptom, input.Y.IsSymptom);
             return Results.Ok(new SeriesCorrelationReport(new(input.X, input.Y, from, input.End, input.Lag, zone.Id,
                 MethodFor([input.X, input.Y]), pairs.Length, missing, rho, interval,
                 HeadacheX: input.X.Headache ? groupsX : null, HeadacheY: input.Y.Headache ? groupsY : null,
-                SymptomX: input.X.Symptom != null ? groupsX : null, SymptomY: input.Y.Symptom != null ? groupsY : null), pairs));
-        }).Produces<SeriesCorrelationReport>().Produces(400);
+                SymptomX: input.X.Symptom != null ? groupsX : null, SymptomY: input.Y.Symptom != null ? groupsY : null), pairs, sensitivity));
+        }).Produces<SeriesCorrelationReport>().Produces(400)
+            .WithDescription("Compare two series with a calendar-day lag. Optionally recalculate the same coefficient after excluding matched pairs with either date in a recorded illness or vacation period.");
         api.MapPost("/analyses/series-correlation-matrix", async (
             SeriesMatrixSelection input, NpgsqlDataSource db, TimeZoneInfo zone, CancellationToken ct) =>
         {
@@ -109,7 +116,7 @@ static class Correlations
             ValidateRange(input.Days, input.Lag);
             foreach (var axis in input.Axes) axis.Validate();
             var from = input.End.AddDays(1 - input.Days);
-            var values = await LoadAxes(db, input.Axes, from, input.End, zone, ct);
+            var (values, _) = await LoadAxes(db, input.Axes, from, input.End, zone, ct);
             var cells = new List<MatrixCell>(input.Axes.Length * input.Axes.Length);
             for (var row = 0; row < input.Axes.Length; row++)
             for (var column = 0; column < input.Axes.Length; column++)
@@ -198,8 +205,9 @@ static class Correlations
         return await RecoveryDay.Load(connection, end.AddDays(1 - days), end);
     }
 
-    static async Task<Dictionary<CorrelationAxis, double?[]>> LoadAxes(
-        NpgsqlDataSource db, CorrelationAxis[] axes, DateOnly from, DateOnly end, TimeZoneInfo zone, CancellationToken ct)
+    static async Task<(Dictionary<CorrelationAxis, double?[]> Values, Dictionary<DateOnly, JournalPeriods.Flags>? JournalPeriods)> LoadAxes(
+        NpgsqlDataSource db, CorrelationAxis[] axes, DateOnly from, DateOnly end, TimeZoneInfo zone, CancellationToken ct,
+        bool includeJournalPeriods = false)
     {
         await using var connection = await db.OpenConnectionAsync(ct);
         await using var tx = await connection.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
@@ -232,8 +240,9 @@ static class Correlations
                 new { axis.Source, axis.Metric, axis.Dataset, axis.Unit, from, to = end }, tx, cancellationToken: ct));
             values.Add(axis, medians.ToArray());
         }
+        var periods = includeJournalPeriods ? await JournalPeriods.Read(connection, tx, from, end, zone, DateTime.UtcNow, ct) : null;
         await tx.CommitAsync(ct);
-        return values;
+        return (values, periods);
     }
 
     internal static void ValidateRange(int days, int lag)
@@ -278,6 +287,22 @@ static class Correlations
     static double? Coefficient(Pair[] pairs, SymptomDayCoverage? groupsX = null, SymptomDayCoverage? groupsY = null) =>
         pairs.Length >= MinimumPairs && groupsX?.HasBothGroups != false && groupsY?.HasBothGroups != false
             ? Statistics.Spearman(pairs.Select(p => (p.X, p.Y)).ToArray()) : null;
+
+    static CorrelationSensitivity WithoutJournalPeriods(Pair[] pairs, Dictionary<DateOnly, JournalPeriods.Flags> periods,
+        bool symptomX, bool symptomY)
+    {
+        SensitivityRow Exclude(Func<JournalPeriods.Flags, bool> flagged)
+        {
+            bool Excluded(DateOnly day) => periods.TryGetValue(day, out var flags) && flagged(flags);
+            var selected = pairs.Where(pair => !Excluded(pair.XDay) && !Excluded(pair.YDay)).ToArray();
+            return new(selected.Length, pairs.Length - selected.Length,
+                Coefficient(selected, symptomX ? SymptomGroups(selected, left: true) : null,
+                    symptomY ? SymptomGroups(selected, left: false) : null));
+        }
+
+        return new(Exclude(flags => flags.Illness), Exclude(flags => flags.Vacation),
+            Exclude(flags => flags.Illness || flags.Vacation));
+    }
 
     static Interval? Bootstrap(Pair[] pairs)
     {

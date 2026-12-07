@@ -47,6 +47,28 @@ static class HeadacheCorrelationChecks
             || points.Any(p => p.String("yDay") is "2019-11-07" or "2019-11-08" or "2019-11-09" or "2019-11-10"))
             throw new Exception("A lagged headache axis must keep confirmed comparison days, local episode boundaries and missing observations distinct.");
 
+        var illness = Guid.NewGuid();
+        await sql.ExecuteAsync("""
+            INSERT INTO entries(id,type,type_version,observed_at,recorded_at,zone,values_json,original_hash)
+            VALUES(@illness,'journal.illness',1,'2019-10-29T11:00Z',now(),'Europe/Amsterdam',
+                '{"last_day":"2019-10-29"}','headache-correlation-fixture');
+            """, new { illness });
+        try
+        {
+            using var sensitivity = await api.PostAsJsonAsync("analyses/series-correlation", new
+            {
+                x = sleep, y = headache, end, days, lag, includeJournalPeriods = true,
+            });
+            sensitivity.EnsureSuccessStatusCode();
+            var filtered = (await sensitivity.Content.ReadFromJsonAsync<JsonElement>()).Child("sensitivity").Child("withoutIllness");
+            if (filtered.Number("n") != 9 || filtered.Number("excluded") != 2 || filtered.Child("rho").ValueKind != JsonValueKind.Null)
+                throw new Exception("A filtered symptom correlation must still meet the supported-day minimum for both groups.");
+        }
+        finally
+        {
+            await sql.ExecuteAsync("DELETE FROM entries WHERE id=@illness", new { illness });
+        }
+
         using var matrix = await api.PostAsJsonAsync("analyses/series-correlation-matrix", new { axes = new object[] { sleep, headache }, end, days, lag });
         matrix.EnsureSuccessStatusCode();
         var matrixReport = await matrix.Content.ReadFromJsonAsync<JsonElement>();
