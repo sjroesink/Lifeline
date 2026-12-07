@@ -31,6 +31,7 @@ const questions = {
   coffeeEnergy: labels.coffeeEnergyQuestion,
   correlation: labels.correlationQuestion,
   headacheCorrelation: labels.headacheCorrelationQuestion,
+  symptomCorrelation: labels.symptomCorrelationQuestion,
   heart: labels.heartQuestion,
   alcohol: labels.alcoholHrvQuestion,
   energy: labels.weekdayEnergyQuestion,
@@ -72,7 +73,8 @@ export function JournalQuestions({
   const coffeeEnergyClock = clock.valid && !clock.caption;
   const hasSeriesClock = seriesOperations(query).length > 0 && (!!clock.caption || !clock.valid);
   const asksForTotal = new RegExp(labels.journalTotalIntent, "iu").test(query);
-  const suggestedDays = selection === "headacheCorrelation" ? Math.max(defaultDays, 30) : defaultDays;
+  const isSymptomTopic = (topic: Topic | null) => topic === "headacheCorrelation" || topic === "symptomCorrelation";
+  const suggestedDays = isSymptomTopic(selection) ? Math.max(defaultDays, 30) : defaultDays;
   const search = mentionsCaffeine || asksForTotal || hasSeriesClock || threshold ? clock.search : query;
   const period = questionRange(asksCoffeeEnergy
     ? search.replace(new RegExp(labels.coffeeEnergyLastCoffee, "giu"), "$1")
@@ -222,7 +224,7 @@ export function JournalQuestions({
             type="button"
             disabled={
               busy || !period.valid || (topic === "correlation" && days < 7)
-                || (topic === "headacheCorrelation" && period.explicit && days < 10)
+                || (isSymptomTopic(topic) && period.explicit && days < 10)
             }
             key={topic}
             aria-pressed={selection === topic}
@@ -247,6 +249,8 @@ export function JournalQuestions({
         )}
       {period.valid && period.explicit && days < 10 && matches.some(m => m.topic === "headacheCorrelation") &&
         <small>{labels.questionHeadacheMinimum}</small>}
+      {period.valid && period.explicit && days < 10 && matches.some(m => m.topic === "symptomCorrelation") &&
+        <small>{labels.questionSymptomMinimum}</small>}
       {period.valid &&
         matches.some((m) => m.topic === "heart") &&
         period.explicit && <small>{labels.questionBaselineWindow}</small>}
@@ -262,8 +266,9 @@ export function JournalQuestions({
       {selection === "nutrition" && <MealNutrition end={day} days={days} query={period.search} onDay={onDay} />}
       {selection === "training" && <TrainingRecovery day={day} days={days} />}
       {selection === "alcohol" && <AlcoholHrv key={`${day}-${days}`} end={day} days={days} onDay={onDay} />}
-      {(selection === "correlation" || selection === "headacheCorrelation") && (
+      {(selection === "correlation" || isSymptomTopic(selection)) && (
         <CorrelationExplorer key={selection} day={day} days={days} types={types} startWithHeadache={selection === "headacheCorrelation"}
+          startWithSymptom={selection === "symptomCorrelation"}
           modelQuestion={clock.valid && !clock.caption ? query.trim() : ""} />
       )}
       {selection === "temperature" && (

@@ -75,6 +75,8 @@
 
 **T10 · Hoofdpijn en meetreeksen.** In **Inzichten** opent de vraag **Welke meetreeksen hangen samen met hoofdpijn?** de correlatiematrix met hoofdpijn als uitkomst. Kies een herstelwaarde, bronreeks of numeriek dagboekveld en stel eventueel een vertraging in. Een episode telt op elke overlappende kalenderdag. Alleen een bevestigde hoofdpijnvrije dag levert nul op. Dagen met tegenstrijdig bewijs of ontbrekende waarden blijven leeg. De API-test toetst het herhaalde uur, een einde op middernacht, verschillen tussen rij en kolom, vijf dagparen per groep en herberekening na een correctie. MCP kan na bevestiging de samenvatting en de groepsaantallen eenmaal delen.
 
+**T10 · Benoemde klachten en meetreeksen.** Dezelfde matrix accepteert een gekozen dagboekklacht. Andere klachten en bevestigingen blijven buiten de indeling voor die klacht. Een lokale proef controleert het herhaalde uur, klachtvrije dagen in de rapporttijdzone, een vertraagd paar en het verdwijnen van de correlatie na een correctie. De browsertest controleert de dagboekselectie en eenmalige MCP-vrijgave met de standaard verborgen klachtnaam.
+
 **T12 · Weekpatroon delen.** De eigenaar kan het getoonde dagdeel met zeven weekdagaggregaten eenmalig delen via `summarize_patterns`. De tests controleren de exacte payload, weigering van extra meetvelden en bescherming tegen hergebruik of gebruik door een andere ontvanger op stdio en private MCP.
 
 **T12 · Correlatie delen.** Vanuit een gekozen matrixcel kan de eigenaar de samenvatting voor één paar delen via `compute_correlation`. De tests controleren de exacte voorvertoning, het weigeren van extra velden en dagparen, en eenmalige vrijgave voor de juiste ontvanger en tool via stdio en private MCP.

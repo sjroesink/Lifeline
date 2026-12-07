@@ -17,7 +17,8 @@ static class Correlations
     internal const string SeriesMethod = "spearman-series-day-median-v1";
     internal const string JournalMethod = "spearman-series-journal-calendar-v1";
     internal const string HeadacheMethod = "spearman-confirmed-headache-days-v1";
-    internal const int MinimumHeadacheGroup = 5;
+    internal const string SymptomMethod = "spearman-confirmed-symptom-days-v1";
+    const int MinimumSymptomGroup = 5;
     const int MaximumAxes = 6;
 
     record Pair(DateOnly XDay, DateOnly YDay, double X, double Y);
@@ -26,23 +27,27 @@ static class Correlations
 
     record Interval(double Lower, double Upper, int BlockDays, int Replicates);
     [JsonNumberHandling(JsonNumberHandling.Strict)]
-    internal sealed record HeadacheCoverage(int Affected, int ConfirmedFree)
+    internal sealed record SymptomDayCoverage(int Affected, int ConfirmedFree)
     {
-        internal bool HasBothGroups => Affected >= MinimumHeadacheGroup && ConfirmedFree >= MinimumHeadacheGroup;
+        internal bool HasBothGroups => Affected >= MinimumSymptomGroup && ConfirmedFree >= MinimumSymptomGroup;
     }
 
     record CorrelationAxis(
         string? Recovery = null, Guid? Source = null, string? Dataset = null, string? Metric = null, string? Unit = null,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] JournalCorrelationAxis? Journal = null,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Headache = false)
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Headache = false,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Symptom = null)
     {
+        internal bool IsSymptom => Headache || Symptom != null;
+
         internal void Validate()
         {
             bool hasSource = Source != null || Dataset != null || Metric != null || Unit != null;
-            if (Headache)
+            if (IsSymptom)
             {
-                if (!hasSource && Recovery == null && Journal == null) return;
-                throw new ArgumentException("A headache axis cannot also select another measurement.");
+                if (!hasSource && Recovery == null && Journal == null && (Headache ? Symptom == null
+                    : !string.IsNullOrWhiteSpace(Symptom) && Symptom.Length <= 8000)) return;
+                throw new ArgumentException("Choose one journal symptom or headache as the axis.");
             }
             if (Journal != null && !hasSource && Recovery == null)
             {
@@ -52,15 +57,17 @@ static class Correlations
             if (Journal == null && Recovery != null && RecoveryDay.Units.ContainsKey(Recovery) && !hasSource) return;
             if (Journal == null && Recovery == null && Source.HasValue && Source != Guid.Empty
                 && !string.IsNullOrWhiteSpace(Dataset) && !string.IsNullOrWhiteSpace(Metric) && Unit != null) return;
-            throw new ArgumentException("Select one recovery metric, source series, journal field or headache axis.");
+            throw new ArgumentException("Select one recovery metric, source series, journal field or symptom axis.");
         }
     }
 
     record CorrelationSelection(CorrelationAxis X, CorrelationAxis Y, DateOnly End, int Days, int Lag);
     record SeriesCorrelationSummary(CorrelationAxis X, CorrelationAxis Y, DateOnly From, DateOnly End, int Lag,
         string Zone, string Method, int N, int Missing, double? Rho, Interval? Interval,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] HeadacheCoverage? HeadacheX = null,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] HeadacheCoverage? HeadacheY = null);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SymptomDayCoverage? HeadacheX = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SymptomDayCoverage? HeadacheY = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SymptomDayCoverage? SymptomX = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SymptomDayCoverage? SymptomY = null);
     record SeriesCorrelationReport(SeriesCorrelationSummary Summary, Pair[] Points);
     record SeriesMatrixSelection(CorrelationAxis[] Axes, DateOnly End, int Days, int Lag);
     [JsonNumberHandling(JsonNumberHandling.Strict)]
@@ -81,19 +88,22 @@ static class Correlations
             var left = values[input.X];
             var right = values[input.Y];
             var pairs = Match(input.Days, from, i => left[i], i => right[i], input.Lag);
-            var headacheX = input.X.Headache ? HeadacheGroups(pairs, left: true) : null;
-            var headacheY = input.Y.Headache ? HeadacheGroups(pairs, left: false) : null;
-            var rho = Coefficient(pairs, headacheX, headacheY);
+            var groupsX = input.X.IsSymptom ? SymptomGroups(pairs, left: true) : null;
+            var groupsY = input.Y.IsSymptom ? SymptomGroups(pairs, left: false) : null;
+            var rho = Coefficient(pairs, groupsX, groupsY);
             var missing = input.Days - input.Lag - pairs.Length;
-            var interval = rho.HasValue && missing == 0 && headacheX == null && headacheY == null ? Bootstrap(pairs) : null;
+            var interval = rho.HasValue && missing == 0 && groupsX == null && groupsY == null ? Bootstrap(pairs) : null;
             return Results.Ok(new SeriesCorrelationReport(new(input.X, input.Y, from, input.End, input.Lag, zone.Id,
-                MethodFor([input.X, input.Y]), pairs.Length, missing, rho, interval, headacheX, headacheY), pairs));
+                MethodFor([input.X, input.Y]), pairs.Length, missing, rho, interval,
+                HeadacheX: input.X.Headache ? groupsX : null, HeadacheY: input.Y.Headache ? groupsY : null,
+                SymptomX: input.X.Symptom != null ? groupsX : null, SymptomY: input.Y.Symptom != null ? groupsY : null), pairs));
         }).Produces<SeriesCorrelationReport>().Produces(400);
         api.MapPost("/analyses/series-correlation-matrix", async (
             SeriesMatrixSelection input, NpgsqlDataSource db, TimeZoneInfo zone, CancellationToken ct) =>
         {
             if (input.Axes == null || input.Axes.Length is < 2 or > MaximumAxes
-                || input.Axes.Any(axis => axis == null) || input.Axes.Distinct().Count() != input.Axes.Length)
+                || input.Axes.Any(axis => axis == null)
+                || input.Axes.Select(axis => axis with { Symptom = axis.Symptom?.Trim().ToUpperInvariant() }).Distinct().Count() != input.Axes.Length)
                 throw new ArgumentException("Select two to six distinct correlation metrics.");
 
             ValidateRange(input.Days, input.Lag);
@@ -107,9 +117,9 @@ static class Correlations
                 var left = values[input.Axes[row]];
                 var right = values[input.Axes[column]];
                 var pairs = Match(input.Days, from, i => left[i], i => right[i], input.Lag);
-                var headacheX = input.Axes[row].Headache ? HeadacheGroups(pairs, left: true) : null;
-                var headacheY = input.Axes[column].Headache ? HeadacheGroups(pairs, left: false) : null;
-                cells.Add(new(row, column, pairs.Length, input.Days - input.Lag - pairs.Length, Coefficient(pairs, headacheX, headacheY)));
+                var groupsX = input.Axes[row].IsSymptom ? SymptomGroups(pairs, left: true) : null;
+                var groupsY = input.Axes[column].IsSymptom ? SymptomGroups(pairs, left: false) : null;
+                cells.Add(new(row, column, pairs.Length, input.Days - input.Lag - pairs.Length, Coefficient(pairs, groupsX, groupsY)));
             }
             return Results.Ok(new SeriesMatrixReport(from, input.End, input.Lag, zone.Id, MethodFor(input.Axes), cells.ToArray()));
         }).Produces<SeriesMatrixReport>().Produces(400);
@@ -207,12 +217,13 @@ static class Correlations
                 values.Add(axis, (await JournalCorrelation.Read(connection, tx, journal, from, end, zone, ct)).Values);
                 continue;
             }
-            if (axis.Headache)
+            if (axis.IsSymptom)
             {
-                var symptomatic = await JournalStudyOutcomes.SymptomaticHeadacheDays(connection, tx, from, end, zone, ct);
+                var symptom = axis.Symptom?.Trim();
+                var symptomatic = await JournalStudyOutcomes.SymptomaticDays(connection, tx, from, end, zone, symptom, ct);
                 var days = await connection.QueryAsync<double?>(new CommandDefinition(
-                    "SELECT value / 100 FROM (" + JournalStudyOutcomes.HeadacheQuery + ") d ORDER BY day",
-                    new { from, to = end, zone = zone.Id, symptomatic }, tx, cancellationToken: ct));
+                    "SELECT value / 100 FROM (" + JournalStudyOutcomes.SymptomQuery(symptom != null) + ") d ORDER BY day",
+                    new { from, to = end, zone = zone.Id, symptomatic, symptom }, tx, cancellationToken: ct));
                 values.Add(axis, days.ToArray());
                 continue;
             }
@@ -254,17 +265,18 @@ static class Correlations
             Coefficient(pairs)
         );
 
-    static string MethodFor(CorrelationAxis[] axes) => axes.Any(axis => axis.Headache) ? HeadacheMethod
+    static string MethodFor(CorrelationAxis[] axes) => axes.Any(axis => axis.Symptom != null) ? SymptomMethod
+        : axes.Any(axis => axis.Headache) ? HeadacheMethod
         : axes.Any(axis => axis.Journal != null) ? JournalMethod : SeriesMethod;
 
-    static HeadacheCoverage HeadacheGroups(Pair[] pairs, bool left)
+    static SymptomDayCoverage SymptomGroups(Pair[] pairs, bool left)
     {
         var affected = pairs.Count(pair => (left ? pair.X : pair.Y) == 1);
         return new(affected, pairs.Length - affected);
     }
 
-    static double? Coefficient(Pair[] pairs, HeadacheCoverage? headacheX = null, HeadacheCoverage? headacheY = null) =>
-        pairs.Length >= MinimumPairs && headacheX?.HasBothGroups != false && headacheY?.HasBothGroups != false
+    static double? Coefficient(Pair[] pairs, SymptomDayCoverage? groupsX = null, SymptomDayCoverage? groupsY = null) =>
+        pairs.Length >= MinimumPairs && groupsX?.HasBothGroups != false && groupsY?.HasBothGroups != false
             ? Statistics.Spearman(pairs.Select(p => (p.X, p.Y)).ToArray()) : null;
 
     static Interval? Bootstrap(Pair[] pairs)

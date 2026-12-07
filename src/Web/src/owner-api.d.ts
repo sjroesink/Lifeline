@@ -7346,6 +7346,7 @@ export interface components {
             recovery?: null | string;
             /** Format: uuid */
             source?: null | string;
+            symptom?: null | string;
             unit?: null | string;
         };
         CorrelationQuestionPlan: {
@@ -7720,12 +7721,6 @@ export interface components {
             recordedDays: number | string;
             /** Format: int32 */
             year: number | string;
-        };
-        HeadacheCoverage: {
-            /** Format: int32 */
-            affected: number;
-            /** Format: int32 */
-            confirmedFree: number;
         };
         HomeAccountStatus: {
             available: boolean;
@@ -8514,8 +8509,8 @@ export interface components {
             end: string;
             /** Format: date */
             from: string;
-            headacheX?: null | components["schemas"]["HeadacheCoverage"];
-            headacheY?: null | components["schemas"]["HeadacheCoverage"];
+            headacheX?: null | components["schemas"]["SymptomDayCoverage"];
+            headacheY?: null | components["schemas"]["SymptomDayCoverage"];
             interval: null | components["schemas"]["Interval"];
             /** Format: int32 */
             lag: number | string;
@@ -8526,6 +8521,8 @@ export interface components {
             n: number | string;
             /** Format: double */
             rho: null | number | string;
+            symptomX?: null | components["schemas"]["SymptomDayCoverage"];
+            symptomY?: null | components["schemas"]["SymptomDayCoverage"];
             x: components["schemas"]["CorrelationAxis"];
             y: components["schemas"]["CorrelationAxis"];
             zone: string;
@@ -8769,6 +8766,12 @@ export interface components {
             /** Format: uuid */
             source: string;
             unit: string;
+        };
+        SymptomDayCoverage: {
+            /** Format: int32 */
+            affected: number;
+            /** Format: int32 */
+            confirmedFree: number;
         };
         ThresholdDay: {
             /** Format: date */

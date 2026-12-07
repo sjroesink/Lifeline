@@ -58,6 +58,65 @@ test("the owner compares measured days with headache and explicitly headache-fre
   expect(await released.json()).toEqual(preview);
 });
 
+test("a named symptom can be compared locally and its name is shared only by choice", async ({ page }) => {
+  const headers = { "X-Life-Request": "1" };
+  const symptom = "Fixture dizziness";
+  async function add(type: string, day: string, values: Record<string, number | string>) {
+    const observedAt = day + "T12:00:00Z";
+    const response = await page.request.post("/api/v1/entries", { headers, data: {
+      id: crypto.randomUUID(), type, typeVersion: 1, observedAt, recordedAt: observedAt, zone: "Europe/Amsterdam", values,
+    } });
+    expect(response.ok()).toBe(true);
+  }
+  for (let index = 1; index <= 10; index++) {
+    const day = "2015-04-" + String(index).padStart(2, "0");
+    const affected = index % 2 === 1;
+    await add("caffeine", day, { mg: affected ? 220 : 40 });
+    if (affected) await add("symptom", day, { name: symptom, severity: 3 });
+    else await add("journal.symptom_free", day, { name: symptom.toUpperCase(), day });
+  }
+  await add("caffeine", "2015-04-11", { mg: 180 });
+  await add("journal.symptom_free", "2015-04-11", { name: "Fixture other symptom", day: "2015-04-11" });
+
+  await page.goto("/");
+  await page.getByRole("button", { name: labels.insights, exact: true }).click();
+  await page.getByRole("searchbox", { name: labels.findQuestion }).fill("Welke meetreeksen hangen samen met duizeligheid in april 2015?");
+  await page.getByRole("button", { name: labels.symptomCorrelationQuestion }).click();
+  await expect(page.locator(`datalist option[value="${symptom}"]`)).toHaveCount(1);
+  await page.getByLabel(labels.foodSymptomName).fill(symptom);
+  await page.getByRole("button", { name: labels.correlationUseSymptom }).click();
+  const symptomLabel = `${labels.correlationNamedSymptom} · ${symptom}`;
+  await expect(page.getByRole("button", { name: labels.sleepDuration + " → " + symptomLabel })).toBeVisible();
+  const pair = page.waitForResponse(response => response.url().endsWith("/analyses/series-correlation")
+    && response.request().postDataJSON().x.journal?.type === "caffeine"
+    && response.request().postDataJSON().y.symptom === symptom);
+  await page.getByLabel(labels.firstMetric).selectOption(JSON.stringify(["journal", "caffeine", 1, "mg", "median"]));
+  const response = await pair;
+  expect(response.ok()).toBe(true);
+  expect(await response.json()).toMatchObject({ summary: {
+    method: "spearman-confirmed-symptom-days-v1", n: 10, missing: 20, rho: 1, interval: null,
+    symptomY: { affected: 5, confirmedFree: 5 },
+  } });
+  await expect(page.getByText(labels.correlationSymptomCounts.replace("{affected}", "5").replace("{confirmedFree}", "5"))).toBeVisible();
+  await page.getByText(labels.shareCorrelationPair, { exact: true }).click();
+  const preview = page.getByLabel(labels.reportPreview);
+  const optIn = page.getByRole("checkbox", { name: labels.shareCorrelationSymptomNames });
+  await expect(optIn).not.toBeChecked();
+  await expect(preview).not.toContainText(symptom);
+  await optIn.check();
+  await expect(preview).toContainText(symptomLabel);
+  await optIn.uncheck();
+  await expect(preview).not.toContainText(symptom);
+  const reviewed = JSON.parse((await preview.textContent())!);
+  expect(reviewed.result).toMatchObject({ y: labels.correlationNamedSymptom, symptomY: { affected: 5, confirmedFree: 5 } });
+  expect(reviewed.result).not.toHaveProperty("points");
+  await page.getByRole("button", { name: labels.grantOnce, exact: true }).click();
+  const code = page.getByLabel(labels.mcpCode, { exact: true });
+  await expect(code).toHaveValue(/^[A-F0-9]{64}$/);
+  const released = await page.request.post("/api/v1/shares/redeem", { headers, data: { tool: reviewed.tool, grant: await code.inputValue() } });
+  expect(await released.json()).toEqual(reviewed);
+});
+
 test("custom journal values and explicitly confirmed beverage zeros can be compared", async ({ page }) => {
   const headers = { "X-Life-Request": "1" };
   const type = "matrix_" + crypto.randomUUID().replaceAll("-", "");

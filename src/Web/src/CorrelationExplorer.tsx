@@ -19,7 +19,7 @@ const defaultAxes = Object.keys(names) as Metric[];
 const maximumAxes = 6;
 type Matrix = components["schemas"]["SeriesMatrixReport"];
 type Point = { xDay: string; yDay: string; x: number; y: number };
-type HeadacheCoverage = components["schemas"]["HeadacheCoverage"];
+type SymptomDayCoverage = components["schemas"]["SymptomDayCoverage"];
 type Detail = {
   summary: {
     from: string;
@@ -31,13 +31,16 @@ type Detail = {
     missing: number;
     rho: number | null;
     interval: { lower: number; upper: number; blockDays: number; replicates: number } | null;
-    headacheX?: HeadacheCoverage | null;
-    headacheY?: HeadacheCoverage | null;
+    headacheX?: SymptomDayCoverage | null;
+    headacheY?: SymptomDayCoverage | null;
+    symptomX?: SymptomDayCoverage | null;
+    symptomY?: SymptomDayCoverage | null;
   };
   points: Point[];
 };
 const format = (v: number) =>
   v.toLocaleString("nl-NL", { maximumFractionDigits: 2 });
+const symptomKey = (name: string) => JSON.stringify(["symptom", name.toLocaleLowerCase("nl-NL")]);
 function useReport<T>(path: string, body?: string) {
   const key = JSON.stringify([path, body]);
   const [response, setResponse] = useState<{
@@ -67,16 +70,21 @@ export function CorrelationExplorer({
   modelQuestion,
   types,
   startWithHeadache = false,
+  startWithSymptom = false,
 }: {
   day: string;
   days: number;
   modelQuestion: string;
   types: EntryType[];
   startWithHeadache?: boolean;
+  startWithSymptom?: boolean;
 }) {
   const [lag, setLag] = useState(0);
   const [[x, y], select] = useState<[string, string]>(["sleep", startWithHeadache ? "headache" : "hrv"]);
   const [matrixKeys, setMatrixKeys] = useState<string[]>(startWithHeadache ? [...defaultAxes, "headache"] : defaultAxes);
+  const [namedSymptoms, setNamedSymptoms] = useState<string[]>([]);
+  const [chooseSymptom, setChooseSymptom] = useState(startWithSymptom);
+  const [shareNames, setShareNames] = useState(false);
   const matrixId = useId();
   const catalog = useReport<SeriesDescriptor[]>("/series");
   const options: AxisOption[] = [
@@ -107,6 +115,10 @@ export function CorrelationExplorer({
       searchTerms: labels.questionKeywords.headacheCorrelation,
       request: { headache: true },
     },
+    ...namedSymptoms.map((name) => ({
+      key: symptomKey(name), label: `${labels.correlationNamedSymptom} · ${name}`, axis: name,
+      searchTerms: name, request: { symptom: name },
+    })),
   ];
   const first = options.find((option) => option.key === x) ?? options[0];
   const second = options.find((option) => option.key === y) ?? options[1];
@@ -132,17 +144,30 @@ export function CorrelationExplorer({
   const report = detail?.value;
   const summary = report?.summary;
   const hasHeadache = !!(first.request.headache || second.request.headache);
+  const hasNamedSymptom = !!(first.request.symptom || second.request.symptom);
+  function addSymptom(name: string) {
+    const key = symptomKey(name);
+    setNamedSymptoms(current => current.some(saved => symptomKey(saved) === key) ? current : [...current, name]);
+    setMatrixKeys(current => current.length < maximumAxes && !current.includes(key) ? [...current, key] : current);
+    select([first.key, key]);
+    setShareNames(false);
+  }
+  function shareLabel(option: AxisOption) {
+    if (option.request.symptom && !shareNames) return labels.correlationNamedSymptom;
+    return (option.request.recovery ? option.axis : option.label).slice(0, 500);
+  }
   return (
     <section>
       <h3>{labels.correlationMatrix}</h3>
       <p>{labels.correlationDirection}</p>
-      {modelQuestion && catalog?.value && <CorrelationSuggestion question={modelQuestion} options={options} day={day} days={days}
-        apply={({ first, second, lag }) => { select([first.key, second.key]); setLag(lag); }} />}
+      {modelQuestion && catalog?.value && <CorrelationSuggestion question={modelQuestion}
+        options={options.filter(option => !option.request.symptom)} day={day} days={days}
+        apply={({ first, second, lag }) => { setShareNames(false); select([first.key, second.key]); setLag(lag); }} />}
       <label>
         {labels.lagDays}
         <select
           value={lag}
-          onChange={(event) => setLag(Number(event.target.value))}
+          onChange={(event) => { setShareNames(false); setLag(Number(event.target.value)); }}
         >
           {lags.map(i => (
             <option key={i} value={i}>
@@ -151,6 +176,10 @@ export function CorrelationExplorer({
           ))}
         </select>
       </label>
+      <details open={chooseSymptom} onToggle={(event) => setChooseSymptom(event.currentTarget.open)}>
+        <summary>{labels.correlationAddSymptom}</summary>
+        {chooseSymptom && <NamedSymptom day={day} days={days} add={addSymptom} />}
+      </details>
       <MatrixAxes options={options} applied={shownAxes.map((axis) => axis.key)} apply={setMatrixKeys} />
       {(matrix?.error || detail?.error || catalog?.error) && (
         <p role="alert">{matrix?.error || detail?.error || catalog?.error}</p>
@@ -184,7 +213,7 @@ export function CorrelationExplorer({
                           aria-label={row.label + " → " + column.label}
                           aria-describedby={`${matrixId}-${cell.row}-${cell.column}`}
                           aria-pressed={first.key === row.key && second.key === column.key}
-                          onClick={() => select([row.key, column.key])}
+                          onClick={() => { setShareNames(false); select([row.key, column.key]); }}
                         >
                           <span id={`${matrixId}-${cell.row}-${cell.column}`}>
                             {cell.rho == null ? "—" : format(Number(cell.rho))}
@@ -204,19 +233,17 @@ export function CorrelationExplorer({
       {(shownAxes.some((axis) => axis.request.journal) || first.request.journal || second.request.journal) &&
         <p>{labels.correlationJournalMethod}</p>}
       {(hasHeadache || shownAxes.some(axis => axis.request.headache)) && <p>{labels.correlationHeadacheMethod}</p>}
+      {(hasNamedSymptom || shownAxes.some(axis => axis.request.symptom)) && <p>{labels.correlationSymptomMethod}</p>}
       <div className="correlation-selectors">
         {[labels.firstMetric, labels.secondMetric].map((label, index) => (
           <label key={label}>
             {label}
             <select
               value={index === 0 ? first.key : second.key}
-              onChange={(event) =>
-                select(
-                  index === 0
-                    ? [event.target.value, second.key]
-                    : [first.key, event.target.value],
-                )
-              }
+              onChange={(event) => {
+                setShareNames(false);
+                select(index === 0 ? [event.target.value, second.key] : [first.key, event.target.value]);
+              }}
             >
               {options.map((option) => (
                 <option key={option.key} value={option.key}>
@@ -249,7 +276,7 @@ export function CorrelationExplorer({
                   : format(report.summary.rho)}
               </dd>
             </div>
-            {!hasHeadache && <div>
+            {!hasHeadache && !hasNamedSymptom && <div>
               <dt>{labels.blockInterval}</dt>
               <dd>
                 {report.summary.interval
@@ -266,17 +293,24 @@ export function CorrelationExplorer({
                   .replace("{confirmedFree}", String(counts.confirmedFree))}</dd>
               </div>
             ))}
+            {([report.summary.symptomX, report.summary.symptomY] as const).map((counts, index) => counts && (
+              <div key={index}>
+                <dt>{index === 0 ? labels.correlationSymptomFirst : labels.correlationSymptomSecond}</dt>
+                <dd>{labels.correlationSymptomCounts.replace("{affected}", String(counts.affected))
+                  .replace("{confirmedFree}", String(counts.confirmedFree))}</dd>
+              </div>
+            ))}
           </dl>
           {report.points.length > 0 && (
             <Scatter points={report.points} x={first.axis} y={second.axis} />
           )}
-          <p>{hasHeadache ? labels.correlationHeadacheCaution : labels.correlationCaution}</p>
+          <p>{hasHeadache || hasNamedSymptom ? labels.correlationHeadacheCaution : labels.correlationCaution}</p>
           {summary && <ShareReport title={labels.shareCorrelationPair} preview={{
             tool: "compute_correlation",
             selection: "series-correlation",
             result: {
-              x: (first.request.recovery ? first.axis : first.label).slice(0, 500),
-              y: (second.request.recovery ? second.axis : second.label).slice(0, 500),
+              x: shareLabel(first),
+              y: shareLabel(second),
               from: summary.from, end: summary.end, lag: summary.lag, zone: summary.zone,
               method: summary.method, n: summary.n, missing: summary.missing, rho: summary.rho,
               interval: summary.interval ? {
@@ -285,12 +319,37 @@ export function CorrelationExplorer({
               } : null,
               ...(summary.headacheX && { headacheX: summary.headacheX }),
               ...(summary.headacheY && { headacheY: summary.headacheY }),
+              ...(summary.symptomX && { symptomX: summary.symptomX }),
+              ...(summary.symptomY && { symptomY: summary.symptomY }),
             },
-          }} />}
+          }}>
+            {hasNamedSymptom && <label className="check">
+              <input type="checkbox" checked={shareNames} onChange={(event) => setShareNames(event.target.checked)} />
+              {labels.shareCorrelationSymptomNames}
+            </label>}
+          </ShareReport>}
         </div>
       )}
     </section>
   );
+}
+
+function NamedSymptom({ day, days, add }: { day: string; days: number; add: (name: string) => void }) {
+  const [name, setName] = useState("");
+  const listId = useId();
+  const names = useReport<string[]>("/analyses/food-symptom/names?" + new URLSearchParams({ end: day, days: String(days) }));
+  return <form onSubmit={(event) => {
+    event.preventDefault();
+    const selected = name.trim();
+    if (selected) { add(selected); setName(""); }
+  }}>
+    <label>{labels.foodSymptomName}
+      <input type="text" list={listId} maxLength={8000} required value={name} onChange={(event) => setName(event.target.value)} />
+    </label>
+    <datalist id={listId}>{names?.value?.map(item => <option key={item} value={item} />)}</datalist>
+    {names?.error && <p role="status">{labels.correlationSymptomNamesUnavailable}</p>}
+    <button disabled={!name.trim()}>{labels.correlationUseSymptom}</button>
+  </form>;
 }
 
 function MatrixAxes({ options, applied, apply }: {

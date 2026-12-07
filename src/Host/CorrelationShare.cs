@@ -13,7 +13,8 @@ static class CorrelationShare
     private sealed record Preview(string Tool, string Selection, Summary Result);
     private sealed record Summary(string X, string Y, DateOnly From, DateOnly End, int Lag, string Zone, string Method,
         int N, int Missing, double? Rho, Interval? Interval,
-        Correlations.HeadacheCoverage? HeadacheX = null, Correlations.HeadacheCoverage? HeadacheY = null);
+        Correlations.SymptomDayCoverage? HeadacheX = null, Correlations.SymptomDayCoverage? HeadacheY = null,
+        Correlations.SymptomDayCoverage? SymptomX = null, Correlations.SymptomDayCoverage? SymptomY = null);
     private sealed record Interval(double Lower, double Upper, int BlockDays, int Replicates);
 
     internal static void Validate(JsonElement input)
@@ -33,21 +34,25 @@ static class CorrelationShare
             || (report.Interval is { } interval && !ValidInterval(report, interval)))
             throw InvalidReport();
 
-        if (report.Method == Correlations.HeadacheMethod)
+        var hasHeadache = report.HeadacheX != null || report.HeadacheY != null;
+        var hasNamed = report.SymptomX != null || report.SymptomY != null;
+        if (hasHeadache || hasNamed)
         {
-            if (selection == PairSelection && report.Interval == null && (report.HeadacheX != null || report.HeadacheY != null)
-                && ValidHeadacheCoverage(report.HeadacheX, report) && ValidHeadacheCoverage(report.HeadacheY, report))
+            if (selection == PairSelection && report.Interval == null
+                && report.Method == (hasNamed ? Correlations.SymptomMethod : Correlations.HeadacheMethod)
+                && (report.HeadacheX == null || report.SymptomX == null) && (report.HeadacheY == null || report.SymptomY == null)
+                && ValidSymptomCoverage(report.HeadacheX ?? report.SymptomX, report)
+                && ValidSymptomCoverage(report.HeadacheY ?? report.SymptomY, report))
                 return;
             throw InvalidReport();
         }
-        if (report.HeadacheX != null || report.HeadacheY != null) throw InvalidReport();
         if (selection == PairSelection && report.Method is Correlations.SeriesMethod or Correlations.JournalMethod)
             return;
         if (report.Method != Correlations.Method || !ValidRecoverySelection(selection, report, days))
             throw InvalidReport();
     }
 
-    private static bool ValidHeadacheCoverage(Correlations.HeadacheCoverage? coverage, Summary report) =>
+    private static bool ValidSymptomCoverage(Correlations.SymptomDayCoverage? coverage, Summary report) =>
         coverage == null || (coverage.Affected >= 0 && coverage.ConfirmedFree >= 0
             && (long)coverage.Affected + coverage.ConfirmedFree == report.N
             && (report.Rho == null || coverage.HasBothGroups));

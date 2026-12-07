@@ -63,6 +63,8 @@ static class HeadacheCorrelationChecks
         if (invalidAxis.StatusCode != HttpStatusCode.BadRequest)
             throw new Exception("A correlation axis must select exactly one kind of measurement.");
 
+        await CheckNamedSymptom(api, sql, end, days, lag);
+
         await sql.ExecuteAsync("""
             UPDATE entries SET deleted=true WHERE original_hash='headache-correlation-fixture' AND type='journal.headache_free'
                 AND values_json->>'day'='2019-11-06';
@@ -95,5 +97,78 @@ static class HeadacheCorrelationChecks
         if (repeated.StatusCode != HttpStatusCode.NotFound)
             throw new Exception("An approved headache correlation is disclosed only once.");
         Console.WriteLine("OK headache correlations use explicit symptom-free days, local boundaries, ordered lags, group thresholds and aggregate shares");
+    }
+
+    static async Task CheckNamedSymptom(HttpClient api, NpgsqlConnection sql, string end, int days, int lag)
+    {
+        await sql.ExecuteAsync("""
+            INSERT INTO entries(id,type,type_version,observed_at,recorded_at,zone,values_json,original_hash)
+            SELECT gen_random_uuid(),CASE WHEN type='headache' THEN 'symptom' ELSE 'journal.symptom_free' END,
+                1,observed_at,recorded_at,zone,values_json||jsonb_build_object('name', CASE WHEN type='headache'
+                    THEN 'Fixture dizziness' ELSE ' FIXTURE DIZZINESS ' END),'named-correlation-fixture'
+            FROM entries WHERE original_hash='headache-correlation-fixture';
+            INSERT INTO entries(id,type,type_version,observed_at,recorded_at,zone,values_json,original_hash)
+            VALUES(gen_random_uuid(),'symptom',1,'2019-10-29T12:00Z',now(),'Europe/Amsterdam',
+                '{"name":"Fixture unrelated symptom"}','named-correlation-fixture');
+            """);
+        var sleep = new { recovery = "sleep" };
+        var symptom = new { symptom = " fixture Dizziness " };
+        async Task<JsonElement> Pair()
+        {
+            using var response = await api.PostAsJsonAsync("analyses/series-correlation", new { x = sleep, y = symptom, end, days, lag });
+            response.EnsureSuccessStatusCode();
+            return await response.Content.ReadFromJsonAsync<JsonElement>();
+        }
+        var report = await Pair();
+        var summary = report.Child("summary");
+        var coverage = summary.Child("symptomY");
+        var pairs = report.Child("points").EnumerateArray().ToArray();
+        if (summary.String("method") != Correlations.SymptomMethod || summary.Number("n") != 11 || summary.Number("missing") != 4
+            || summary.Number("rho") != 1 || summary.Child("interval").ValueKind != JsonValueKind.Null
+            || coverage.Number("affected") != 6 || coverage.Number("confirmedFree") != 5
+            || pairs[0].String("yDay") != "2019-10-27" || pairs[1].String("yDay") != "2019-10-28"
+            || pairs[2].String("yDay") != "2019-10-29" || pairs[2].Number("y") != 0
+            || pairs.Any(p => p.String("yDay") is "2019-11-07" or "2019-11-08" or "2019-11-09" or "2019-11-10"))
+            throw new Exception("Named symptom correlations must keep matched dates, other symptoms, conflicts and unknown days distinct.");
+        using var matrix = await api.PostAsJsonAsync("analyses/series-correlation-matrix", new { axes = new object[] { sleep, symptom }, end, days, lag });
+        matrix.EnsureSuccessStatusCode();
+        var matrixReport = await matrix.Content.ReadFromJsonAsync<JsonElement>();
+        if (matrixReport.String("method") != Correlations.SymptomMethod || matrixReport.Child("cells")[1].Number("rho") != 1)
+            throw new Exception("The named symptom matrix and ordered pair must use the same coefficient.");
+        using var duplicate = await api.PostAsJsonAsync("analyses/series-correlation-matrix", new
+        {
+            axes = new[] { symptom, new { symptom = "FIXTURE DIZZINESS" } }, end, days, lag,
+        });
+        using var mixed = await api.PostAsJsonAsync("analyses/series-correlation", new
+        {
+            x = new { symptom = symptom.symptom, headache = true }, y = sleep, end, days, lag,
+        });
+        if (duplicate.StatusCode != HttpStatusCode.BadRequest || mixed.StatusCode != HttpStatusCode.BadRequest)
+            throw new Exception("A named symptom axis cannot be duplicated by spelling or combined with another axis selection.");
+
+        const string tool = "compute_correlation", selection = "series-correlation";
+        var aggregate = new { x = "Fixture sleep", y = "Journal symptom", from = "2019-10-26", end, lag, zone = "Europe/Amsterdam",
+            method = Correlations.SymptomMethod, n = 11, missing = 4, rho = 1, interval = (object?)null,
+            symptomY = new { affected = 6, confirmedFree = 5 } };
+        using var invalid = await api.PostAsJsonAsync("shares", new { tool, result = new { tool, selection,
+            result = aggregate with { symptomY = new { affected = 7, confirmedFree = 4 } } } });
+        using var approved = await api.PostAsJsonAsync("shares", new { tool, result = new { tool, selection, result = aggregate } });
+        if (invalid.StatusCode != HttpStatusCode.BadRequest || !approved.IsSuccessStatusCode)
+            throw new Exception("Named symptom correlation shares must use reviewed aggregate coverage and enforce minimum group sizes.");
+        var grant = (await approved.Content.ReadFromJsonAsync<JsonElement>()).String("grant");
+        using var redeemed = await api.PostAsJsonAsync("shares/redeem", new { tool, grant });
+        redeemed.EnsureSuccessStatusCode();
+        if (!JsonElement.DeepEquals((await redeemed.Content.ReadFromJsonAsync<JsonElement>()).Child("result"),
+            JsonSerializer.SerializeToElement(aggregate)))
+            throw new Exception("A named symptom share must disclose exactly the reviewed aggregate.");
+
+        await sql.ExecuteAsync("""
+            UPDATE entries SET deleted=true WHERE original_hash='named-correlation-fixture' AND type='journal.symptom_free'
+                AND values_json->>'day'='2019-11-06';
+            """);
+        var sparse = (await Pair()).Child("summary");
+        if (sparse.Number("rho") != null || sparse.Child("symptomY").Number("confirmedFree") != 4)
+            throw new Exception("The symptom coefficient must disappear after a correction leaves fewer than five free days.");
+        Console.WriteLine("OK named symptom correlations separate episodes, explicit symptom-free days and private aggregates");
     }
 }
