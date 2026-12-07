@@ -7,6 +7,20 @@ static class JournalAnalyses
 {
     record AlcoholNight(string Exposure, double? Hrv, double? Glasses);
 
+    internal const string TimeOfDaySql = """
+        CASE WHEN extract(hour FROM observed_at AT TIME ZONE @zone)<6 THEN 'night'
+             WHEN extract(hour FROM observed_at AT TIME ZONE @zone)<12 THEN 'morning'
+             WHEN extract(hour FROM observed_at AT TIME ZONE @zone)<18 THEN 'afternoon'
+             ELSE 'evening' END
+        """;
+
+    internal static string TimeOfDay(string? band) => band switch
+    {
+        null => "all",
+        "all" or "night" or "morning" or "afternoon" or "evening" => band,
+        _ => throw new ArgumentException("Unknown time of day."),
+    };
+
     internal static DateOnly RangeStart(DateOnly end, int days)
     {
         if (days is < 1 or > 366 || end.Year < 1990)
@@ -17,6 +31,8 @@ static class JournalAnalyses
     internal static void Map(RouteGroupBuilder api)
     {
         api.MapGet("/analyses/meal-nutrition", MealNutrition.Read).Produces<MealNutritionReport>().Produces(400);
+        api.MapGet("/analyses/coffee-energy", CoffeeEnergy.Read).Produces(400)
+            .WithDescription("Compare reported energy by elapsed time since the latest recorded coffee. Returns group and day aggregates only.");
         api.MapGet(
             "/analyses/training-recovery",
             (
@@ -236,18 +252,13 @@ static class JournalAnalyses
             (DateOnly end, int days, string? band, NpgsqlDataSource db, TimeZoneInfo zone) =>
             {
                 var from = RangeStart(end, days);
-                band ??= "all";
-                if (band is not ("all" or "night" or "morning" or "afternoon" or "evening"))
-                    throw new ArgumentException("Unknown time of day.");
+                band = TimeOfDay(band);
                 return Database.List(
                     db,
-                    """
+                    $"""
                     WITH measurements AS (
                         SELECT (observed_at AT TIME ZONE @zone)::date AS day, (values_json->>'score')::numeric score,
-                            CASE WHEN extract(hour FROM observed_at AT TIME ZONE @zone)<6 THEN 'night'
-                                 WHEN extract(hour FROM observed_at AT TIME ZONE @zone)<12 THEN 'morning'
-                                 WHEN extract(hour FROM observed_at AT TIME ZONE @zone)<18 THEN 'afternoon'
-                                 ELSE 'evening' END band
+                            {TimeOfDaySql} AS band
                         FROM entries WHERE NOT deleted AND type='energy' AND jsonb_typeof(values_json->'score')='number'
                           AND observed_at >= CAST(@from AS timestamp) AT TIME ZONE @zone
                           AND observed_at < (CAST(@end AS date)+1)::timestamp AT TIME ZONE @zone

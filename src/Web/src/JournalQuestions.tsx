@@ -11,6 +11,8 @@ import { questionRange } from "./questionRange";
 import { SeriesQuestion, seriesOperations } from "./SeriesQuestion";
 import { questionClock } from "./questionClock";
 import { CaffeineSleep } from "./CaffeineSleep";
+import { CoffeeEnergy } from "./CoffeeEnergy";
+import { EnergyTimeBand } from "./EnergyTimeBand";
 import { JournalTotalQuestion } from "./JournalTotalQuestion";
 import { occurrenceIntent, OccurrenceQuestion } from "./OccurrenceQuestion";
 import { PeriodComparison } from "./PeriodComparison";
@@ -23,6 +25,7 @@ const questions = {
   foodSymptom: labels.foodSymptomQuestion,
   nutrition: labels.mealNutritionQuestion,
   caffeine: labels.caffeineQuestion,
+  coffeeEnergy: labels.coffeeEnergyQuestion,
   correlation: labels.correlationQuestion,
   headacheCorrelation: labels.headacheCorrelationQuestion,
   heart: labels.heartQuestion,
@@ -61,10 +64,15 @@ export function JournalQuestions({
   const clock = questionClock(query);
   const occurrence = occurrenceIntent(query);
   const mentionsCaffeine = new RegExp(labels.caffeineIntentPattern, "iu").test(query);
+  const asksCoffeeEnergy = new RegExp(labels.coffeeEnergyIntent, "iu").test(query);
+  const coffeeEnergyClock = clock.valid && !clock.caption;
   const hasSeriesClock = seriesOperations(query).length > 0 && (!!clock.caption || !clock.valid);
   const asksForTotal = new RegExp(labels.journalTotalIntent, "iu").test(query);
   const suggestedDays = selection === "headacheCorrelation" ? Math.max(defaultDays, 30) : defaultDays;
-  const period = questionRange(mentionsCaffeine || asksForTotal || hasSeriesClock ? clock.search : query, anchor, suggestedDays);
+  const search = mentionsCaffeine || asksForTotal || hasSeriesClock ? clock.search : query;
+  const period = questionRange(asksCoffeeEnergy
+    ? search.replace(new RegExp(labels.coffeeEnergyLastCoffee, "giu"), "$1")
+    : search, anchor, suggestedDays);
   const { to: day, days } = period;
   const inferred = seriesOperations(period.search);
   const tokens = normalize(period.search)
@@ -72,7 +80,8 @@ export function JournalQuestions({
     .filter(
       (word) => word.length >= 3 && !labels.questionStopWords.includes(word),
     );
-  const matches = topics.filter(topic => !hasSeriesClock || (topic === "caffeine" && mentionsCaffeine))
+  const matches = topics.filter(topic => (!hasSeriesClock || (topic === "caffeine" && mentionsCaffeine)) &&
+    (topic !== "coffeeEnergy" || coffeeEnergyClock))
     .map((topic) => {
       const words = normalize(
         questions[topic] + " " + labels.questionKeywords[topic],
@@ -132,6 +141,7 @@ export function JournalQuestions({
       if (
         topic === "heart" ||
         topic === "caffeine" ||
+        topic === "coffeeEnergy" ||
         topic === "anomalies" ||
         topic === "training" ||
         topic === "food" ||
@@ -211,7 +221,7 @@ export function JournalQuestions({
         : <p role="status">{comparison.status === "dates" ? labels.periodQuestionDates : labels.periodQuestionFilters}</p>}
     </section>
   );
-  if (occurrence) return (
+  if (occurrence && !asksCoffeeEnergy) return (
     <section className="panel">
       {searchField}
       <OccurrenceQuestion key={query} intent={occurrence} types={types}
@@ -285,6 +295,7 @@ export function JournalQuestions({
       {selection === "heart" && <BaselineDay day={day} query={period.search} />}
       {selection === "anomalies" && <AnomalyDays end={day} days={days} onDay={onDay} />}
       {selection === "energy" && <EnergyWeekdays day={day} days={days} />}
+      {selection === "coffeeEnergy" && period.valid && coffeeEnergyClock && <CoffeeEnergy end={day} days={days} onDay={onDay} />}
       {selection === "caffeine" && <CaffeineSleep end={day} days={days} query={query} zone={zone} onDay={onDay} />}
       {selection === "food" && <FoodComparison day={day} days={days} />}
       {selection === "foodSymptom" && <NamedFoodSymptom day={day} days={days} />}
@@ -329,13 +340,6 @@ type EnergyRow = {
   readings: number;
   median: number | null;
 };
-const bands = {
-  all: labels.allHours,
-  night: labels.nightHours,
-  morning: labels.morningHours,
-  afternoon: labels.afternoonHours,
-  evening: labels.eveningHours,
-};
 function EnergyWeekdays({ day, days }: { day: string; days: number }) {
   const [band, setBand] = useState("all");
   const [rows, setRows] = useState<EnergyRow[]>([]);
@@ -361,16 +365,7 @@ function EnergyWeekdays({ day, days }: { day: string; days: number }) {
   return (
     <section aria-live="polite">
       <h3>{labels.weekdayEnergyQuestion}</h3>
-      <label>
-        {labels.timeOfDay}
-        <select value={band} onChange={(e) => setBand(e.target.value)}>
-          {Object.entries(bands).map(([v, name]) => (
-            <option key={v} value={v}>
-              {name}
-            </option>
-          ))}
-        </select>
-      </label>
+      <EnergyTimeBand value={band} change={setBand} />
       {error ? (
         <p role="alert">{error}</p>
       ) : !rows.length ? (

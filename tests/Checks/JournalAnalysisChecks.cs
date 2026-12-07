@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Dapper;
+using Life;
 using Npgsql;
 
 static class JournalAnalysisChecks
@@ -95,6 +96,7 @@ static class JournalAnalysisChecks
         Console.WriteLine(
             "OK weekday energy compares local day medians, coverage and time of day across the spring clock change"
         );
+        await CheckCoffeeEnergy(api, sql);
         await sql.ExecuteAsync(
             """
             UPDATE nights SET score=83,seconds=18000 WHERE source_id=@garmin AND day BETWEEN '2024-03-30' AND '2024-03-31';
@@ -138,5 +140,50 @@ static class JournalAnalysisChecks
         Console.WriteLine(
             "OK bedroom reports use real sleep duration, Fahrenheit conversion, sensor gaps and same-night sleep outcomes across DST"
         );
+    }
+
+    static async Task CheckCoffeeEnergy(HttpClient api, NpgsqlConnection sql)
+    {
+        await sql.ExecuteAsync("""
+            INSERT INTO entries(id,type,type_version,observed_at,recorded_at,zone,values_json,original_hash,deleted)
+            SELECT gen_random_uuid(),'coffee',1,at,now(),'Europe/Amsterdam',
+                jsonb_build_object('cups',1,'kind',@decaf::text),'fixture',removed FROM (VALUES
+                ('2023-10-28T21:50Z'::timestamptz,false),('2023-10-29T02:10+02',false),('2023-10-29T01:25Z',false),
+                ('2023-10-30T06:00Z',false),('2023-10-30T13:59Z',true),('2023-10-30T14:02Z',false)
+            ) item(at,removed);
+            INSERT INTO entries(id,type,type_version,observed_at,recorded_at,zone,values_json,original_hash,deleted)
+            SELECT gen_random_uuid(),'energy',version,at,now(),'Europe/Amsterdam',jsonb_build_object('score',score),'fixture',removed
+            FROM (VALUES
+                ('2023-10-28T22:05Z'::timestamptz,1,1,false),('2023-10-29T02:10+01',2,4,false),
+                ('2023-10-29T01:20Z',2,4,false),('2023-10-29T01:25Z',2,5,false),('2023-10-29T01:35Z',2,1,false),
+                ('2023-10-30T06:29Z',1,5,false),('2023-10-30T06:30Z',2,2,false),('2023-10-30T08:00Z',2,2,false),
+                ('2023-10-30T10:00Z',2,3,false),('2023-10-30T14:00Z',2,3,false),('2023-10-30T14:01Z',2,4,false),
+                ('2023-10-31T09:00Z',2,1,true)
+            ) item(at,version,score,removed);
+            """, new { decaf = JournalLabels.Get("Decaffeinated") });
+        const string path = "analyses/coffee-energy?end=2023-10-31&days=3";
+        async Task<CoffeeEnergyReport> Read(string query = "") =>
+            (await api.GetFromJsonAsync<CoffeeEnergyReport>(path + query))!;
+        var report = await Read();
+        if (report.From != new DateOnly(2023, 10, 29) || report.CalendarDays != 3 || report.CheckIns != 11 ||
+            report.Matched != 9 || report.SameTime != 1 || report.NoRecordedCoffee != 1 || report.MaxLagMinutes != 480 ||
+            report.MedianDailyDelayMinutes != 78.75 ||
+            !report.Groups.SequenceEqual([new(0, 30, 2, 3, 3), new(30, 120, 2, 3, 3), new(120, 240, 1, 1, 2), new(240, 480, 1, 2, 3)]) ||
+            !report.Days.SequenceEqual([new(new(2023, 10, 29), 5, 4, 1, 0, 37.5), new(new(2023, 10, 30), 6, 5, 0, 1, 120)]))
+            throw new Exception("Coffee and energy pairs must use elapsed time, latest coffee, exact band boundaries and equal day weighting.");
+        var night = await Read("&band=night");
+        var evening = await Read("&band=evening");
+        if (night.CheckIns != 5 || night.Days.Single() != report.Days[0] || evening.Days.Count != 0 ||
+            evening.Groups.Any(group => group.MedianScore != null) ||
+            (await api.GetAsync(path + "&band=invalid")).StatusCode != HttpStatusCode.BadRequest ||
+            (await api.GetAsync("analyses/coffee-energy?end=2023-10-31&days=367")).StatusCode != HttpStatusCode.BadRequest)
+            throw new Exception("Coffee timing filters must use the installation clock and retain honest empty coverage.");
+        await sql.ExecuteAsync("""
+            UPDATE entries SET observed_at='2023-10-29T00:40Z'
+            WHERE NOT deleted AND type='coffee' AND observed_at='2023-10-29T00:10Z'
+            """);
+        if ((await Read()).Days[0].MedianDelayMinutes != 22.5)
+            throw new Exception("Changing the observed coffee time must recompute the report.");
+        Console.WriteLine("OK coffee and energy timing over midnight, repeated local time, missing logs, time ties and daily weighting");
     }
 }

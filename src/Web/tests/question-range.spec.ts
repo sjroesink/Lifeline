@@ -139,6 +139,60 @@ test("the default caffeine groups open the underlying night from a small sample"
   await expect(page.getByRole("heading", { name: labels.nightDetails })).toBeVisible();
 });
 
+test("the owner finds coffee and energy timing, filters check-ins and opens their day", async ({ page }) => {
+  const headers = { "X-Life-Request": "1" };
+  const types = await (await page.request.get("/api/v1/entry-types")).json();
+  const coffee = types.find((type: { key: string }) => type.key === "coffee");
+  const kind = coffee.fields.find((field: { key: string }) => field.key === "kind").options[1];
+  for (const [type, time, score] of [
+    ["coffee", "2005-01-04T23:45:00", null],
+    ["energy", "2005-01-05T00:25:00", 3],
+    ["coffee", "2005-01-06T11:45:00", null],
+    ["energy", "2005-01-06T12:05:00", 4],
+    ["coffee", "2005-01-06T12:15:00", null],
+    ["energy", "2005-01-06T12:15:00", 2],
+    ["energy", "2005-01-07T14:00:00", 5],
+  ] as const) {
+    const saved = await page.request.post("/api/v1/entries", { headers, data: {
+      id: crypto.randomUUID(), type, typeVersion: type === "coffee" ? coffee.version : 2,
+      values: type === "coffee" ? { cups: 1, kind } : { score }, zone: "Europe/Amsterdam",
+      observedAt: time + "+01:00", recordedAt: "2005-01-08T12:00:00Z",
+    } });
+    expect(saved.ok()).toBe(true);
+  }
+  await page.goto("/");
+  await page.getByRole("button", { name: labels.timeline, exact: true }).click();
+  await page.getByLabel(labels.timelineDate).fill("2005-01-07");
+  await page.getByRole("button", { name: labels.insights, exact: true }).click();
+  const finder = page.getByRole("searchbox", { name: labels.findQuestion });
+  await finder.fill("Hoeveel tijd zit er tussen mijn laatste koffie en mijn energie afgelopen 3 dagen?");
+  const calls: URL[] = [];
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (url.pathname === "/api/v1/analyses/coffee-energy") calls.push(url);
+  });
+  const answer = page.getByRole("button", { name: labels.coffeeEnergyQuestion });
+  await expect(answer).toBeEnabled();
+  await answer.click();
+  const report = page.getByRole("region", { name: labels.coffeeEnergyQuestion });
+  await expect(report.getByText("Energiecheck-ins · 4 · Dagen met een check-in · 3/3", { exact: false })).toBeVisible();
+  expect(Object.fromEntries(calls[0].searchParams)).toEqual({ end: "2005-01-07", days: "3", band: "all" });
+  await expect(report.getByText("30 min", { exact: true })).toBeVisible();
+  await report.getByLabel(labels.timeOfDay).selectOption("night");
+  await expect(report.getByText("Energiecheck-ins · 1 · Dagen met een check-in · 1/3", { exact: false })).toBeVisible();
+  await report.getByText(labels.coffeeEnergyViewDays, { exact: true }).click();
+  let detail = report.getByRole("table", { name: labels.coffeeEnergyViewDays });
+  await expect(detail.getByRole("cell", { name: "40 min", exact: true })).toBeVisible();
+  await report.getByLabel(labels.timeOfDay).selectOption("afternoon");
+  await expect(report.getByText("Energiecheck-ins · 3 · Dagen met een check-in · 2/3", { exact: false })).toBeVisible();
+  await report.getByText(labels.coffeeEnergyViewDays, { exact: true }).click();
+  detail = report.getByRole("table", { name: labels.coffeeEnergyViewDays });
+  const matched = detail.getByRole("row").filter({ hasText: "20 min" });
+  await expect(matched.getByRole("cell")).toHaveText(["1", "0", "1", "20 min"]);
+  await matched.getByRole("button").click();
+  await expect(page.getByLabel(labels.timelineDate)).toHaveValue("2005-01-06");
+});
+
 test("the owner reviews two calendar periods before comparing a journal field or measurement", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: labels.timeline, exact: true }).click();

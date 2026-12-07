@@ -720,6 +720,60 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/analyses/coffee-energy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Compare reported energy by elapsed time since the latest recorded coffee. Returns group and day aggregates only. */
+        get: {
+            parameters: {
+                query: {
+                    band?: string;
+                    days: number | string;
+                    end: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CoffeeEnergyReport"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Owner sign-in required. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/analyses/compare": {
         parameters: {
             query?: never;
@@ -6831,6 +6885,56 @@ export interface components {
             missing: number;
             /** Format: int32 */
             overlapping: number;
+        };
+        CoffeeEnergyBand: {
+            /** Format: int32 */
+            checkIns: number | string;
+            /** Format: int32 */
+            days: number | string;
+            /** Format: int32 */
+            fromMinutes: number | string;
+            /** Format: double */
+            medianScore: null | number | string;
+            /** Format: int32 */
+            toMinutes: number | string;
+        };
+        CoffeeEnergyDay: {
+            /** Format: int32 */
+            checkIns: number | string;
+            /** Format: date */
+            day: string;
+            /** Format: int32 */
+            matched: number | string;
+            /** Format: double */
+            medianDelayMinutes: null | number | string;
+            /** Format: int32 */
+            noRecordedCoffee: number | string;
+            /** Format: int32 */
+            sameTime: number | string;
+        };
+        CoffeeEnergyReport: {
+            band: string;
+            /** Format: int32 */
+            calendarDays: number | string;
+            /** Format: int32 */
+            checkIns: number | string;
+            days: components["schemas"]["CoffeeEnergyDay"][];
+            /** Format: date */
+            end: string;
+            /** Format: date */
+            from: string;
+            groups: components["schemas"]["CoffeeEnergyBand"][];
+            /** Format: int32 */
+            matched: number | string;
+            /** Format: int32 */
+            maxLagMinutes: number | string;
+            /** Format: double */
+            medianDailyDelayMinutes: null | number | string;
+            /** Format: int32 */
+            noRecordedCoffee: number | string;
+            /** Format: int32 */
+            sameTime: number | string;
+            zone: string;
         };
         CorrelationAxis: {
             dataset?: null | string;
