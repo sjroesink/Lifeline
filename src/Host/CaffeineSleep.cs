@@ -13,6 +13,7 @@ record CaffeineReport(
 
 static class CaffeineSleep
 {
+    internal const string Method = "sleep-caffeine-v3";
     const string Outcomes = $"""
         WITH daily AS ({Analysis.Daily})
         SELECT day,exposure,"exposureReason" AS reason,
@@ -54,8 +55,9 @@ static class CaffeineSleep
         var groups = (await connection.QueryAsync<CaffeineGroup>(new CommandDefinition(query, args, cancellationToken: ct))).ToArray();
         var late = groups.FirstOrDefault(g => g.Exposure == "late");
         var without = groups.FirstOrDefault(g => g.Exposure == "without");
-        double? difference = late?.Count >= 5 && without?.Count >= 5 ? late.Median - without.Median : null;
-        return new(groups, outcome == "duration" ? difference / 60 : null, "sleep-caffeine-v3", zone.Id,
+        double? difference = late?.Count >= PeriodReports.MinimumDays && without?.Count >= PeriodReports.MinimumDays
+            ? PeriodReports.MedianChange(late.Median, without.Median) : null;
+        return new(groups, outcome == "duration" ? difference / 60 : null, Method, zone.Id,
             outcome, outcome == "duration" ? "s" : "points", cutoff, difference, days - groups.Sum(g => g.Count));
     }
 }

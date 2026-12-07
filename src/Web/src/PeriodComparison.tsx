@@ -156,7 +156,7 @@ type Metric = {
   median: number | null;
   mean: number | null;
 };
-type Period = { days: number; metrics: Metric[] };
+type Period = { from: string; to: string; days: number; metrics: Metric[] };
 type Comparison = {
   selected: Period;
   reference: Period;
@@ -174,6 +174,10 @@ function uniqueChoice<T extends { key: string; label: string; searchTerms: strin
   return first?.score > 0 && first.score !== second?.score ? first : undefined;
 }
 
+function journalPeriod({ from, to, days, metrics: [{ n, missing, median, mean }] }: Period) {
+  return { from, to, days, n, missing, median, mean };
+}
+
 export function PeriodComparison({ day, types, initialDates, question }: {
   day: string; types: EntryType[]; initialDates?: PeriodDates; question?: string;
 }) {
@@ -189,6 +193,7 @@ export function PeriodComparison({ day, types, initialDates, question }: {
   const [journalKey, setJournalKey] = useState(inferred?.key ?? "");
   const [recoveryKey, setRecoveryKey] = useState(inferred?.key ?? "");
   const selectedJournal = mode === "journal" ? journalOptions.find(option => option.key === journalKey) : undefined;
+  const journal = selectedJournal?.request.journal;
   const [catalog, setCatalog] = useState<SeriesDescriptor[]>();
   const [catalogError, setCatalogError] = useState("");
   const [seriesKeyOverride, setSeriesKey] = useState<string>();
@@ -253,7 +258,6 @@ export function PeriodComparison({ day, types, initialDates, question }: {
         const { source, dataset, metric, unit } = selectedSeries;
         path += "&" + new URLSearchParams({ source, dataset, metric, unit });
       }
-      const journal = selectedJournal?.request.journal;
       if (journal) {
         path += "&" + new URLSearchParams({ journalType: journal.type, journalVersion: String(journal.version),
           journalField: journal.field, journalOperation: journal.operation });
@@ -424,6 +428,21 @@ export function PeriodComparison({ day, types, initialDates, question }: {
                   },
                 }}
               />
+            )}
+            {journal && selectedJournal && (
+              <ShareReport title={labels.shareJournalComparison} preview={{
+                tool: "compare_periods", selection: "journal-periods", result: {
+                  method: result.method, zone: result.zone, minimumDays: result.minimumDays,
+                  label: selectedJournal.axis, aggregation: journal.operation, unit: result.selected.metrics[0].unit,
+                  selected: journalPeriod(result.selected), reference: journalPeriod(result.reference),
+                  medianChange: result.differences[0].medianChange,
+                },
+              }} />
+            )}
+            {mode === "recovery" && (
+              <ShareReport title={labels.shareSeriesComparison} preview={{
+                tool: "compare_periods", selection: "recovery", result: { ...result, series: null },
+              }} />
             )}
           </div>
         )}

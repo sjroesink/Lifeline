@@ -7,18 +7,32 @@ namespace Life;
 static class PeriodReports
 {
     internal const int MinimumDays = 5;
+    internal const string JournalMethod = "period-journal-daily-v1";
+    internal const string SeriesMethod = "period-series-day-median-v1";
+    internal const string RecoveryMethod = "daily-period-summary-v1";
 
-    record Metric(string Key, string Unit, int N, int Missing, double? Median, double? Mean);
+    internal sealed record Metric(string Key, string Unit, int N, int Missing, double? Median, double? Mean);
 
-    record Period(DateOnly From, DateOnly To, int Days, Metric[] Metrics);
+    internal sealed record Period(DateOnly From, DateOnly To, int Days, Metric[] Metrics);
+    internal sealed record Difference(string Key, string Unit, double? MedianChange);
 
     static Metric SummarizeMetric(string key, string unit, double?[] daily)
     {
-        var values = daily.OfType<double>().ToArray();
-        return new(key, unit, values.Length, daily.Length - values.Length,
-            values.Length >= MinimumDays ? Statistics.Median(values) : null,
-            values.Length >= MinimumDays ? values.Average() : null);
+        var values = daily.OfType<double>().Where(double.IsFinite).ToArray();
+        var missing = daily.Length - values.Length;
+        if (values.Length < MinimumDays) return new(key, unit, values.Length, missing, null, null);
+        var median = Statistics.Median(values);
+        var mean = values.Average();
+        if (!double.IsFinite(mean))
+        {
+            var scale = values.Max(Math.Abs);
+            mean = values.Average(value => value / scale) * scale;
+        }
+        return new(key, unit, values.Length, missing, median, mean);
     }
+
+    internal static double? MedianChange(double? selected, double? reference) =>
+        selected - reference is double change && double.IsFinite(change) ? change : null;
 
     public static void Map(RouteGroupBuilder api)
     {
@@ -104,17 +118,11 @@ static class PeriodReports
                     : null;
                 await snapshot.CommitAsync();
                 var differences = reference?.Metrics.Zip(selected.Metrics, (earlier, later) =>
-                    new
-                    {
-                        later.Key,
-                        later.Unit,
-                        medianChange = later.Median - earlier.Median,
-                    }
-                );
+                    new Difference(later.Key, later.Unit, MedianChange(later.Median, earlier.Median)));
                 return Results.Ok(
                     new
                     {
-                        method = journal != null ? "period-journal-daily-v1" : hasSeries ? "period-series-day-median-v1" : "daily-period-summary-v1",
+                        method = journal != null ? JournalMethod : hasSeries ? SeriesMethod : RecoveryMethod,
                         series = hasSeries ? new { source, dataset, metric, unit = unit.ToString() } : null,
                         zone = zone.Id,
                         minimumDays = MinimumDays,

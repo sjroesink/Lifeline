@@ -135,6 +135,15 @@ static class JournalCorrelationChecks
             if (refused.StatusCode != HttpStatusCode.BadRequest)
                 throw new Exception("A period comparison must validate complete and exclusive axis selection.");
         }
+        await sql.ExecuteAsync("""
+            UPDATE entries SET values_json=jsonb_build_object('amount',1e308::numeric)
+            WHERE type='matrix_volume' AND type_version IN (1,2) AND NOT deleted AND values_json ? 'amount'
+            """);
+        var extreme = await api.GetFromJsonAsync<JsonElement>(periodPath + journalSelection);
+        if (extreme.Child("selected").Child("metrics")[0].Number("median") != 1e308
+            || extreme.Child("reference").Child("metrics")[0].Number("mean") != 1e308
+            || extreme.Child("differences")[0].Number("medianChange") != 0)
+            throw new Exception("Finite journal readings must retain finite period aggregates even if intermediate sums overflow.");
         Console.WriteLine("OK journal matrix and pairs, version compatibility, local day weighting, corrections and confirmed beverage zeros");
         Console.WriteLine("OK journal period differences, original units, daily coverage, recovery scope and invalid selectors");
     }

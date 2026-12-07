@@ -75,6 +75,8 @@
 
 **T10 · T12 · Periodevergelijking uit een vraag.** De browser herkent bijvoorbeeld *Vergelijk mijn energie deze maand met vorige maand* en *CO₂ afgelopen twee weken versus de periode ervoor*. De eigenaar controleert twee niet-overlappende periodes, de meetwaarde en de eventuele dagaggregatie. Eén serveropvraag berekent beide periodes uit hetzelfde databasesnapshot. Elke periode toont haar dekking. Pas vanaf vijf geldige dagen aan beide kanten verschijnt het latere min het eerdere mediaanverschil. Voor een dagboekveld gebruikt de vergelijking dezelfde versies, ingestelde tijdzone en volledigheidsregels als de correlatiematrix. De volledige vraag blijft in de browser.
 
+**T12 · Periodevergelijking delen.** De eigenaar kan een dagboekvergelijking of één herstelwaarde eenmaal delen via `compare_periods`. Voor een dagboekveld toont de voorvertoning de naam, eenheid, dagaggregatie en samenvatting per periode. De eigenaars-API accepteert voor deze tool alleen de vastgelegde vormen voor kalenderperiodes, cafeïnegroepen en gekoppelde symptoomvensters. API-, browser- en MCP-tests controleren gebonden ontvangers, het weigeren van extra gegevens en de exacte overdracht via stdio en private HTTPS.
+
 ## Native Android voor de eigenaar
 
 De projectgoal omvat de bestaande platformroadmap, A1–A5 hieronder en de [locatietijdlijn ter vervanging van Google Maps-tijdlijn](#locatietijdlijn-ter-vervanging-van-google-maps-tijdlijn). Bouw eerst een bruikbare registratieketen en push geverifieerde mijlpalen naar de Lifeline-repository. De doeltelefoon is de Pixel 9 Pro. Persoonlijke praktijkresultaten en exacte locaties blijven buiten Git.

@@ -13,7 +13,10 @@ static class Statistics
     internal static double Median(double[] values)
     {
         Array.Sort(values);
-        return (values[(values.Length - 1) / 2] + values[values.Length / 2]) / 2;
+        var lower = values[(values.Length - 1) / 2];
+        var upper = values[values.Length / 2];
+        var sum = lower + upper;
+        return double.IsFinite(sum) ? sum / 2 : lower / 2 + upper / 2;
     }
 
     internal static double? Spearman((double X, double Y)[] pairs)

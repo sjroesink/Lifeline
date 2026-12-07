@@ -48,6 +48,8 @@ sealed class ReportShares
                 PatternShare.Validate(input.Result);
             if (input.Tool == CorrelationShare.ToolName)
                 CorrelationShare.Validate(input.Result);
+            if (input.Tool == PeriodComparisonShare.ToolName && !PeriodComparisonShare.IsValid(input.Result))
+                return Results.BadRequest(new { error = "Share exactly one aggregate period comparison." });
             var key = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
             var expires = DateTimeOffset.UtcNow.AddMinutes(10);
             lock (store.gate)

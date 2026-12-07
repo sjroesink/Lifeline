@@ -164,6 +164,45 @@ try {
   const matchingPair = await client.callTool({ name: pair.tool, arguments: pairArgs });
   assert.deepEqual(JSON.parse(matchingPair.content[0].text), pair);
   assert.equal((await client.callTool({ name: pair.tool, arguments: pairArgs })).isError, true);
+  const compareTool = "compare_periods";
+  const journalResponse = await fetch(new URL(
+    "/api/v1/analyses/periods?from=2018-01-08&to=2018-01-14&referenceFrom=2018-01-01&referenceTo=2018-01-07" +
+      "&journalType=energy&journalVersion=2&journalField=score&journalOperation=median", url), { headers: { cookie } });
+  assert.equal(journalResponse.status, 200);
+  const comparison = await journalResponse.json();
+  const period = ({ from, to, days, metrics: [{ n, missing, median, mean }] }) => ({ from, to, days, n, missing, median, mean });
+  const journal = { tool: compareTool, selection: "journal-periods", result: {
+    method: comparison.method, zone: comparison.zone, minimumDays: comparison.minimumDays, label: "Fixture energy",
+    aggregation: "median", unit: comparison.selected.metrics[0].unit, selected: period(comparison.selected),
+    reference: period(comparison.reference), medianChange: comparison.differences[0].medianChange,
+  } };
+  const approveComparison = preview => fetch(new URL("/api/v1/shares", url), {
+    method: "POST", headers: { ...headers, cookie }, body: JSON.stringify({ tool: compareTool, result: preview }),
+  });
+  const injected = structuredClone(journal);
+  injected.result.selected.notes = ["Synthetic note outside the aggregate"];
+  assert.equal((await approveComparison(injected)).status, 400);
+  async function checkComparison(preview) {
+    const approval = await approveComparison(preview);
+    assert.equal(approval.status, 200);
+    const args = { grant: (await approval.json()).grant };
+    assert.equal((await client.callTool({ name: "search_events", arguments: args })).isError, true);
+    const delivered = await client.callTool({ name: compareTool, arguments: args });
+    assert.deepEqual(JSON.parse(delivered.content[0].text), preview);
+    assert.equal((await client.callTool({ name: compareTool, arguments: args })).isError, true);
+  }
+  await checkComparison(journal);
+  for (const selection of ["/analyses/periods?from=2018-01-08&to=2018-01-14&referenceFrom=2018-01-01&referenceTo=2018-01-07",
+    "/analyses/compare?end=2018-01-14&days=7"]) {
+    const source = await fetch(new URL("/api/v1" + selection, url), { headers: { cookie } });
+    assert.equal(source.status, 200);
+    const result = await source.json();
+    await checkComparison({ tool: compareTool, selection, result });
+    assert.equal((await approveComparison({ tool: compareTool, selection: selection.replace(/&\w+=([^&]+)$/, "&unexpected=$1"), result })).status, 400);
+    if (selection.startsWith("/analyses/compare?")) {
+      await checkComparison({ tool: compareTool, selection: "caffeine-sleep", result: { ...result, end: "2018-01-14", days: 7 } });
+    }
+  }
   assert.equal(
     (await client.callTool({ name: "list_metrics", arguments: { grant } }))
       .isError,

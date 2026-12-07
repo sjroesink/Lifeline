@@ -17,6 +17,10 @@ record FoodSymptomReport(string Method, DateOnly From, DateOnly End, string Zone
 
 static class FoodSymptom
 {
+    internal const string HeadacheMethod = "food-headache-week-matched-v1";
+    internal const string NamedMethod = "food-named-symptom-week-matched-v1";
+    internal const int ControlDaysEarlier = 7;
+    internal const int MinimumPairs = 5;
     record Confirmation(string Type, string Day);
 
     sealed class Meal
@@ -57,7 +61,7 @@ static class FoodSymptom
     {
         if (hours is not (6 or 24))
             throw new ArgumentException("Choose a six-hour or 24-hour lookback.");
-        var firstControlDay = from.AddDays(-7);
+        var firstControlDay = from.AddDays(-ControlDaysEarlier);
         var start = Database.Midnight(firstControlDay, zone);
         var earliest = start.AddHours(-hours);
         var until = Database.Midnight(end.AddDays(1), zone);
@@ -135,8 +139,8 @@ static class FoodSymptom
         foreach (var onset in cases)
         {
             var at = onset.First().At;
-            var localControl = TimeZoneInfo.ConvertTimeFromUtc(at, zone).AddDays(-7);
-            var controlDay = onset.Key.AddDays(-7);
+            var localControl = TimeZoneInfo.ConvertTimeFromUtc(at, zone).AddDays(-ControlDaysEarlier);
+            var controlDay = onset.Key.AddDays(-ControlDaysEarlier);
             if (free.Contains(onset.Key) || symptomatic.Contains(controlDay))
                 conflicting++;
             else if (!free.Contains(controlDay))
@@ -177,8 +181,8 @@ static class FoodSymptom
         var ingredients = counts.OrderBy(p => p.Key, StringComparer.OrdinalIgnoreCase)
             .Select(p => new IngredientFrequency(p.Key, p.Value.Onset, p.Value.Control, p.Value.Both,
                 eligible - (p.Value.Onset + p.Value.Control - p.Value.Both),
-                eligible >= 5 ? 100.0 * (p.Value.Onset - p.Value.Control) / eligible : null)).ToArray();
-        return new(symptom == null ? "food-headache-week-matched-v1" : "food-named-symptom-week-matched-v1",
+                eligible >= MinimumPairs ? 100.0 * (p.Value.Onset - p.Value.Control) / eligible : null)).ToArray();
+        return new(symptom == null ? HeadacheMethod : NamedMethod,
             from, end, zone.Id, hours, cases.Length, conflicting, missingControl, clock, missingDiary,
             unknownMeals, eligible, ingredients);
     }

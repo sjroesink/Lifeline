@@ -287,6 +287,43 @@ static class McpHttpChecks
                 JsonSerializer.SerializeToElement(correlation, Database.Json))
             || (await aggregated.CallToolAsync(correlationTool, args)).IsError != true)
             throw new Exception("The approved correlation summary must be delivered once, without an added payload.");
+        const string periodTool = PeriodComparisonShare.ToolName;
+        if (tools.Single(t => t.Name == periodTool).ProtocolTool.Annotations?.ReadOnlyHint != true)
+            throw new Exception("Journal comparisons must be discoverable with the read-only aggregate scope.");
+        var journal = new { tool = periodTool, selection = "journal-periods", result = new
+        {
+            method = PeriodReports.JournalMethod, zone = "Europe/Amsterdam", minimumDays = 5,
+            label = "Fixture energy", aggregation = "median", unit = "score",
+            selected = new { from = "2024-01-08", to = "2024-01-14", days = 7, n = 6, missing = 1, median = 4, mean = 3.75 },
+            reference = new { from = "2024-01-01", to = "2024-01-07", days = 7, n = 5, missing = 2, median = 2, mean = 2.25 },
+            medianChange = 2,
+        } };
+        var journalJson = System.Text.Json.Nodes.JsonNode.Parse(JsonSerializer.Serialize(journal, Database.Json))!;
+        foreach (var invalid in new Action<System.Text.Json.Nodes.JsonNode>[] {
+            value => value["result"]!["selected"]!["events"] = new System.Text.Json.Nodes.JsonArray(),
+            value => value["result"]!["reference"]!["missing"] = 0,
+            value => value["result"]!["medianChange"] = -2,
+            value => value["result"]!["reference"]!["to"] = "2024-01-08",
+            value => value["selection"] = "arbitrary",
+            value => value["selection"] = "/analyses/periods?from=2024-01-01&to=2024-01-08&referenceFrom=2024-01-02&unexpected=1",
+        })
+        {
+            var malformed = journalJson.DeepClone();
+            invalid(malformed);
+            using var refused = await http.PostAsJsonAsync("/api/v1/shares", new { tool = periodTool, client = "first", result = malformed });
+            if (refused.StatusCode != HttpStatusCode.BadRequest)
+                throw new Exception("A comparison grant may contain only one coherent allowlisted aggregate.");
+        }
+        args["grant"] = await Grant(periodTool, "first", journal);
+        if ((await detailed.CallToolAsync(periodTool, args)).IsError != true
+            || (await aggregated.CallToolAsync(correlationTool, args)).IsError != true)
+            throw new Exception("A journal period grant is bound to the selected tool and recipient.");
+        var releasedJournal = await aggregated.CallToolAsync(periodTool, args);
+        if (releasedJournal.IsError == true
+            || !JsonElement.DeepEquals(JsonSerializer.Deserialize<JsonElement>(((TextContentBlock)releasedJournal.Content.Single()).Text),
+                JsonSerializer.SerializeToElement(journal, Database.Json))
+            || (await aggregated.CallToolAsync(periodTool, args)).IsError != true)
+            throw new Exception("An aggregate client receives only the approved journal comparison, once.");
         args["grant"] = await Grant("get_series", "first");
         if ((await aggregated.CallToolAsync("get_series", args)).IsError != true)
             throw new Exception("A grant cannot widen the client's token scopes.");

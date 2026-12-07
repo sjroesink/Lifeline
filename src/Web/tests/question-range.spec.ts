@@ -178,6 +178,27 @@ test("the owner reviews two calendar periods before comparing a journal field or
   await expect(cells.nth(1)).toContainText("5/8 dagen");
   await expect(cells.nth(2)).toHaveText("2");
   expect(Object.fromEntries(requests[0].searchParams)).toMatchObject({ journalType: "energy", journalField: "score", journalOperation: "median" });
+  await panel.getByText(labels.shareJournalComparison, { exact: true }).click();
+  const journalPreview = panel.getByLabel(labels.reportPreview);
+  await expect(journalPreview).toBeVisible();
+  const approved = JSON.parse(await journalPreview.innerText());
+  expect(approved).toEqual({ tool: "compare_periods", selection: "journal-periods", result: {
+    method: "period-journal-daily-v1", zone: "Europe/Amsterdam", minimumDays: 5,
+    label: expect.stringMatching(/energie/i), aggregation: "median", unit: "score", medianChange: 2,
+    selected: { from: "2024-03-01", to: "2024-03-08", days: 8, n: 5, missing: 3, median: 4, mean: 4 },
+    reference: { from: "2024-02-01", to: "2024-02-29", days: 29, n: 5, missing: 24, median: 2, mean: 2 },
+  } });
+  async function redeem() {
+    await panel.getByRole("button", { name: labels.grantOnce }).click();
+    const code = panel.getByLabel(labels.mcpCode);
+    await expect(code).toBeVisible();
+    const data = { tool: "compare_periods", grant: await code.inputValue() };
+    const claim = () => page.request.post("/api/v1/shares/redeem", { headers, data });
+    const result = await (await claim()).json();
+    expect((await claim()).status()).toBe(404);
+    return result;
+  }
+  expect(await redeem()).toEqual(approved);
 
   await find.fill("Wat is het verschil tussen mijn HRV in februari 2024 en maart 2024?");
   await expect(panel.getByRole("combobox", { name: labels.metric, exact: true })).toHaveValue("hrv");
@@ -186,6 +207,12 @@ test("the owner reviews two calendar periods before comparing a journal field or
   expect(Object.fromEntries(requests.at(-1)!.searchParams)).toMatchObject({
     from: "2024-03-01", to: "2024-03-31", referenceFrom: "2024-02-01", referenceTo: "2024-02-29", recoveryMetric: "hrv",
   });
+  await panel.getByText(labels.shareSeriesComparison, { exact: true }).click();
+  const recoveryPreview = panel.getByLabel(labels.reportPreview);
+  await expect(recoveryPreview).toBeVisible();
+  const approvedRecovery = JSON.parse(await recoveryPreview.innerText());
+  expect(approvedRecovery.result.selected.metrics.map((metric: { key: string }) => metric.key)).toEqual(["hrv"]);
+  expect(await redeem()).toEqual(approvedRecovery);
 
   await find.fill("CO2 afgelopen twee weken versus de periode ervoor");
   await expect(panel.getByRole("combobox", { name: labels.selectQuestionSeries, exact: true }).locator("option:checked")).toContainText("Fixture CO2");
