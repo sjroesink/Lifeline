@@ -63,7 +63,8 @@ internal static class LocationCalendar
     }
 
     internal static async Task<IReadOnlyList<LocationHourPresence>> ReadWindows(
-        IReadOnlyList<(long Start, long End)> bounds, NpgsqlConnection connection, NpgsqlTransaction? tx, CancellationToken ct)
+        IReadOnlyList<(long Start, long End)> bounds, NpgsqlConnection connection, NpgsqlTransaction? tx, CancellationToken ct,
+        bool includeTripCorrections = false)
     {
         var windows = await connection.QueryAsync<LocationHourPresence>(new CommandDefinition($"""
             SELECT d.start_ms AS StartMs, d.end_ms AS EndMs,
@@ -80,7 +81,10 @@ internal static class LocationCalendar
                         WHERE point_id IS NOT NULL AND (
                             (arrival_ms IS NOT NULL AND {LocationVisitNames.CorrectedRange} && int8range(d.start_ms,d.end_ms,'[)'))
                             OR (arrival_ms IS NULL AND (name IS NOT NULL OR corrected_latitude IS NOT NULL)
-                                AND {LocationVisitNames.Range} && int8range(d.start_ms,d.end_ms,'[)'))))) AS Phone,
+                                AND {LocationVisitNames.Range} && int8range(d.start_ms,d.end_ms,'[)'))))
+                    OR (@includeTripCorrections AND EXISTS (SELECT FROM {LocationTripModes.Table}
+                        WHERE point_id IS NOT NULL AND mode IS NOT NULL
+                            AND {LocationVisitNames.Range} && int8range(d.start_ms,d.end_ms,'[)')))) AS Phone,
                 EXISTS (SELECT FROM erased_route_periods e
                     WHERE e.start_ms<d.end_ms AND e.end_ms>d.start_ms AND d.start_ms<d.end_ms) AS Erased,
                 (EXISTS (SELECT FROM {ManualLocationVisits.Table}
@@ -89,7 +93,8 @@ internal static class LocationCalendar
                     WHERE {ManualLocationTrips.Range} && int8range(d.start_ms,d.end_ms,'[)'))) AS Manual
             FROM unnest(@starts,@ends) WITH ORDINALITY AS d(start_ms,end_ms,window_index)
             ORDER BY d.window_index
-            """, new { starts = bounds.Select(item => item.Start).ToArray(), ends = bounds.Select(item => item.End).ToArray() },
+            """, new { starts = bounds.Select(item => item.Start).ToArray(), ends = bounds.Select(item => item.End).ToArray(),
+                includeTripCorrections },
             tx, cancellationToken: ct));
         return windows.AsList();
     }

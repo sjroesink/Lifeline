@@ -241,6 +241,9 @@ class ServerLocationMapTest {
             if (expectSearch) runBlocking {
                 assertEquals(ServerLocationState.Forbidden, loadServerPlaceSearch(phone, "pavilion", null, null, null))
             }
+            if (args.getString("expectTravelSummary") == "true") runBlocking {
+                assertEquals(ServerLocationState.Forbidden, loadTravelSummary(phone, day.minusDays(6), day))
+            }
             ActivityScenario.launch(RouteMapActivity::class.java).use { scenario ->
                 signal("started")
                 click(app.getString(R.string.server_location_server_tab))
@@ -520,6 +523,25 @@ class ServerLocationMapTest {
                     click("Fixture trip with two pins")
                     waitFor("Fixture trip with two pins ·")
                     assertNull(find(app.getString(R.string.server_trip_search_name)))
+                }
+                if (args.getString("expectTravelSummary") == "true") {
+                    assertTrue(report.hasTravelSummary)
+                    val previous = day.minusDays(1)
+                    val summary = runBlocking {
+                        (loadTravelSummary(phone, day.minusDays(6), day) as ServerLocationState.Data).report
+                    }
+                    assertEquals(TravelDuration(30 * 60_000L, 0), summary.days.last().modes["IN_FERRY"])
+                    assertEquals(TravelDuration(25 * 60_000L, 0), summary.days.first { it.day == previous }.modes["IN_TRAIN"])
+                    click(app.getString(R.string.server_location_search_submit))
+                    click(app.getString(R.string.server_travel_summary))
+                    click(app.getString(R.string.travel_walk))
+                    click(app.getString(R.string.travel_train))
+                    waitFor(app.getString(R.string.server_travel_summary_weekdays))
+                    val duration = app.getString(R.string.server_travel_summary_duration, app.getString(R.string.duration_minutes, 25))
+                    revealEditorAction(duration)
+                    val caption = DateTimeFormatter.ofPattern("EEE d MMM", Locale.forLanguageTag("nl")).format(previous)
+                    click(caption)
+                    waitFor(previous.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)))
                 }
                 if (expectLongSearch) {
                     val place = "Fixture island return"

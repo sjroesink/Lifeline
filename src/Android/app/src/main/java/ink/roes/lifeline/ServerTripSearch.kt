@@ -132,7 +132,7 @@ internal fun ServerTripSearch(phone: PhoneConnection, day: LocalDate, onOpen: (P
 }
 
 @Composable
-private fun SearchFilter(value: String?, all: Int, options: Map<String, Int>, enabled: Boolean, modifier: Modifier,
+internal fun SearchFilter(value: String?, all: Int, options: Map<String, Int>, enabled: Boolean, modifier: Modifier,
     change: (String?) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     Box(modifier) {

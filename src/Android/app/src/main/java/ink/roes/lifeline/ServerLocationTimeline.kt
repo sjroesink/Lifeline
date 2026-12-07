@@ -142,6 +142,7 @@ internal data class ServerLocationDay(
     val hasSavedPlaceRadius: Boolean = false,
     val canSaveVisitNameWithPosition: Boolean = false,
     val hasSavedPlaceSummary: Boolean = false,
+    val hasTravelSummary: Boolean = false,
 ) {
     fun canManage(kind: ManualLocationKind) = when (kind) {
         ManualLocationKind.VISIT -> canManageManualVisits
@@ -306,7 +307,8 @@ internal data class ServerLocationDay(
                     TripMatch(google, phone)
                 }.toList(), hasSavedPlaceRadius = body.optBoolean("hasSavedPlaceRadius"),
                 canSaveVisitNameWithPosition = body.optBoolean("canSaveVisitNameWithPosition"),
-                hasSavedPlaceSummary = body.optBoolean("hasSavedPlaceSummary"))
+                hasSavedPlaceSummary = body.optBoolean("hasSavedPlaceSummary"),
+                hasTravelSummary = body.optBoolean("hasTravelSummary"))
         }
 
         private data class TrackSample(val kind: HistoryKind, val at: Long, val point: HistoryCoordinate, val gap: Boolean)
@@ -452,6 +454,30 @@ internal suspend fun loadSavedPlaceSummary(phone: PhoneConnection, place: String
                 row.optLong("stayMs", -1).takeIf { it >= 0 }, row.optBoolean("estimated"), row.optBoolean("unknownEnd"),
                 row.optBoolean("erased"), row.optBoolean("truncated"), row.optBoolean("hasLocationData"))
         }.toList())
+    }
+
+internal data class TravelDuration(val durationMs: Long, val phoneEstimateMs: Long)
+internal data class TravelSummaryDay(val day: LocalDate, val modes: Map<String, TravelDuration>,
+    val hasLocationData: Boolean, val erased: Boolean, val truncated: Boolean)
+internal data class TravelSummaryGroup(val classifiedDays: Int, val durationByModeMs: Map<String, Long>)
+internal data class TravelSummary(val zone: ZoneId, val days: List<TravelSummaryDay>,
+    val weekdays: TravelSummaryGroup, val weekend: TravelSummaryGroup)
+
+internal suspend fun loadTravelSummary(phone: PhoneConnection, from: LocalDate, to: LocalDate) =
+    fetchServerLocation(phone, { origin, token -> MobileApi.locationTravelSummary(origin, token, from, to) }) { body ->
+        fun group(key: String): TravelSummaryGroup {
+            val group = body.getJSONObject(key)
+            val modes = group.getJSONObject("durationByModeMs")
+            return TravelSummaryGroup(group.getInt("classifiedDays"),
+                modes.keys().asSequence().associateWith(modes::getLong))
+        }
+        TravelSummary(ZoneId.of(body.getString("zone")), body.objects("days").map { row ->
+            val modes = row.getJSONObject("modes")
+            TravelSummaryDay(LocalDate.parse(row.getString("day")), modes.keys().asSequence().associateWith { key ->
+                val duration = modes.getJSONObject(key)
+                TravelDuration(duration.getLong("durationMs"), duration.getLong("phoneEstimateMs"))
+            }, row.getBoolean("hasLocationData"), row.getBoolean("erased"), row.getBoolean("truncated"))
+        }.toList(), group("weekdays"), group("weekend"))
     }
 
 internal data class TripSearchCriteria(val term: String?, val from: LocalDate?, val to: LocalDate?, val mode: String?, val source: String?)

@@ -266,6 +266,20 @@
     <string name="server_location_place_summary_erased">Gegevens gewist</string>
     <string name="server_location_place_summary_estimated">Geschatte telefoonstop</string>
     <string name="server_location_place_summary_truncated">Overzicht onvolledig</string>
+    <string name="server_travel_summary">Reistijd per dag</string>
+    <string name="server_travel_summary_detail">Reistijd is gebaseerd op beschikbare ritten. Er kunnen meetgaten zijn. · %1$s</string>
+    <string name="server_travel_summary_comparison">Gemiddelde per dag met een bekende vervoerswijze. Gewiste en onvolledige dagen tellen niet mee.</string>
+    <string name="server_travel_summary_weekdays">Maandag t/m vrijdag</string>
+    <string name="server_travel_summary_weekend">Zaterdag en zondag</string>
+    <string name="server_travel_summary_no_comparison">Geen dagen met een bekende vervoerswijze</string>
+    <plurals name="server_travel_summary_average">
+        <item quantity="one">%1$s per dag · %2$d dag</item>
+        <item quantity="other">%1$s per dag · %2$d dagen</item>
+    </plurals>
+    <string name="server_travel_summary_duration">Geregistreerde reistijd · %1$s</string>
+    <string name="server_travel_summary_unclassified">Onbekende vervoerswijze · %1$s</string>
+    <string name="server_travel_summary_no_trip">Geen ritduur beschikbaar</string>
+    <string name="server_travel_summary_estimated">Telefoonschatting · %1$s</string>
     <string name="server_location_saved_place_origin">Oorspronkelijk bezoek openen</string>
     <string name="server_location_saved_place_hint">Lifeline zoekt op Google-plaats-ID en zoekt ook naar bezoeken zonder Google-plaats-ID binnen de straal van een bewaarde kaartpin.</string>
     <string name="server_location_saved_place_radius_input">Straal rond de plek in meter</string>

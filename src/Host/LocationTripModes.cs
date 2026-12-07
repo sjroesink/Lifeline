@@ -25,6 +25,13 @@ internal static class LocationTripModes
     };
 
     internal static bool IsSupported(string mode) => Options.Contains(mode);
+    internal static string ImportedMode(string? mode) => mode switch
+    {
+        "ON_FOOT" => "WALKING",
+        "IN_VEHICLE" => "VEHICLE",
+        not null when IsSupported(mode) => mode,
+        _ => "UNKNOWN",
+    };
     internal static bool IsCorrectionId(string? value) => value is { Length: 37 } && value.StartsWith("mode-", StringComparison.Ordinal)
         && Guid.TryParseExact(value.AsSpan(5), "N", out _);
 

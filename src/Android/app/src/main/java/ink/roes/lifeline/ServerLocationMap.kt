@@ -34,7 +34,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private enum class LocationSearchType { PLACE, TRIP }
+private enum class LocationSearchType { PLACE, TRIP, TRAVEL_SUMMARY }
 
 @Composable
 internal fun ColumnScope.ServerLocationMap(
@@ -105,16 +105,20 @@ internal fun ColumnScope.ServerLocationMap(
         Text(current.zoneLabel(), modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
             style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (online) {
-            if (report.hasTripSearch) Box {
+            if (report.hasTripSearch || report.hasTravelSummary) Box {
                 TextButton(onClick = { searchMenu = true }) { Text(stringResource(R.string.server_location_search_submit)) }
                 DropdownMenu(searchMenu, onDismissRequest = { searchMenu = false }) {
                     DropdownMenuItem(text = { Text(stringResource(R.string.server_location_search)) }, onClick = {
                         searchMenu = false
                         search = LocationSearchType.PLACE
                     })
-                    DropdownMenuItem(text = { Text(stringResource(R.string.server_trip_search)) }, onClick = {
+                    if (report.hasTripSearch) DropdownMenuItem(text = { Text(stringResource(R.string.server_trip_search)) }, onClick = {
                         searchMenu = false
                         search = LocationSearchType.TRIP
+                    })
+                    if (report.hasTravelSummary) DropdownMenuItem(text = { Text(stringResource(R.string.server_travel_summary)) }, onClick = {
+                        searchMenu = false
+                        search = LocationSearchType.TRAVEL_SUMMARY
                     })
                 }
             } else TextButton(onClick = { search = LocationSearchType.PLACE }) {
@@ -198,6 +202,12 @@ internal fun ColumnScope.ServerLocationMap(
         }
         if (online && search == LocationSearchType.TRIP) ServerTripSearch(phone, day, onOpen = ::openResult,
             onDismiss = { search = null }, onAccessLost = ::accessLost)
+        if (online && search == LocationSearchType.TRAVEL_SUMMARY) ServerTravelSummary(phone, day, onOpen = { next ->
+            search = null
+            editedVisit = null
+            if (next == day) refresh++
+            openDay(next)
+        }, onDismiss = { search = null }, onAccessLost = ::accessLost)
         if (online && calendar) ServerLocationCalendar(phone, day, lifecycle, current.report.previousRecordedDay,
             current.report.nextRecordedDay, onDay = { next ->
             calendar = false

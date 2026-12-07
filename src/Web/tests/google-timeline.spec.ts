@@ -360,6 +360,23 @@ test("the owner searches imported and named trips and opens the retained day", a
   await trips.getByRole("button", { name: /Fixture trip to the market/ }).click();
   await expect(date).toHaveValue(manualDay);
   await expect(section.locator(".location-manual-trip button")).toHaveAttribute("aria-pressed", "true");
+
+  const duration = section.locator("details").filter({ has: page.locator("summary", { hasText: labels.locationTravelSummary }) });
+  await duration.locator("summary").click();
+  const period = duration.getByRole("form");
+  await period.getByLabel(labels.locationSearchFrom).fill("2004-10-29");
+  await period.getByLabel(labels.locationSearchTo).fill(railDay);
+  await period.getByLabel(labels.locationTripSearchMode).selectOption("IN_TRAIN");
+  await period.getByRole("button", { name: labels.locationPlaceSummaryShow }).click();
+  await expect(duration.getByText("1 uur per dag · 1 dag")).toBeVisible();
+  await expect(duration.getByText(labels.locationTravelSummaryNoComparison)).toBeVisible();
+  const railRow = duration.getByRole("row").filter({ hasText: /31 okt/ });
+  await expect(railRow.getByRole("cell", { name: "1 uur", exact: true })).toBeVisible();
+  await expect(duration.getByText(labels.locationCalendarEmpty)).toHaveCount(2);
+  await period.getByLabel(labels.locationTripSearchMode).selectOption("WALKING");
+  await expect(railRow.getByRole("cell", { name: "0 sec", exact: true })).toBeVisible();
+  await railRow.getByRole("button").click();
+  await expect(date).toHaveValue(railDay);
 });
 
 test("the owner moves the search pin freely and widens the radius", async ({ page }) => {

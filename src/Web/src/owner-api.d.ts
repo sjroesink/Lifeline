@@ -4553,6 +4553,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/location-history/travel-summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query: {
+                    from: string;
+                    to: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["TravelSummaryReport"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Owner sign-in required. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/location-history/trip-mode": {
         parameters: {
             query?: never;
@@ -7407,6 +7459,7 @@ export interface components {
             hasSavedPlaceRadius?: boolean;
             hasSavedPlaces?: boolean;
             hasSavedPlaceSummary?: boolean;
+            hasTravelSummary?: boolean;
             hasTripSearch?: boolean;
             hours?: null | components["schemas"]["LocationHourPresence"][];
             localBasemap: boolean;
@@ -8114,6 +8167,39 @@ export interface components {
         TimelineRouteVertex: {
             gapBefore: boolean;
             position: components["schemas"]["TimelineCoordinate"];
+        };
+        TravelDuration: {
+            /** Format: int64 */
+            durationMs: number | string;
+            /** Format: int64 */
+            phoneEstimateMs: number | string;
+        };
+        TravelSummaryDay: {
+            /** Format: date */
+            day: string;
+            erased: boolean;
+            hasLocationData: boolean;
+            modes: {
+                [key: string]: components["schemas"]["TravelDuration"];
+            };
+            truncated: boolean;
+        };
+        TravelSummaryGroup: {
+            /** Format: int32 */
+            classifiedDays: number | string;
+            durationByModeMs: {
+                [key: string]: number | string;
+            };
+        };
+        TravelSummaryReport: {
+            days: components["schemas"]["TravelSummaryDay"][];
+            /** Format: date */
+            from: string;
+            /** Format: date */
+            to: string;
+            weekdays: components["schemas"]["TravelSummaryGroup"];
+            weekend: components["schemas"]["TravelSummaryGroup"];
+            zone: string;
         };
         TripMode: {
             id: string;

@@ -29,6 +29,7 @@ internal sealed record LocationTimelineDay(DateOnly Day, string Zone, bool Local
     public bool HasSavedPlaces => true;
     public bool HasSavedPlaceRadius => true;
     public bool HasSavedPlaceSummary => true;
+    public bool HasTravelSummary => true;
 }
 
 internal static class LocationTimeline
@@ -48,6 +49,7 @@ internal static class LocationTimeline
         LocationPlaceDirectory.Map(api);
         LocationPlaceSummary.Map(api);
         LocationTripSearch.Map(api);
+        LocationTravelSummary.Map(api);
         LocationVisitNames.Map(api);
         LocationTripModes.Map(api);
         ManualLocationVisits.Map(api);
@@ -63,6 +65,7 @@ internal static class LocationTimeline
         LocationPlaceDirectory.MapMobile(mobile);
         LocationPlaceSummary.MapMobile(mobile);
         LocationTripSearch.MapMobile(mobile);
+        LocationTravelSummary.MapMobile(mobile);
         LocationVisitNames.MapMobile(mobile);
         LocationTripModes.MapMobile(mobile);
         ManualLocationVisits.MapMobile(mobile);

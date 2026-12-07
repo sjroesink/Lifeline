@@ -53,7 +53,7 @@ internal static class LocationPlaceSummary
             var (start, end) = bounds[index];
             var presence = coverage[index];
             var imported = presence.Google
-                ? await GoogleTimelineImport.ReadDay(day, zone, start, end, connection, tx, ct, visitsOnly: true)
+                ? await GoogleTimelineImport.ReadDay(day, zone, start, end, connection, tx, ct, kind: "visit")
                 : new GoogleTimelineDay(day, zone.Id, [], false);
             var (stops, phoneTruncated) = presence.Phone && saved.Center != null
                 ? await LocationTimeline.ReadPhoneStopEvidence(day, zone, [], connection, tx, ct) : ([], false);

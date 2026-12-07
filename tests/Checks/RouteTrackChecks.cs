@@ -56,10 +56,13 @@ static class RouteTrackChecks
         const string mobileDay = "/api/mobile/v1/location-history/day?day=2026-03-29";
         const string mobileMonth = "/api/mobile/v1/location-history/month?month=2026-03-01";
         const string mobilePlaces = "/api/mobile/v1/location-history/places";
+        const string mobileTravel = "/api/mobile/v1/location-history/travel-summary" + day;
         var permission = $"mobile-devices/{deviceId}/location-history";
         Check((await owner.GetAsync(mobileDay)).StatusCode == HttpStatusCode.Unauthorized
             && (await phone.GetAsync(mobileDay)).StatusCode == HttpStatusCode.Forbidden
-            && (await phone.GetAsync(mobileMonth)).StatusCode == HttpStatusCode.Forbidden,
+            && (await phone.GetAsync(mobileMonth)).StatusCode == HttpStatusCode.Forbidden
+            && (await phone.GetAsync(mobileTravel)).StatusCode == HttpStatusCode.Forbidden
+            && (await owner.GetAsync(mobileTravel)).StatusCode == HttpStatusCode.Unauthorized,
             "Location history requires an explicit read grant in addition to mobile pairing.");
         const string search = "/api/mobile/v1/location-history/search";
         var searchQuery = new LocationSearchQuery("Fixture");
@@ -97,6 +100,7 @@ static class RouteTrackChecks
         await CheckRepeatedLocationHours(owner, phone, Send, batch.InstallationKey);
         await CheckActivity(owner, phone, Send, batch.InstallationKey, writePermission, correctionPermission);
         await CheckTripMatches(owner, phone, Send, batch.InstallationKey);
+        await CheckTravelSummary(owner, phone);
         var savedPlaceReport = await CheckPlaceSummary(owner, phone, Send, batch.InstallationKey);
         (await owner.PutAsJsonAsync(permission, new LocationHistoryAccess(false))).EnsureSuccessStatusCode();
         using (var denied = await phone.GetAsync(mobileDay))
@@ -104,6 +108,8 @@ static class RouteTrackChecks
                 "Revoking location access blocks the report and its offline revision immediately.");
         Check((await phone.GetAsync(mobileMonth)).StatusCode == HttpStatusCode.Forbidden,
             "Revoked devices cannot read location availability by month.");
+        Check((await phone.GetAsync(mobileTravel)).StatusCode == HttpStatusCode.Forbidden,
+            "Revoked devices cannot read travel duration reports.");
         Check((await phone.PostAsJsonAsync(search, searchQuery)).StatusCode == HttpStatusCode.Forbidden,
             "Revoked devices cannot find location information through search.");
         Check((await phone.GetAsync(mobilePlaces)).StatusCode == HttpStatusCode.Forbidden,
@@ -262,6 +268,10 @@ static class RouteTrackChecks
         if (earlier.TripMatches!.Single() != pair || later.TripMatches!.Single() != pair || mobile.TripMatches!.Single() != pair
             || google.RouteEvidence != null || trip.Path.Count != 6 || google.Category != "IN_TRAIN")
             throw new Exception("A matched trip over midnight keeps both source representations on both clients and dates.");
+        const string durationPath = "location-history/travel-summary?from=2011-06-04&to=2011-06-05";
+        var pairedDuration = (await owner.GetFromJsonAsync<TravelSummaryReport>(durationPath))!;
+        if (pairedDuration.Days.Any(day => day.Modes.Count != 1 || day.Modes.GetValueOrDefault("IN_TRAIN") != new TravelDuration(360_000, 0)))
+            throw new Exception("A matched travel interval uses the imported mode once on each side of local midnight.");
 
         foreach (var unpaired in new[]
         {
@@ -289,7 +299,46 @@ static class RouteTrackChecks
         var retained = (await phone.GetFromJsonAsync<LocationTimelineDay>("/api/mobile/v1/" + path + "2011-06-05"))!;
         if (retained.TripMatches!.Count != 0 || !retained.PhoneActivity.Any(row => row.Id == trip.Id))
             throw new Exception("Erasing one source removes the group while preserving the other trip.");
+        var estimatedDuration = (await owner.GetFromJsonAsync<TravelSummaryReport>(durationPath))!;
+        if (estimatedDuration.Days.Any(day => day.Modes.GetValueOrDefault("CYCLING") != new TravelDuration(300_000, 300_000)))
+            throw new Exception("Removing the import leaves the estimated phone duration on both calendar days.");
         Console.WriteLine("OK matching Google and phone trips across midnight, independent sources and ambiguity checks");
+    }
+
+    static async Task CheckTravelSummary(HttpClient owner, HttpClient phone)
+    {
+        static long At(string time) => DateTimeOffset.Parse(time).ToUnixTimeMilliseconds();
+        async Task Add(string mode, string start, string end)
+        {
+            var input = new ManualTripEdit(Guid.NewGuid(), "Fixture travel duration", At(start), At(end),
+                52.1, 5.2, 52.15, 5.3, mode);
+            (await owner.PostAsJsonAsync("location-history/manual-trips", input)).EnsureSuccessStatusCode();
+        }
+        await Add("WALKING", "2018-03-24T22:30:00Z", "2018-03-25T02:30:00Z");
+        await Add("WALKING", "2018-03-25T00:00:00Z", "2018-03-25T01:15:00Z");
+        await Add("IN_BUS", "2018-03-25T01:30:00Z", "2018-03-25T02:00:00Z");
+        await Add("CYCLING", "2018-03-26T08:00:00Z", "2018-03-26T09:00:00Z");
+        const string reportPath = "location-history/travel-summary?from=2018-03-23&to=2018-03-26";
+        var report = (await owner.GetFromJsonAsync<TravelSummaryReport>(reportPath))!;
+        using var shared = await phone.GetAsync("/api/mobile/v1/" + reportPath);
+        var mobileBody = await shared.Content.ReadAsStringAsync();
+        if (report.Days.Count != 4 || report.Days[0].HasLocationData || report.Days[0].Modes.Count != 0 ||
+            report.Days[1].Modes.GetValueOrDefault("WALKING") != new TravelDuration(30 * 60_000, 0) ||
+            report.Days[2].Modes.GetValueOrDefault("WALKING") != new TravelDuration(180 * 60_000, 0) ||
+            report.Days[2].Modes.GetValueOrDefault("UNKNOWN") != new TravelDuration(30 * 60_000, 0) ||
+            report.Days[2].Modes.ContainsKey("IN_BUS") || report.Weekend.ClassifiedDays != 2 ||
+            report.Weekend.DurationByModeMs.GetValueOrDefault("WALKING") != 210 * 60_000 ||
+            report.Weekdays.ClassifiedDays != 1 || report.Weekdays.DurationByModeMs.ContainsKey("WALKING") ||
+            shared.Headers.CacheControl?.NoStore != true || mobileBody != await owner.GetStringAsync(reportPath) ||
+            mobileBody.Contains("latitude", StringComparison.OrdinalIgnoreCase) || mobileBody.Contains("Fixture") ||
+            (await owner.GetAsync("location-history/travel-summary?from=2018-03-01&to=2018-04-01")).StatusCode != HttpStatusCode.BadRequest)
+            throw new Exception("Private travel reports use elapsed time at DST, union overlaps, distinguish empty days and compare classified days.");
+        var removed = new DateOnly(2018, 3, 25);
+        (await owner.PostAsJsonAsync("routes/erase", new RoutePeriod(removed, removed))).EnsureSuccessStatusCode();
+        var after = (await owner.GetFromJsonAsync<TravelSummaryReport>(reportPath))!;
+        if (!after.Days[2].Erased || after.Days[2].Modes.Count != 0 || after.Weekend.ClassifiedDays != 0)
+            throw new Exception("Erased travel and its previously overlapping interval cannot contribute to the comparison.");
+        Console.WriteLine("OK travel duration over DST, same-mode overlaps, conflicts, weekday coverage, private access and erasure");
     }
 
     static async Task ImportTimeline(HttpClient owner, string imported)
