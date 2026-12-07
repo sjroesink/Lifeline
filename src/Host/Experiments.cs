@@ -6,6 +6,7 @@ using Npgsql;
 namespace Life;
 
 record StudySeries(Guid Source, string Dataset, string Metric, string Unit);
+record StudyOutcome(string Outcome, StudySeries? Series = null);
 
 record ExperimentInput(
     string Name,
@@ -19,7 +20,8 @@ record ExperimentInput(
     int WashoutDays = 0,
     bool Randomize = false,
     string Reason = "",
-    StudySeries? Series = null
+    StudySeries? Series = null,
+    StudyOutcome[]? SecondaryOutcomes = null
 );
 
 record ExperimentPhase(string Arm, DateOnly Start, DateOnly End);
@@ -59,6 +61,7 @@ record StudySummary(
 
 static class Experiments
 {
+    const int MaximumSecondaryOutcomes = 3;
     internal const string RecoveryMethod = "phase-mean-block7-v2";
     internal const string SeriesMethod = "phase-mean-series-day-median-block7-v1";
     internal const string HeadacheMethod = "phase-headache-days-block7-v1";
@@ -209,18 +212,26 @@ static class Experiments
 
     static T Read<T>(string json) => JsonSerializer.Deserialize<T>(json, Database.Json)!;
 
-    internal static ExperimentPhase[] Plan(ExperimentInput p)
+    static StudyOutcome[] Outcomes(ExperimentInput input) =>
+        [new(input.Outcome, input.Series), .. (input.SecondaryOutcomes ?? [])];
+
+    static bool ValidOutcome(StudyOutcome? choice) => choice is not null && (choice.Series is { } series
+        ? choice.Outcome == "series" && series.Source != Guid.Empty && !string.IsNullOrWhiteSpace(series.Dataset)
+            && !string.IsNullOrWhiteSpace(series.Metric) && series.Unit != null
+        : choice.Outcome != null && (Metrics.ContainsKey(choice.Outcome) || JournalStudyOutcomes.Ratings.Contains(choice.Outcome)
+            || choice.Outcome == "headache-days"));
+
+    static (int Baseline, int Change) ValidatePlan(ExperimentInput p)
     {
         int baseline = p.ChangeStart.DayNumber - p.BaselineStart.DayNumber,
             change = p.EndDay.DayNumber - p.ChangeStart.DayNumber + 1;
-        bool validOutcome = p.Series is { } series
-            ? p.Outcome == "series" && series.Source != Guid.Empty && !string.IsNullOrWhiteSpace(series.Dataset)
-                && !string.IsNullOrWhiteSpace(series.Metric) && series.Unit != null
-            : p.Outcome != null && (Metrics.ContainsKey(p.Outcome) || JournalStudyOutcomes.Ratings.Contains(p.Outcome) || p.Outcome == "headache-days");
+        var choices = Outcomes(p);
+        if (choices.Length > MaximumSecondaryOutcomes + 1 || choices.Any(choice => !ValidOutcome(choice))
+            || choices.Distinct().Count() != choices.Length)
+            throw new ArgumentException("Choose a primary outcome and up to three distinct secondary outcomes.");
         if (
             string.IsNullOrWhiteSpace(p.Name)
             || p.Name.Length > 160
-            || !validOutcome
             || p.Exposure is not { Length: <= 500 }
             || p.Schedule is not { Length: <= 500 }
             || p.Reason is not { Length: <= 500 }
@@ -234,8 +245,13 @@ static class Experiments
             || (long)(baseline + change) * p.Repeats > 730
         )
             throw new ArgumentException(
-                "Check the outcome, phase dates, cycles and washout length (maximum 730 days)."
+                "Check the phase dates, cycles and washout length (maximum 730 days)."
             );
+        return (baseline, change);
+    }
+
+    static ExperimentPhase[] Plan(ExperimentInput p, int baseline, int change)
+    {
         var phases = new List<ExperimentPhase>();
         var date = p.BaselineStart;
         for (int i = 0; i < p.Repeats; i++)
@@ -259,12 +275,14 @@ static class Experiments
         CancellationToken ct
     )
     {
-        var phases = Plan(input);
+        var (baseline, change) = ValidatePlan(input);
+        ExperimentPhase[]? phases = null;
         int version = expected + 1;
         if (expected > 0 && string.IsNullOrWhiteSpace(input.Reason))
             throw new ArgumentException("Record why the protocol changed.");
         await using var c = await db.OpenConnectionAsync(ct);
         await using var tx = await c.BeginTransactionAsync(ct);
+        ExperimentInput? previousInput = null;
         var args = new
         {
             id,
@@ -298,25 +316,26 @@ static class Experiments
                 )
             )
                 return Results.Conflict(new { error = "Another protocol version has been saved." });
+            var previous = await c.QuerySingleAsync<(string Definition, string Phases)>(Protocol, new { id, version = expected }, tx);
+            previousInput = Read<ExperimentInput>(previous.Definition);
+            if (SameSchedule(previousInput, input)) phases = Read<ExperimentPhase[]>(previous.Phases);
             await c.ExecuteAsync(
                 "UPDATE analysis_experiments SET name=@name,baseline_start=@baselineStart,change_start=@changeStart,end_day=@endDay WHERE id=@id",
                 args,
                 tx
             );
         }
-        if (input.Series is { } selected && !await c.ExecuteScalarAsync<bool>("""
-            SELECT EXISTS(SELECT FROM points p WHERE source_id=@source AND dataset=@dataset AND metric=@metric
-                AND unit=@unit AND value > '-Infinity'::float8 AND value < 'Infinity'::float8
-                AND NOT EXISTS(SELECT FROM excluded_days x WHERE x.source_id=p.source_id AND x.day=p.day))
-            """, selected, tx))
-        {
-            // An amendment can retain a previously selected series after its observations have been erased.
-            var old = expected == 0 ? null : await c.QuerySingleAsync<string>(
-                "SELECT definition::text FROM experiment_protocols WHERE experiment_id=@id AND version=@expected",
-                new { id, expected }, tx);
-            if (old == null || Read<ExperimentInput>(old).Series != selected)
+        // A protocol amendment can retain a selected series after its observations have been erased.
+        var retainedChoices = previousInput == null ? [] : Outcomes(previousInput);
+        foreach (var choice in Outcomes(input))
+            if (choice.Series is { } selected && !retainedChoices.Contains(choice)
+                && !await c.ExecuteScalarAsync<bool>("""
+                    SELECT EXISTS(SELECT FROM points p WHERE source_id=@source AND dataset=@dataset AND metric=@metric
+                        AND unit=@unit AND value > '-Infinity'::float8 AND value < 'Infinity'::float8
+                        AND NOT EXISTS(SELECT FROM excluded_days x WHERE x.source_id=p.source_id AND x.day=p.day))
+                    """, selected, tx))
                 throw new ArgumentException("Choose a series with a numeric measurement.");
-        }
+        phases ??= Plan(input, baseline, change);
         await c.ExecuteAsync(
             """
             INSERT INTO experiment_protocols(experiment_id,version,definition,phases)
@@ -335,7 +354,12 @@ static class Experiments
         return Results.Ok(new { id, version });
     }
 
-    static async Task<IResult> Report(Guid id, int version, bool? includeJournalPeriods, NpgsqlDataSource db, TimeZoneInfo zone, CancellationToken ct)
+    static bool SameSchedule(ExperimentInput first, ExperimentInput second) =>
+        first.BaselineStart == second.BaselineStart && first.ChangeStart == second.ChangeStart && first.EndDay == second.EndDay
+        && first.Repeats == second.Repeats && first.Randomize == second.Randomize;
+
+    static async Task<IResult> Report(Guid id, int version, int? secondary, bool? includeJournalPeriods,
+        NpgsqlDataSource db, TimeZoneInfo zone, CancellationToken ct)
     {
         await using var c = await db.OpenConnectionAsync();
         await using var tx = await c.BeginTransactionAsync(
@@ -350,8 +374,11 @@ static class Experiments
             return Results.NotFound();
         var definition = Read<ExperimentInput>(record.Definition);
         var phases = Read<ExperimentPhase[]>(record.Phases);
-        var series = definition.Series;
-        var outcome = definition.Outcome;
+        var choices = Outcomes(definition);
+        if (secondary is int number && (number < 1 || number >= choices.Length))
+            throw new ArgumentException("Choose a secondary outcome from this protocol version.");
+        var outcomeIndex = secondary ?? 0;
+        var (outcome, series) = choices[outcomeIndex];
         var (daily, expression, unit, method) = outcome switch
         {
             "series" => (DailySeries.Query, "median", series!.Unit, SeriesMethod),
@@ -370,8 +397,11 @@ static class Experiments
             parameters.Add("symptomatic", SymptomEpisode.SymptomaticDays(episodes, phases[0].Start, phases[^1].End, zone).ToArray());
         }
         if (series != null) parameters.AddDynamicParams(series);
-        var sourceLabel = series == null ? null : await c.QuerySingleOrDefaultAsync<string>(
-            "SELECT label FROM sources WHERE id=@source", new { series.Source }, tx);
+        var sourceIds = choices.Where(choice => choice.Series != null).Select(choice => choice.Series!.Source).Distinct().ToArray();
+        Dictionary<Guid, string> sourceLabels = sourceIds.Length == 0 ? []
+            : (await c.QueryAsync<(Guid Id, string Label)>("SELECT id,label FROM sources WHERE id=ANY(@sourceIds)",
+                new { sourceIds }, tx)).ToDictionary(row => row.Id, row => row.Label);
+        var sourceLabel = series == null ? null : sourceLabels.GetValueOrDefault(series.Source);
         var rows = await c.QueryAsync<(
             DateOnly Day,
             double? Value,
@@ -449,11 +479,13 @@ static class Experiments
                 id,
                 version,
                 definition,
+                outcomeIndex,
                 phases,
                 points,
                 unit,
                 differenceUnit = outcome == "headache-days" ? "percentage-points" : unit,
                 sourceLabel,
+                sourceLabels,
                 baseline = a,
                 intervention = b,
                 difference = StudyStatistics.Difference(a, b),

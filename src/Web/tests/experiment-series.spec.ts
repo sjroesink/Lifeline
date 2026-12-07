@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { test, expect } from "./owner";
 import labels from "../src/locales/nl.json" with { type: "json" };
 
@@ -27,6 +28,12 @@ test("a planned experiment uses the selected series after the owner reopens its 
       })
     ).ok(),
   ).toBe(true);
+  expect((await page.request.post("/api/v1/entries", {
+    headers: { "X-Life-Request": "1" }, data: {
+      id: randomUUID(), type: "energy", typeVersion: 1, observedAt: "2012-10-28T13:00:00Z",
+      recordedAt: "2012-10-28T14:00:00Z", zone: "Europe/Amsterdam", values: { score: 3 },
+    },
+  })).ok()).toBe(true);
   await page.goto("/");
   await page
     .getByRole("button", { name: labels.insights, exact: true })
@@ -44,6 +51,8 @@ test("a planned experiment uses the selected series after the owner reopens its 
   await pick.selectOption({
     label: "Garmin FIT · heart.sample · bpm · fit-v1",
   });
+  await page.getByRole("button", { name: labels.studyAddSecondary }).click();
+  await page.getByRole("combobox", { name: labels.studySecondaryOutcome.replace("{number}", "1") }).selectOption("energy");
   await page.getByLabel(labels.exposureRule).fill("Two routines");
   await page.getByLabel(labels.measurementSchedule).fill("Daily measurements");
   await page.getByLabel(labels.baselineStart).fill("2012-10-28");
@@ -68,9 +77,7 @@ test("a planned experiment uses the selected series after the owner reopens its 
       page.getByRole("heading", { name: "Fixture heart rate experiment" }),
     ).toBeVisible();
     await expect(
-      page.getByText("Garmin FIT · heart.sample · bpm · fit-v1", {
-        exact: false,
-      }),
+      page.getByRole("paragraph").filter({ hasText: "Garmin FIT · heart.sample · bpm · fit-v1" }),
     ).toBeVisible();
     await page.getByText(labels.studyTimeline, { exact: true }).click();
     await expect(page.getByText("2012-10-28 · A").locator("..")).toContainText(
@@ -79,6 +86,25 @@ test("a planned experiment uses the selected series after the owner reopens its 
     await expect(page.getByText("2012-10-29 · B").locator("..")).toContainText(
       "—",
     );
+    const outcome = page.getByRole("combobox", { name: labels.studyReportOutcome });
+    await outcome.selectOption("1");
+    await page.getByText(labels.studyTimeline, { exact: true }).click();
+    await expect(page.getByText("2012-10-28 · A").locator("..")).toContainText(`3 ${labels.scoreUnit}`);
+    await outcome.selectOption("0");
+    await page.getByText(labels.studyTimeline, { exact: true }).click();
+    await expect(page.getByText("2012-10-28 · A").locator("..")).toContainText("65 bpm");
+
+    await page.getByRole("button", { name: labels.settings, exact: true }).click();
+    const share = page.getByRole("region", { name: labels.shareAnalysis });
+    await share.getByText(labels.selectReport, { exact: true }).click();
+    await share.getByLabel(labels.analysis, { exact: true }).selectOption("analyze_experiment");
+    await share.getByLabel(labels.selectExperiment).selectOption(id);
+    await share.getByRole("button", { name: labels.calculatePreview }).click();
+    const preview = share.getByLabel(labels.reportPreview);
+    await expect(preview).toBeVisible();
+    const { result } = JSON.parse(await preview.innerText());
+    expect(result).toMatchObject({ outcome: "series", unit: "bpm" });
+    expect(result).not.toHaveProperty("secondaryOutcomes");
   } finally {
     expect(
       (

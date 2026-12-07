@@ -12,19 +12,19 @@ import {
 } from "./data";
 import labels from "./locales/nl.json";
 
-type Protocol = {
+type OutcomeSelection = { outcome: string; series?: SeriesIdentity | null };
+type Protocol = OutcomeSelection & {
   name: string;
   baselineStart: string;
   changeStart: string;
   endDay: string;
-  outcome: string;
-  series?: SeriesIdentity | null;
   exposure: string;
   schedule: string;
   repeats: number;
   washoutDays: number;
   randomize: boolean;
   reason: string;
+  secondaryOutcomes?: OutcomeSelection[] | null;
 };
 type Phase = { arm: string; start: string; end: string };
 type Point = {
@@ -79,6 +79,8 @@ type Report = {
   unit: string;
   differenceUnit: string;
   sourceLabel?: string | null;
+  sourceLabels?: Record<string, string>;
+  outcomeIndex?: number;
   difference: number | null;
   uncertainty: number[] | null;
   sensitivity: Contrast;
@@ -175,6 +177,58 @@ function outcomeNote(outcome: string) {
   if (Object.hasOwn(labels.studyJournalRatings, outcome))
     return labels.studyRatingMethod;
 }
+function displayOutcome(choice: OutcomeSelection, sourceLabels?: Record<string, string>) {
+  const series = choice.series;
+  return series ? seriesLabel({ ...series, label: sourceLabels?.[series.source] ?? series.source }) : outcomes[choice.outcome];
+}
+
+function OutcomePicker({ value, peers, catalog, name, measurementName, onChange }: {
+  value: OutcomeSelection;
+  peers: OutcomeSelection[];
+  catalog: SeriesDescriptor[] | undefined;
+  name: string;
+  measurementName: string;
+  onChange: (choice: OutcomeSelection) => void;
+}) {
+  const selectedSeries = value.series;
+  return (
+    <>
+      <label>
+        {name}
+        <select required value={value.outcome} onChange={(event) => onChange({ outcome: event.target.value, series: null })}>
+          <option value="" disabled>{labels.studyChooseOutcome}</option>
+          {Object.entries(outcomes).map(([outcome, label]) => (
+            <option key={outcome} value={outcome} disabled={outcome !== "series" && peers.some(peer => peer.outcome === outcome)}>
+              {label}
+            </option>
+          ))}
+        </select>
+      </label>
+      {value.outcome === "series" && (
+        <label>
+          {measurementName}
+          <select required value={selectedSeries ? seriesKey(selectedSeries) : ""} onChange={(event) => {
+            const row = catalog?.find(series => seriesKey(series) === event.target.value);
+            onChange({ outcome: "series", series: row ? { source: row.source, dataset: row.dataset, metric: row.metric, unit: row.unit } : null });
+          }}>
+            <option value="">{labels.selectAvailableSeries}</option>
+            {selectedSeries && !catalog?.some(series => seriesKey(series) === seriesKey(selectedSeries)) && (
+              <option value={seriesKey(selectedSeries)}>{displayOutcome(value)}</option>
+            )}
+            {catalog?.map(series => (
+              <option key={seriesKey(series)} value={seriesKey(series)}
+                disabled={peers.some(peer => peer.series && seriesKey(peer.series) === seriesKey(series))}>
+                {seriesLabel(series)}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {outcomeNote(value.outcome) && <small>{outcomeNote(value.outcome)}</small>}
+    </>
+  );
+}
+
 function defaults(): Protocol {
   const day = localDate();
   return {
@@ -207,8 +261,10 @@ function ProtocolForm({
     [error, setError] = useState("");
   const [catalog, setCatalog] = useState<SeriesDescriptor[]>();
   const [catalogError, setCatalogError] = useState("");
+  const secondary = p.secondaryOutcomes ?? [];
+  const needsCatalog = p.outcome === "series" || secondary.some(choice => choice.outcome === "series");
   useEffect(() => {
-    if (p.outcome !== "series") return;
+    if (!needsCatalog) return;
     const request = new AbortController();
     setCatalogError("");
     ownerApi
@@ -224,7 +280,7 @@ function ProtocolForm({
         if (!request.signal.aborted) setCatalogError(e.message);
       });
     return () => request.abort();
-  }, [p.outcome]);
+  }, [needsCatalog]);
   function field<K extends keyof Protocol>(key: K, value: Protocol[K]) {
     set((previous) => ({ ...previous, [key]: value }));
   }
@@ -252,64 +308,27 @@ function ProtocolForm({
           onChange={(e) => field("name", e.target.value)}
         />
       </label>
-      <label>
-        {labels.primaryOutcome}
-        <select
-          value={p.outcome}
-          onChange={(e) => set({ ...p, outcome: e.target.value, series: null })}
-        >
-          {Object.entries(outcomes).map(([k, v]) => (
-            <option key={k} value={k}>
-              {v}
-            </option>
-          ))}
-        </select>
-      </label>
-      {p.outcome === "series" && (
-        <>
-          <label>
-            {labels.studyMeasurementSeries}
-            <select
-              required
-              value={p.series ? seriesKey(p.series) : ""}
-              onChange={(e) => {
-                const row = catalog?.find(
-                  (s) => seriesKey(s) === e.target.value,
-                );
-                field(
-                  "series",
-                  row
-                    ? {
-                        source: row.source,
-                        dataset: row.dataset,
-                        metric: row.metric,
-                        unit: row.unit,
-                      }
-                    : null,
-                );
-              }}
-            >
-              <option value="">{labels.selectAvailableSeries}</option>
-              {p.series &&
-                !catalog?.some(
-                  (s) => seriesKey(s) === seriesKey(p.series!),
-                ) && (
-                  <option value={seriesKey(p.series)}>
-                    {seriesLabel({ ...p.series, label: p.series.source })}
-                  </option>
-                )}
-              {catalog?.map((s) => (
-                <option key={seriesKey(s)} value={seriesKey(s)}>
-                  {seriesLabel(s)}
-                </option>
-              ))}
-            </select>
-          </label>
-          {catalogError && <p role="alert">{catalogError}</p>}
-          {!catalogError && catalog?.length === 0 && <p>{labels.noSeries}</p>}
-        </>
+      <OutcomePicker value={p} peers={secondary} catalog={catalog} name={labels.primaryOutcome}
+        measurementName={labels.studyMeasurementSeries} onChange={choice => set(previous => ({ ...previous, ...choice }))} />
+      {secondary.length > 0 && <p>{labels.studySecondaryHint}</p>}
+      {secondary.map((choice, index) => (
+        <div key={index}>
+          <OutcomePicker value={choice} peers={[p, ...secondary.filter((_, position) => position !== index)]} catalog={catalog}
+            name={labels.studySecondaryOutcome.replace("{number}", String(index + 1))}
+            measurementName={labels.studySecondarySeries.replace("{number}", String(index + 1))}
+            onChange={value => field("secondaryOutcomes", secondary.map((item, position) => position === index ? value : item))} />
+          <button type="button" onClick={() => field("secondaryOutcomes", secondary.filter((_, position) => position !== index))}>
+            {labels.studyRemoveSecondary.replace("{number}", String(index + 1))}
+          </button>
+        </div>
+      ))}
+      {secondary.length < 3 && (
+        <button type="button" onClick={() => field("secondaryOutcomes", [...secondary, { outcome: "" }])}>
+          {labels.studyAddSecondary}
+        </button>
       )}
-      {outcomeNote(p.outcome) && <small>{outcomeNote(p.outcome)}</small>}
+      {needsCatalog && catalogError && <p role="alert">{catalogError}</p>}
+      {needsCatalog && !catalogError && catalog?.length === 0 && <p>{labels.noSeries}</p>}
       <label>
         {labels.exposureRule}
         <input
@@ -488,7 +507,8 @@ export function ExperimentPanel() {
   const [studies, setStudies] = useState<Study[]>([]),
     [id, setId] = useState(""),
     [version, setVersion] = useState(0),
-    [report, setReport] = useState<Report | null>(null);
+    [selectedOutcome, setSelectedOutcome] = useState(0),
+    [loaded, setLoaded] = useState<{ report: Report; stamp: number } | null>(null);
   const [editing, setEditing] = useState<"new" | "revise" | null>(null),
     [stamp, setStamp] = useState(0),
     [error, setError] = useState(""),
@@ -509,7 +529,6 @@ export function ExperimentPanel() {
   }, [stamp]);
   useEffect(() => {
     let active = true;
-    setReport(null);
     setError("");
     if (id && version)
       api<Report>(
@@ -517,11 +536,12 @@ export function ExperimentPanel() {
           id +
           "/report?version=" +
           version +
-          "&includeJournalPeriods=true",
+          "&includeJournalPeriods=true" +
+          (selectedOutcome > 0 ? "&secondary=" + selectedOutcome : ""),
       )
         .then((r) => {
           if (active) {
-            setReport(r);
+            setLoaded({ report: r, stamp });
             setDay((old) =>
               old < r.phases[0].start
                 ? r.phases[0].start
@@ -537,13 +557,18 @@ export function ExperimentPanel() {
     return () => {
       active = false;
     };
-  }, [id, version, stamp]);
+  }, [id, version, selectedOutcome, stamp]);
+  const saved = loaded?.report;
+  const matching = saved?.id === id && saved.version === version ? saved : undefined;
+  const report = matching && loaded?.stamp === stamp && (matching.outcomeIndex ?? 0) === selectedOutcome ? matching : undefined;
+  const choices = matching ? [matching.definition, ...(matching.definition.secondaryOutcomes ?? [])] : [];
+  const shownOutcome = report ? choices[selectedOutcome] : undefined;
   const latest = studies.find((s) => s.id === id)?.version ?? 0;
   const point = report?.points.find((p) => p.day === day);
   function display(v: number | null, unit = report?.unit) {
     if (v == null) return "—";
     let suffix = unit;
-    if (!report?.definition.series) {
+    if (!shownOutcome?.series) {
       if (unit === "percentage-points") suffix = labels.percentagePoints;
       if (unit === "score") suffix = labels.scoreUnit;
     }
@@ -553,7 +578,7 @@ export function ExperimentPanel() {
   const displayDifference = (v: number | null) =>
     display(v, report?.differenceUnit);
   function displayPoint(p: Point) {
-    if (report?.definition.outcome === "headache-days") {
+    if (shownOutcome?.outcome === "headache-days") {
       if (p.conflicting) return labels.studyHeadacheConflict;
       if (p.value === 100) return labels.headache;
       if (p.value === 0) return labels.studyHeadacheAbsent;
@@ -588,6 +613,7 @@ export function ExperimentPanel() {
             setEditing(null);
             setId(saved.id);
             setVersion(saved.version);
+            setSelectedOutcome(0);
             reload();
           }}
         />
@@ -600,6 +626,7 @@ export function ExperimentPanel() {
                 value={id}
                 onChange={(e) => {
                   setId(e.target.value);
+                  setSelectedOutcome(0);
                   setVersion(
                     studies.find((s) => s.id === e.target.value)?.version ?? 0,
                   );
@@ -619,7 +646,10 @@ export function ExperimentPanel() {
               {labels.protocolVersion}
               <select
                 value={version}
-                onChange={(e) => setVersion(+e.target.value)}
+                onChange={(e) => {
+                  setVersion(+e.target.value);
+                  setSelectedOutcome(0);
+                }}
               >
                 {Array.from({ length: latest }, (_, i) => (
                   <option key={i + 1} value={i + 1}>
@@ -629,21 +659,34 @@ export function ExperimentPanel() {
               </select>
             </label>
           )}
-          {report && (
+          {matching && <h3>{matching.definition.name}</h3>}
+          {choices.length > 1 && (
+            <label>
+              {labels.studyReportOutcome}
+              <select value={selectedOutcome} onChange={(event) => setSelectedOutcome(Number(event.target.value))}>
+                {choices.map((choice, index) => (
+                  <option value={index} key={index}>
+                    {index === 0 ? labels.studyPrimaryLabel : labels.studySecondaryLabel} · {displayOutcome(choice, matching?.sourceLabels)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {id && version > 0 && !report && !error && <p role="status">{labels.studyReportLoading}</p>}
+          {report && shownOutcome && (
             <>
-              <h3>{report.definition.name}</h3>
               <p>
-                {report.definition.series
+                {shownOutcome.series
                   ? seriesLabel({
-                      ...report.definition.series,
+                      ...shownOutcome.series,
                       label:
-                        report.sourceLabel ?? report.definition.series.source,
+                        report.sourceLabel ?? shownOutcome.series.source,
                     })
-                  : outcomes[report.definition.outcome]}{" "}
+                  : outcomes[shownOutcome.outcome]}{" "}
                 · {report.definition.exposure} · {report.definition.schedule}
               </p>
-              {outcomeNote(report.definition.outcome) && (
-                <p>{outcomeNote(report.definition.outcome)}</p>
+              {outcomeNote(shownOutcome.outcome) && (
+                <p>{outcomeNote(shownOutcome.outcome)}</p>
               )}
               {report.definition.reason && (
                 <p>
@@ -782,6 +825,7 @@ export function ExperimentPanel() {
                           await api("/experiments/" + id, "DELETE");
                           setId("");
                           setVersion(0);
+                          setSelectedOutcome(0);
                           reload();
                         } catch (e) {
                           setError((e as Error).message);

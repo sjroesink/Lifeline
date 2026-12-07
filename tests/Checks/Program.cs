@@ -659,6 +659,7 @@ try
         );
         var experimentId = await ExperimentChecks.Run(http, sql, garmin);
         var seriesExperiment = await ExperimentChecks.CheckSeries(http, sql, ha, garmin);
+        var multipleOutcomes = await ExperimentChecks.CheckSecondaryOutcomes(http, ha);
         await ExperimentChecks.CheckCycles(http, sql, ha);
         await JournalStudyChecks.Run(http, sql);
         var photos = new MealPhotoChecks();
@@ -724,6 +725,7 @@ try
             "erasing the source day also erases every sleep correction revision");
         await recipes.VerifyRestored(http);
         await ExperimentChecks.VerifySeries(http, seriesExperiment);
+        await ExperimentChecks.VerifySecondaryOutcomes(http, multipleOutcomes.Id, multipleOutcomes.Phases);
         Check(await sql.ExecuteScalarAsync<bool>("SELECT EXISTS(SELECT FROM home_attributes WHERE source_id=@thermostat AND attribute_name='current_temperature' AND unit_attribute='temperature_unit')", new { thermostat }),
             "Portable import preserves the selected thermostat field and unit source.");
         await HomeEntityHistoryChecks.VerifyStored(sql, thermostat);

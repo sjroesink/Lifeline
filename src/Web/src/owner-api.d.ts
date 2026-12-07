@@ -3488,6 +3488,7 @@ export interface paths {
             parameters: {
                 query: {
                     includeJournalPeriods?: boolean;
+                    secondary?: number | string;
                     version: number | string;
                 };
                 header?: never;
@@ -6858,6 +6859,7 @@ export interface components {
             repeats?: number | string;
             /** @default  */
             schedule?: string;
+            secondaryOutcomes?: null | components["schemas"]["StudyOutcome"][];
             series?: null | components["schemas"]["StudySeries"];
             /**
              * Format: int32
@@ -7979,6 +7981,10 @@ export interface components {
             unitAttribute: null | string;
             /** Format: int64 */
             waitingForArchive: number;
+        };
+        StudyOutcome: {
+            outcome: string;
+            series?: null | components["schemas"]["StudySeries"];
         };
         StudySeries: {
             dataset: string;

@@ -247,4 +247,67 @@ static class ExperimentChecks
             throw new Exception("An ongoing cycle may show coverage and may contribute only after its final day.");
         Console.WriteLine("OK equal cycle weights, reversed order, washout, missing measurements, diary filters and unfinished schedules");
     }
+
+    internal static async Task<(Guid Id, string Phases)> CheckSecondaryOutcomes(HttpClient api, Guid source)
+    {
+        var first = new DateOnly(2012, 10, 22);
+        var series = new StudyOutcome("series", new(source, "history", "fixture.study", "other"));
+        var headache = new StudyOutcome("headache-days");
+        var input = new ExperimentInput("Synthetic multiple outcomes", first, first.AddDays(7), first.AddDays(13),
+            Outcome: "energy", Repeats: 8, WashoutDays: 1, Randomize: true, SecondaryOutcomes: [series, headache]);
+        foreach (var selection in new StudyOutcome[][]
+        {
+            [new("energy")], [series, series], [series with { Series = series.Series! with { Unit = "unavailable" } }],
+            [new("sleep"), new("rest"), new("hrv"), new("score")],
+        })
+        {
+            using var invalid = await api.PostAsJsonAsync("experiments", input with { SecondaryOutcomes = selection });
+            if (invalid.StatusCode != HttpStatusCode.BadRequest)
+                throw new Exception("Repeated, unavailable and excessive outcome selections must fail atomically.");
+        }
+        foreach (var (type, values) in new (string, object)[]
+        {
+            ("energy", new { score = 3 }), ("journal.headache_free", new { day = first }),
+        })
+            (await api.PostAsJsonAsync("entries", new
+            {
+                id = Guid.NewGuid(), type, typeVersion = 1, observedAt = "2012-10-22T13:00:00Z",
+                recordedAt = "2012-10-22T13:00:00Z", zone = "Europe/Amsterdam", values,
+            })).EnsureSuccessStatusCode();
+        using var created = await api.PostAsJsonAsync("experiments", input);
+        created.EnsureSuccessStatusCode();
+        var id = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        var primary = await api.GetFromJsonAsync<JsonElement>($"experiments/{id}/report?version=1");
+        var phases = primary.GetProperty("phases").GetRawText();
+        (await api.PutAsJsonAsync($"experiments/{id}/protocol?version=1", input with
+        {
+            Reason = "Report headache before the source series", SecondaryOutcomes = [headache, series],
+        })).EnsureSuccessStatusCode();
+        await VerifySecondaryOutcomes(api, id, phases);
+        return (id, phases);
+    }
+
+    internal static async Task VerifySecondaryOutcomes(HttpClient api, Guid id, string phases)
+    {
+        Task<JsonElement> Read(string query) => api.GetFromJsonAsync<JsonElement>($"experiments/{id}/report?version=" + query);
+        var primary = await Read("2");
+        var oldSeries = await Read("1&secondary=1");
+        var currentSeries = await Read("2&secondary=2");
+        var headache = await Read("2&secondary=1");
+        if (primary.GetProperty("outcomeIndex").GetInt32() != 0 || primary.GetProperty("points")[0].GetProperty("value").GetInt32() != 3
+            || primary.GetProperty("unit").GetString() != "score" || primary.GetProperty("phases").GetRawText() != phases
+            || oldSeries.GetProperty("phases").GetRawText() != phases || oldSeries.GetProperty("outcomeIndex").GetInt32() != 1
+            || oldSeries.GetProperty("unit").GetString() != "other" || oldSeries.GetProperty("points")[0].GetProperty("value").GetDouble() != 90
+            || currentSeries.GetProperty("outcomeIndex").GetInt32() != 2 || currentSeries.GetProperty("unit").GetString() != "other"
+            || currentSeries.GetProperty("points").GetRawText() != oldSeries.GetProperty("points").GetRawText()
+            || headache.GetProperty("method").GetString() != Experiments.HeadacheMethod
+            || headache.GetProperty("differenceUnit").GetString() != "percentage-points"
+            || headache.GetProperty("points")[0].GetProperty("value").GetDouble() != 0
+            || headache.GetProperty("definition").GetProperty("outcome").GetString() != "energy")
+            throw new Exception("Secondary reports must retain their exact outcome, phase plan, daily values and units across protocol revisions and restore.");
+        foreach (var invalid in new[] { -1, 0, 3 })
+            if ((await api.GetAsync($"experiments/{id}/report?version=1&secondary={invalid}")).StatusCode != HttpStatusCode.BadRequest)
+                throw new Exception("A secondary selector must refer to an outcome in the requested protocol version.");
+        Console.WriteLine("OK versioned exploratory outcomes, preserved randomized order, explicit selection and unit-specific results");
+    }
 }
