@@ -1439,7 +1439,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Compare two series with a calendar-day lag. Optionally recalculate the same coefficient after excluding matched pairs with either date in a recorded illness or vacation period. */
+        /** @description Compare two series with a calendar-day lag. Optional comparisons exclude pairs with either date in a recorded illness or vacation period, or compare numeric values and their one-day changes on the same matched dates. */
         post: {
             parameters: {
                 query?: never;
@@ -7633,6 +7633,8 @@ export interface components {
             /** Format: date */
             end: string;
             /** @default false */
+            includeDailyChanges?: boolean;
+            /** @default false */
             includeJournalPeriods?: boolean;
             /** Format: int32 */
             lag: number | string;
@@ -7643,6 +7645,18 @@ export interface components {
             withoutEither: components["schemas"]["SensitivityRow"];
             withoutIllness: components["schemas"]["SensitivityRow"];
             withoutVacation: components["schemas"]["SensitivityRow"];
+        };
+        DailyChangeComparison: {
+            /** Format: double */
+            changeRho: null | number | string;
+            /** Format: double */
+            levelRho: null | number | string;
+            method: string;
+            /** Format: int32 */
+            missing: number;
+            /** Format: int32 */
+            n: number;
+            points: components["schemas"]["Pair"][];
         };
         DeviceLabel: {
             label: string;
@@ -8834,6 +8848,7 @@ export interface components {
             to: string;
         };
         SeriesCorrelationReport: {
+            dailyChanges?: null | components["schemas"]["DailyChangeComparison"];
             points: components["schemas"]["Pair"][];
             sensitivity?: null | components["schemas"]["CorrelationSensitivity"];
             summary: components["schemas"]["SeriesCorrelationSummary"];

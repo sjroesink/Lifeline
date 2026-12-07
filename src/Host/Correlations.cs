@@ -62,7 +62,7 @@ static class Correlations
     }
 
     record CorrelationSelection(CorrelationAxis X, CorrelationAxis Y, DateOnly End, int Days, int Lag,
-        bool IncludeJournalPeriods = false);
+        bool IncludeJournalPeriods = false, bool IncludeDailyChanges = false);
     record SeriesCorrelationSummary(CorrelationAxis X, CorrelationAxis Y, DateOnly From, DateOnly End, int Lag,
         string Zone, string Method, int N, int Missing, double? Rho, Interval? Interval,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SymptomDayCoverage? HeadacheX = null,
@@ -72,8 +72,11 @@ static class Correlations
     [JsonNumberHandling(JsonNumberHandling.Strict)]
     record SensitivityRow(int N, int Excluded, double? Rho);
     record CorrelationSensitivity(SensitivityRow WithoutIllness, SensitivityRow WithoutVacation, SensitivityRow WithoutEither);
+    [JsonNumberHandling(JsonNumberHandling.Strict)]
+    record DailyChangeComparison(string Method, int N, int Missing, double? LevelRho, double? ChangeRho, Pair[] Points);
     record SeriesCorrelationReport(SeriesCorrelationSummary Summary, Pair[] Points,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] CorrelationSensitivity? Sensitivity = null);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] CorrelationSensitivity? Sensitivity = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DailyChangeComparison? DailyChanges = null);
     record SeriesMatrixSelection(CorrelationAxis[] Axes, DateOnly End, int Days, int Lag);
     [JsonNumberHandling(JsonNumberHandling.Strict)]
     record MatrixCell(int Row, int Column, int N, int Missing, double? Rho);
@@ -87,6 +90,8 @@ static class Correlations
             if (input.X == null || input.Y == null) throw new ArgumentException("Select both axes.");
             input.X.Validate();
             input.Y.Validate();
+            if (input.IncludeDailyChanges && (input.X.IsSymptom || input.Y.IsSymptom))
+                throw new ArgumentException("Select two numeric series to compare daily changes.");
             ValidateRange(input.Days, input.Lag);
             var from = input.End.AddDays(1 - input.Days);
             var (values, journalPeriods) = await LoadAxes(db, [input.X, input.Y], from, input.End, zone, ct, input.IncludeJournalPeriods);
@@ -99,12 +104,14 @@ static class Correlations
             var missing = input.Days - input.Lag - pairs.Length;
             var interval = rho.HasValue && missing == 0 && groupsX == null && groupsY == null ? Bootstrap(pairs) : null;
             var sensitivity = journalPeriods == null ? null : WithoutJournalPeriods(pairs, journalPeriods, input.X.IsSymptom, input.Y.IsSymptom);
+            var changes = input.IncludeDailyChanges ? CompareDailyChanges(pairs, Math.Max(0, input.Days - input.Lag - 1)) : null;
             return Results.Ok(new SeriesCorrelationReport(new(input.X, input.Y, from, input.End, input.Lag, zone.Id,
                 MethodFor([input.X, input.Y]), pairs.Length, missing, rho, interval,
                 HeadacheX: input.X.Headache ? groupsX : null, HeadacheY: input.Y.Headache ? groupsY : null,
-                SymptomX: input.X.Symptom != null ? groupsX : null, SymptomY: input.Y.Symptom != null ? groupsY : null), pairs, sensitivity));
+                SymptomX: input.X.Symptom != null ? groupsX : null, SymptomY: input.Y.Symptom != null ? groupsY : null),
+                pairs, sensitivity, changes));
         }).Produces<SeriesCorrelationReport>().Produces(400)
-            .WithDescription("Compare two series with a calendar-day lag. Optionally recalculate the same coefficient after excluding matched pairs with either date in a recorded illness or vacation period.");
+            .WithDescription("Compare two series with a calendar-day lag. Optional comparisons exclude pairs with either date in a recorded illness or vacation period, or compare numeric values and their one-day changes on the same matched dates.");
         api.MapPost("/analyses/series-correlation-matrix", async (
             SeriesMatrixSelection input, NpgsqlDataSource db, TimeZoneInfo zone, CancellationToken ct) =>
         {
@@ -302,6 +309,27 @@ static class Correlations
 
         return new(Exclude(flags => flags.Illness), Exclude(flags => flags.Vacation),
             Exclude(flags => flags.Illness || flags.Vacation));
+    }
+
+    static DailyChangeComparison CompareDailyChanges(Pair[] pairs, int possible)
+    {
+        var levels = new List<Pair>();
+        var changes = new List<Pair>();
+        // The fixed lag makes consecutive X dates sufficient to establish consecutive Y dates.
+        for (var index = 1; index < pairs.Length; index++)
+        {
+            var current = pairs[index];
+            var previous = pairs[index - 1];
+            if (current.XDay.DayNumber - previous.XDay.DayNumber != 1) continue;
+            var x = current.X - previous.X;
+            var y = current.Y - previous.Y;
+            if (!double.IsFinite(x) || !double.IsFinite(y)) continue;
+            levels.Add(current);
+            changes.Add(current with { X = x, Y = y });
+        }
+        var points = changes.ToArray();
+        return new("spearman-matched-first-differences-v1", points.Length, possible - points.Length,
+            Coefficient(levels.ToArray()), Coefficient(points), points);
     }
 
     static Interval? Bootstrap(Pair[] pairs)

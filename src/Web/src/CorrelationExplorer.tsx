@@ -38,6 +38,7 @@ type Detail = {
   };
   points: Point[];
   sensitivity?: components["schemas"]["CorrelationSensitivity"] | null;
+  dailyChanges?: components["schemas"]["DailyChangeComparison"] | null;
 };
 const format = (v: number) =>
   v.toLocaleString("nl-NL", { maximumFractionDigits: 2 });
@@ -87,6 +88,7 @@ export function CorrelationExplorer({
   const [chooseSymptom, setChooseSymptom] = useState(startWithSymptom);
   const [shareNames, setShareNames] = useState(false);
   const [includeJournalPeriods, setIncludeJournalPeriods] = useState(false);
+  const [includeDailyChanges, setIncludeDailyChanges] = useState(false);
   const matrixId = useId();
   const catalog = useReport<SeriesDescriptor[]>("/series");
   const options: AxisOption[] = [
@@ -124,6 +126,9 @@ export function CorrelationExplorer({
   ];
   const first = options.find((option) => option.key === x) ?? options[0];
   const second = options.find((option) => option.key === y) ?? options[1];
+  const hasHeadache = !!(first.request.headache || second.request.headache);
+  const hasNamedSymptom = !!(first.request.symptom || second.request.symptom);
+  const canCompareChanges = !hasHeadache && !hasNamedSymptom;
   const matrixAxes = matrixKeys.map((key) => options.find((option) => option.key === key));
   const shownAxes = matrixAxes.every((axis) => axis !== undefined) ? matrixAxes : options.slice(0, defaultAxes.length);
   const matrixInput: components["schemas"]["SeriesMatrixSelection"] = {
@@ -142,12 +147,11 @@ export function CorrelationExplorer({
       x: first.request,
       y: second.request,
       ...(includeJournalPeriods && { includeJournalPeriods: true }),
+      ...(canCompareChanges && includeDailyChanges && { includeDailyChanges: true }),
     }),
   );
   const report = detail?.value;
   const summary = report?.summary;
-  const hasHeadache = !!(first.request.headache || second.request.headache);
-  const hasNamedSymptom = !!(first.request.symptom || second.request.symptom);
   function addSymptom(name: string) {
     const key = symptomKey(name);
     setNamedSymptoms(current => current.some(saved => symptomKey(saved) === key) ? current : [...current, name]);
@@ -261,6 +265,10 @@ export function CorrelationExplorer({
         <input type="checkbox" checked={includeJournalPeriods} onChange={(event) => setIncludeJournalPeriods(event.target.checked)} />
         {labels.correlationJournalSensitivity}
       </label>
+      {canCompareChanges && <label className="check">
+        <input type="checkbox" checked={includeDailyChanges} onChange={(event) => setIncludeDailyChanges(event.target.checked)} />
+        {labels.correlationDailyChanges}
+      </label>}
       {report && (
         <div aria-live="polite">
           <h4>
@@ -336,6 +344,7 @@ export function CorrelationExplorer({
               </table>
             </div>
           </>}
+          {report.dailyChanges && <DailyChanges result={report.dailyChanges} x={first.axis} y={second.axis} />}
           {report.points.length > 0 && (
             <Scatter points={report.points} x={first.axis} y={second.axis} />
           )}
@@ -367,6 +376,25 @@ export function CorrelationExplorer({
       )}
     </section>
   );
+}
+
+function DailyChanges({ result, x, y }: { result: NonNullable<Detail["dailyChanges"]>; x: string; y: string }) {
+  const coefficient = (value: number | string | null) => value == null ? "—" : format(Number(value));
+  return <section>
+    <h5>{labels.correlationDailyChanges}</h5>
+    <p>{labels.correlationDailyChangesHelp}</p>
+    <dl>
+      <div><dt>{labels.correlationComparableChanges}</dt><dd>{result.n} / {result.n + result.missing}</dd></div>
+      <div><dt>{labels.correlationMatchedLevels}</dt><dd>{coefficient(result.levelRho)}</dd></div>
+      <div><dt>{labels.correlationChangeCoefficient}</dt><dd>{coefficient(result.changeRho)}</dd></div>
+    </dl>
+    {result.points.length > 0 && <details>
+      <summary>{labels.correlationChangePoints}</summary>
+      <Scatter points={result.points.map(point => ({ ...point, x: Number(point.x), y: Number(point.y) }))}
+        x={labels.correlationChangeAxis.replace("{axis}", x)}
+        y={labels.correlationChangeAxis.replace("{axis}", y)} />
+    </details>}
+  </section>;
 }
 
 function NamedSymptom({ day, days, add }: { day: string; days: number; add: (name: string) => void }) {
