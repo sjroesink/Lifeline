@@ -1,4 +1,5 @@
 using System.Data;
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Serialization;
@@ -33,6 +34,8 @@ internal sealed record LocationTimelineDay(DateOnly Day, string Zone, bool Local
     public bool HasVisitMap => true;
 }
 
+internal sealed record LocationPeriodExport(DateOnly From, DateOnly To, string Zone, IAsyncEnumerable<LocationTimelineDay> Days);
+
 internal static class LocationTimeline
 {
     const int MaxPhonePoints = 10_000;
@@ -44,6 +47,8 @@ internal static class LocationTimeline
     internal static void Map(RouteGroupBuilder api)
     {
         api.MapGet("/location-history/day", Day);
+        api.MapGet("/location-history/export-period", ExportPeriod).Produces<LocationPeriodExport>().Produces(400)
+            .WithDescription("Streams up to 31 local calendar days in one owner-authorized database snapshot.");
         api.MapGet("/location-history/basemap.pmtiles", Basemap).WithBinaryDownload("application/octet-stream").Produces(404);
         LocationCalendar.Map(api);
         LocationSearch.Map(api);
@@ -84,6 +89,24 @@ internal static class LocationTimeline
         var report = await Read(day, visit, zone, HasLocalBasemap(cfg), true, true, c, tx, ct, includeOverview: true);
         await tx.CommitAsync(ct);
         return report with { CanManageManualVisits = true, CanManageManualTrips = true, CanEraseGoogleRecords = true };
+    }
+
+    static LocationPeriodExport ExportPeriod(DateOnly from, DateOnly to, TimeZoneInfo zone, NpgsqlDataSource db, CancellationToken ct)
+    {
+        if (to.DayNumber - from.DayNumber is < 0 or >= 31)
+            throw new ArgumentException("Choose a period of up to 31 calendar days.");
+        RouteTracks.Bounds(from, to, zone);
+        return new(from, to, zone.Id, ExportDays(from, to, zone, db, ct));
+    }
+
+    static async IAsyncEnumerable<LocationTimelineDay> ExportDays(DateOnly from, DateOnly to, TimeZoneInfo zone,
+        NpgsqlDataSource db, [EnumeratorCancellation] CancellationToken ct)
+    {
+        await using var connection = await db.OpenConnectionAsync(ct);
+        await using var snapshot = await connection.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
+        for (var day = from; day <= to; day = day.AddDays(1))
+            yield return await Read(day, null, zone, false, false, false, connection, snapshot, ct);
+        await snapshot.CommitAsync(ct);
     }
 
     static async Task<IResult> MobileDay(DateOnly day, string? visit, HttpContext context, TimeZoneInfo zone,

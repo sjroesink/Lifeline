@@ -3967,6 +3967,59 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/location-history/export-period": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Streams up to 31 local calendar days in one owner-authorized database snapshot. */
+        get: {
+            parameters: {
+                query: {
+                    from: string;
+                    to: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LocationPeriodExport"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Owner sign-in required. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/location-history/google/{operation}": {
         parameters: {
             query?: never;
@@ -7697,6 +7750,14 @@ export interface components {
             phone: boolean;
             /** Format: int64 */
             startMs: number | string;
+        };
+        LocationPeriodExport: {
+            days: components["schemas"]["LocationTimelineDay"][];
+            /** Format: date */
+            from: string;
+            /** Format: date */
+            to: string;
+            zone: string;
         };
         LocationPlaceDirectoryReport: {
             places: components["schemas"]["SavedLocationPlace"][];

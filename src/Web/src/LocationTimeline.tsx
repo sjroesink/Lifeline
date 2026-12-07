@@ -370,7 +370,7 @@ function LocationDayContent({
           </button>}
         </div>
       )}
-      {!picking && (fixes.length > 0 || items.some(item => item.kind !== "simulation")) && <LocationDayExport day={day} />}
+      {!picking && <LocationDayExport key={day} day={day} hasLocations={fixes.length > 0 || items.some(item => item.kind !== "simulation")} />}
       {!picking && !!report.hours?.length && <LocationHours hours={report.hours} zone={report.zone} />}
       {target && !requested && (
         <p role="status">{labels.locationSearchMissing}</p>

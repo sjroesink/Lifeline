@@ -1,9 +1,10 @@
 import { readFile } from "node:fs/promises";
 import { expect, test } from "./owner";
 import labels from "../src/locales/nl.json" with { type: "json" };
-import type { locationGeoJson } from "../src/locationGeoJson";
+import type { locationGeoJson, locationPeriodGeoJson } from "../src/locationGeoJson";
 
 type DayExport = ReturnType<typeof locationGeoJson>;
+type PeriodExport = ReturnType<typeof locationPeriodGeoJson>;
 
 test("the owner downloads one fresh geographic day with visit times, provenance and discontinuous tracks", async ({ page }) => {
   const day = "2003-10-25";
@@ -143,4 +144,79 @@ test("the location day shows both repeated hours and the presence of retained im
   await expect(rows.nth(4)).toContainText(/02:00 GMT\+1.*03:00 GMT\+1/);
   await expect(rows.nth(4)).toContainText(labels.locationGoogle);
   await expect(rows.nth(5)).toContainText(labels.locationCalendarEmpty);
+});
+
+test("the owner exports overlapping visits once across a period containing a clock change", async ({ page, playwright, baseURL }) => {
+  const from = "2004-10-30";
+  const to = "2004-10-31";
+  const name = "Fixture overnight GeoJSON visit";
+  const headers = { "X-Life-Request": "1", "Content-Type": "application/json" };
+  const importPath = "/api/v1/location-history/google/";
+  const exportPath = "/api/v1/location-history/export-period";
+  const data = JSON.stringify({ semanticSegments: [{
+    startTime: `${from}T23:40:00+02:00`, endTime: `${to}T02:20:00+01:00`,
+    visit: { topCandidate: { name, placeLocation: { latLng: "51.9°, 5.2°" } } },
+  }] });
+  const anonymous = await playwright.request.newContext({ baseURL, storageState: { cookies: [], origins: [] } });
+  try {
+    expect((await anonymous.get(`${exportPath}?from=${from}&to=${to}`)).status()).toBe(401);
+  } finally { await anonymous.dispose(); }
+  expect((await page.request.get(`${exportPath}?from=2004-09-01&to=${to}`)).status()).toBe(400);
+  const preview = await page.request.post(importPath + "preview", { headers, data });
+  expect(preview.ok()).toBe(true);
+  const { digest } = await preview.json();
+  expect((await page.request.post(importPath + "import", { headers: { ...headers, "If-Match": `"${digest}"` }, data })).ok()).toBe(true);
+
+  // Open the export from an empty day after the visit.
+  await page.goto("/");
+  await page.getByRole("button", { name: labels.timeline, exact: true }).click();
+  await page.getByLabel(labels.timelineDate).fill("2004-11-01");
+  const section = page.getByRole("region", { name: labels.locationTimeline });
+  await section.getByText(labels.locationExportPeriod, { exact: true }).click();
+  const form = section.getByRole("form", { name: labels.locationExportPeriod });
+  await form.getByLabel(labels.locationSearchFrom).fill(from);
+  await form.getByLabel(labels.locationSearchTo).fill(to);
+  const finished = page.waitForEvent("download");
+  await form.getByRole("button", { name: labels.locationExportPeriodDownload }).click();
+  const downloaded = await finished;
+  expect(downloaded.suggestedFilename()).toBe(`lifeline-locations-${from}--${to}.geojson`);
+  const report: PeriodExport = JSON.parse(await readFile((await downloaded.path())!, "utf8"));
+  expect(report).toMatchObject({ type: "FeatureCollection", from, to, timeZone: "Europe/Amsterdam", truncated: false, truncatedDays: [] });
+  expect(report.features.filter(({ properties }) => properties.name === name)).toMatchObject([{
+    type: "Feature", geometry: { type: "Point", coordinates: [5.2, 51.9] }, properties: {
+      name, start: `${from}T21:40:00.000Z`, end: `${to}T01:20:00.000Z`, sourceOffsetMinutes: [120, 60], calendarDays: [from, to],
+    },
+  }]);
+});
+
+test("the period export preserves both daily pieces of a phone session and lists capped days", async ({ page }) => {
+  const from = "2005-07-14";
+  const to = "2005-07-15";
+  const zone = "Europe/Amsterdam";
+  const track = (day: string, longitude: number) => ({ day, zone, truncated: day === to, google: [], phoneActivity: [],
+    phone: [0, 1].map(index => ({ id: `${day}-${index}`, deviceId: "fixture-phone", sessionId: "fixture-session",
+      observedAt: Date.parse(`${day}T08:0${index}:00Z`), latitude: 52.1, longitude: longitude + index * 0.001,
+      mock: false, gapBefore: index === 0 })),
+  });
+  await page.route("**/api/v1/location-history/export-period?*", (route) => route.fulfill({ json: {
+    from, to, zone, days: [track(from, 5.1), track(to, 5.3)],
+  } }));
+  await page.goto("/");
+  await page.getByRole("button", { name: labels.timeline, exact: true }).click();
+  await page.getByLabel(labels.timelineDate).fill(to);
+  const section = page.getByRole("region", { name: labels.locationTimeline });
+  await section.getByText(labels.locationExportPeriod, { exact: true }).click();
+  const form = section.getByRole("form", { name: labels.locationExportPeriod });
+  await form.getByLabel(labels.locationSearchFrom).fill(from);
+  const finished = page.waitForEvent("download");
+  await form.getByRole("button", { name: labels.locationExportPeriodDownload }).click();
+  const text = await readFile((await (await finished).path())!, "utf8");
+  expect(text).not.toContain("fixture-phone");
+  const report: PeriodExport = JSON.parse(text);
+  expect(report.truncated).toBe(true);
+  expect(report.truncatedDays).toEqual([to]);
+  expect(report.features.map(({ properties }) => properties.calendarDays)).toEqual([[from], [to]]);
+  expect(report.features.map(({ geometry }) => geometry?.type)).toEqual(["LineString", "LineString"]);
+  expect(report.features[1].properties.observations?.[0].gapBefore).toBe(true);
+  await expect(section.getByText(labels.locationExportPeriodTruncated)).toBeVisible();
 });

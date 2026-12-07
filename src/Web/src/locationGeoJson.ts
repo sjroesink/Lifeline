@@ -1,4 +1,5 @@
 import { locationItems, type Coordinate, type LocationDay, type LocationItem } from "./locationHistory";
+import type { components } from "./owner-api";
 
 type PointGeometry = { type: "Point"; coordinates: Coordinate } | { type: "MultiPoint"; coordinates: Coordinate[] };
 type LineGeometry = { type: "LineString"; coordinates: Coordinate[] } | { type: "MultiLineString"; coordinates: Coordinate[][] };
@@ -94,16 +95,56 @@ function feature(item: LocationItem) {
   };
 }
 
-export function locationGeoJson(report: LocationDay) {
+function exportItems(report: LocationDay) {
   const { items, fixes } = locationItems(report);
+  return [...items, ...fixes].filter(item => item.kind !== "simulation");
+}
+
+function orderItems(a: LocationItem, b: LocationItem) {
+  return a.start - b.start || a.id.localeCompare(b.id);
+}
+
+export function locationGeoJson(report: LocationDay) {
   return {
     type: "FeatureCollection" as const,
     day: report.day,
     timeZone: report.zone,
     truncated: report.truncated === true,
-    features: [...items, ...fixes]
-      .filter(item => item.kind !== "simulation")
-      .sort((a, b) => a.start - b.start || a.id.localeCompare(b.id))
-      .map(feature),
+    features: exportItems(report).sort(orderItems).map(feature),
+  };
+}
+
+export function locationPeriodGeoJson(report: components["schemas"]["LocationPeriodExport"]) {
+  type Entry = { item: LocationItem; calendarDays: string[] };
+  const entries: Entry[] = [];
+  const seen = new Map<string, Entry>();
+  const wholeRecords = new Set<LocationItem["kind"]>(["visit", "google-trip", "manual-visit", "manual-trip", "fix"]);
+  for (const day of report.days) {
+    for (const item of exportItems(day)) {
+      // Raw tracks and inferred intervals can have different pieces on different days.
+      if (wholeRecords.has(item.kind)) {
+        const existing = seen.get(item.id);
+        if (existing) {
+          existing.calendarDays.push(day.day);
+          continue;
+        }
+      }
+      const entry = { item, calendarDays: [day.day] };
+      entries.push(entry);
+      if (wholeRecords.has(item.kind)) seen.set(item.id, entry);
+    }
+  }
+  return {
+    type: "FeatureCollection" as const,
+    from: report.from,
+    to: report.to,
+    timeZone: report.zone,
+    truncated: report.days.some(day => day.truncated === true),
+    truncatedDays: report.days.filter(day => day.truncated === true).map(day => day.day),
+    features: entries.sort((a, b) => orderItems(a.item, b.item) || a.calendarDays[0].localeCompare(b.calendarDays[0]))
+      .map(({ item, calendarDays }) => {
+        const exported = feature(item);
+        return { ...exported, properties: { ...exported.properties, calendarDays } };
+      }),
   };
 }
