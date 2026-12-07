@@ -306,6 +306,38 @@ class ServerLocationMapTest {
                     revealEditorAction(app.getString(R.string.server_location_gpx_track))
                     waitFor(app.getString(R.string.server_location_gpx))
                 }
+                if (args.getString("expectGeoJsonExport") == "true") {
+                    click(app.getString(R.string.server_location_export_geojson))
+                    click(app.getString(R.string.route_export_choose_file))
+                    waitFor("Show roots")
+                    click("Show roots")
+                    val downloads = (1..40).firstNotNullOfOrNull {
+                        SystemClock.sleep(100)
+                        findNode { node -> node.text?.toString() == "Downloads" && node.viewIdResourceName == "android:id/title" }
+                    } ?: error("The document chooser did not offer the Downloads root.")
+                    val bounds = Rect().also(downloads::getBoundsInScreen)
+                    tap(bounds.exactCenterX(), bounds.exactCenterY())
+                    val name = "lifeline-test-location-${SystemClock.elapsedRealtime()}.geojson"
+                    waitFor("lifeline-locations-$day.geojson")
+                    setEditorName(name)
+                    click("SAVE")
+                    waitFor(app.getString(R.string.server_location_export_saved))
+                    val document = "/sdcard/Download/$name"
+                    val export = try {
+                        val fd = instrument.uiAutomation.executeShellCommand("cat $document")
+                        ParcelFileDescriptor.AutoCloseInputStream(fd).bufferedReader().use { JSONObject(it.readText()) }
+                    } finally {
+                        instrument.uiAutomation.executeShellCommand("rm -f $document").close()
+                    }
+                    assertEquals(day.toString(), export.getString("day"))
+                    val features = export.getJSONArray("features")
+                    val exported = List(features.length(), features::getJSONObject)
+                    assertTrue(exported.any { it.getJSONObject("properties").optString("name") == "Fixture meeting point" })
+                    val track = exported.single { it.getJSONObject("properties").getString("origin") == "gpx" }
+                    assertEquals(3, track.getJSONObject("properties").getJSONArray("observations").length())
+                    assertEquals("GeometryCollection", track.getJSONObject("geometry").getString("type"))
+                    click(app.getString(R.string.map_done))
+                }
                 if (args.getString("expectHours") == "true") {
                     val elapsed = Duration.between(day.atStartOfDay(report.zone), day.plusDays(1).atStartOfDay(report.zone))
                     assertEquals(elapsed.toMinutes(), report.hours.sumOf { (it.endMs - it.startMs) / 60_000L })

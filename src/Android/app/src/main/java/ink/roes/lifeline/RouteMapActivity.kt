@@ -75,6 +75,7 @@ class RouteMapActivity : ComponentActivity() {
         var server by rememberSaveable { mutableStateOf(false) }
         var localCalendar by rememberSaveable { mutableStateOf(false) }
         var exportRoute by rememberSaveable { mutableStateOf(false) }
+        var exportServerDay by rememberSaveable { mutableStateOf(false) }
         var googleImport by rememberSaveable { mutableStateOf(false) }
         var serverRevision by remember { mutableIntStateOf(0) }
         var targetPlace by remember { mutableStateOf<PlaceSearchMatch?>(null) }
@@ -112,8 +113,9 @@ class RouteMapActivity : ComponentActivity() {
                         if (!server) IconButton(onClick = { localCalendar = true }) {
                             Icon(painterResource(R.drawable.ic_calendar), contentDescription = stringResource(R.string.route_local_calendar))
                         }
-                        if (!server) IconButton(onClick = { exportRoute = true }) {
-                            Icon(painterResource(R.drawable.ic_download), contentDescription = stringResource(R.string.route_export_gpx))
+                        IconButton(onClick = { if (server) exportServerDay = true else exportRoute = true }) {
+                            Icon(painterResource(R.drawable.ic_download), contentDescription = stringResource(
+                                if (server) R.string.server_location_export_geojson else R.string.route_export_gpx))
                         }
                         TextButton(onClick = { settings = true }) {
                             Icon(painterResource(R.drawable.ic_map), contentDescription = null, modifier = Modifier.size(16.dp))
@@ -224,6 +226,7 @@ class RouteMapActivity : ComponentActivity() {
         }, dismiss = { localCalendar = false })
 
         if (exportRoute && !server) RouteGpxDialog(history, day, zone) { exportRoute = false }
+        if (exportServerDay && server) ServerGeoJsonDialog(day) { exportServerDay = false }
 
         if (googleImport) GoogleTimelineImportDialog(dismiss = { googleImport = false }, openDay = {
             googleImport = false

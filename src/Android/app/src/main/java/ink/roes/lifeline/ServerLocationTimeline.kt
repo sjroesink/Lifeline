@@ -17,6 +17,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 internal data class HistoryCoordinate(val latitude: Double, val longitude: Double)
+internal data class HistoryObservation(val at: Long, val point: HistoryCoordinate, val gap: Boolean)
 internal val savedPlaceRadiusRange = 25..5000
 
 internal data class VisitNameInfo(val id: String, val name: String?, val revision: String,
@@ -98,6 +99,8 @@ internal data class HistoryItem(
     val sourceOffsets: SourceOffsets? = null,
     val googleRecordId: String? = null,
     val importedGpx: Boolean = false,
+    val recordedAt: String? = null,
+    val observations: List<HistoryObservation>? = null,
 ) {
     val displayStart get() = visitName?.arrivalMs ?: startMs
     val displayEnd get() = visitName?.departureMs ?: endMs
@@ -179,15 +182,16 @@ internal data class ServerLocationDay(
             val zone = ZoneId.of(body.getString("zone"))
             val intervals = mutableListOf<HistoryItem>()
             val positions = mutableListOf<HistoryItem>()
-            val tracks = linkedMapOf<String, MutableList<TrackSample>>()
+            val tracks = linkedMapOf<String, Track>()
             val active = mutableMapOf<String, String>()
 
-            fun add(key: String, sample: TrackSample) {
+            fun add(key: String, kind: HistoryKind, observation: HistoryObservation, importedGpx: Boolean = false) {
                 val current = active[key] ?: key
                 val previous = tracks[current]
-                val id = if (previous != null && previous.last().kind != sample.kind) "$key-${tracks.size}" else current
+                val changed = previous != null && (previous.kind != kind || previous.importedGpx != importedGpx)
+                val id = if (changed) "$key-${tracks.size}" else current
                 active[key] = id
-                tracks.getOrPut(id) { mutableListOf() }.add(sample)
+                tracks.getOrPut(id) { Track(kind, importedGpx, mutableListOf()) }.observations.add(observation)
             }
 
             body.objects("manualVisits").forEach { row ->
@@ -199,7 +203,7 @@ internal data class ServerLocationDay(
                 val kind = ManualLocationKind.VISIT
                 val version = runCatching { ManualLocationVersion.read(kind, row) }.getOrNull()
                 intervals += HistoryItem(kind.focus(id), kind.itemKind,
-                    start, end, listOf(listOf(point)), name = name, manualVersion = version)
+                    start, end, listOf(listOf(point)), name = name, manualVersion = version, recordedAt = row.text("recordedAt"))
             }
 
             body.objects("manualTrips").forEach { row ->
@@ -212,7 +216,7 @@ internal data class ServerLocationDay(
                 val kind = ManualLocationKind.TRIP
                 val version = runCatching { ManualLocationVersion.read(kind, row) }.getOrNull()
                 intervals += HistoryItem(kind.focus(id), kind.itemKind, start, end, listOf(listOf(startPoint), listOf(endPoint)),
-                    name = name, category = row.text("mode"), manualVersion = version)
+                    name = name, category = row.text("mode"), manualVersion = version, recordedAt = row.text("recordedAt"))
             }
 
             body.objects("google").forEach { row ->
@@ -239,11 +243,11 @@ internal data class ServerLocationDay(
                     }
                     "path" -> {
                         val track = row.text("trackId")
-                        if (track != null && point != null) add("google-$track", TrackSample(
-                            HistoryKind.GOOGLE_PATH, start, point, row.optBoolean("gapBefore")))
+                        if (track != null && point != null) add("google-$track", HistoryKind.GOOGLE_PATH,
+                            HistoryObservation(start, point, row.optBoolean("gapBefore")))
                     }
                     "position" -> if (point != null) positions += HistoryItem("position-$id", HistoryKind.POSITION,
-                        start, start, listOf(listOf(point)))
+                        start, start, listOf(listOf(point)), sourceOffsets = row.offsets())
                 }
             }
 
@@ -252,13 +256,14 @@ internal data class ServerLocationDay(
                 val session = row.text("sessionId") ?: return@forEach
                 val at = row.millis("observedAt") ?: return@forEach
                 val point = row.coordinate() ?: return@forEach
-                add("phone-$device-$session", TrackSample(
-                    if (row.optBoolean("mock")) HistoryKind.SIMULATION else HistoryKind.PHONE,
-                    at, point, row.optBoolean("gapBefore"), row.optBoolean("importedGpx")))
+                add("phone-$device-$session", if (row.optBoolean("mock")) HistoryKind.SIMULATION else HistoryKind.PHONE,
+                    HistoryObservation(at, point, row.optBoolean("gapBefore")), row.optBoolean("importedGpx"))
             }
-            tracks.forEach { (id, points) ->
-                intervals += HistoryItem(id, points.first().kind, points.minOf { it.at }, points.maxOf { it.at },
-                    split(points.asSequence(), { it.point }, { it.gap }), importedGpx = points.first().importedGpx)
+            tracks.forEach { (id, track) ->
+                val points = track.observations
+                intervals += HistoryItem(id, track.kind, points.minOf { it.at }, points.maxOf { it.at },
+                    split(points.asSequence(), { it.point }, { it.gap }), importedGpx = track.importedGpx,
+                    observations = points)
             }
             body.objects("phoneActivity").forEach { row ->
                 val id = row.text("id") ?: return@forEach
@@ -314,8 +319,7 @@ internal data class ServerLocationDay(
                 hasVisitMap = body.optBoolean("hasVisitMap"))
         }
 
-        private data class TrackSample(val kind: HistoryKind, val at: Long, val point: HistoryCoordinate, val gap: Boolean,
-            val importedGpx: Boolean = false)
+        private data class Track(val kind: HistoryKind, val importedGpx: Boolean, val observations: MutableList<HistoryObservation>)
 
         private fun <T> split(items: Sequence<T>, coordinate: (T) -> HistoryCoordinate?, gap: (T) -> Boolean):
             List<List<HistoryCoordinate>> {

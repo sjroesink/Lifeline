@@ -1,12 +1,8 @@
 package ink.roes.lifeline
 
 import android.content.ContentResolver
-import android.content.Context
-import android.content.Intent
 import android.net.Uri
-import android.provider.DocumentsContract
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -37,10 +33,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private val createGpxDocument = object : ActivityResultContracts.CreateDocument("application/gpx+xml") {
-    override fun createIntent(context: Context, input: String): Intent =
-        super.createIntent(context, input).putExtra(Intent.EXTRA_LOCAL_ONLY, true)
-}
+private val createGpxDocument = CreateLocalDocument("application/gpx+xml")
 
 @Composable
 internal fun RouteGpxDialog(history: RouteHistory, day: LocalDate, zone: ZoneId, dismiss: () -> Unit) {
@@ -132,7 +125,3 @@ private suspend fun exportGpx(history: RouteHistory, resolver: ContentResolver, 
             R.string.route_export_failed
         }
     }
-
-private fun removeCreatedFile(resolver: ContentResolver, uri: Uri) {
-    runCatching { DocumentsContract.deleteDocument(resolver, uri) }
-}

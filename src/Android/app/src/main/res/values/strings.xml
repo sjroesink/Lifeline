@@ -192,6 +192,11 @@
     <string name="server_location_unsupported">Werk je Lifeline-server bij om de locatietijdlijn hier te openen.</string>
     <string name="server_location_unavailable">De locatietijdlijn is niet bereikbaar. Controleer je verbinding of bekijk de routes op dit toestel.</string>
     <string name="server_location_empty">Geen locatiegegevens op deze dag.</string>
+    <string name="server_location_export_geojson">Locatiedag opslaan als GeoJSON</string>
+    <string name="server_location_export_help">Sla de gedeelde locatietijdlijn voor %1$s op als kaartbestand. Bij opslaan wordt de dag opnieuw opgehaald via je Lifeline-server.</string>
+    <string name="server_location_export_saved">GeoJSON-bestand opgeslagen.</string>
+    <string name="server_location_export_truncated">GeoJSON-bestand opgeslagen. De server heeft deze dag afgekapt.</string>
+    <string name="server_location_export_failed">Het GeoJSON-bestand kon niet worden opgeslagen.</string>
     <string name="server_location_truncated">Een deel van de locatiegegevens van deze dag valt buiten dit overzicht.</string>
     <string name="server_location_map">Kaart met bezochte plekken en routes</string>
     <string name="server_location_event_list">Lijst met bezoeken en routes</string>
