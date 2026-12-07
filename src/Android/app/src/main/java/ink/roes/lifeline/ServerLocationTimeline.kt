@@ -143,6 +143,7 @@ internal data class ServerLocationDay(
     val canSaveVisitNameWithPosition: Boolean = false,
     val hasSavedPlaceSummary: Boolean = false,
     val hasTravelSummary: Boolean = false,
+    val hasVisitMap: Boolean = false,
 ) {
     fun canManage(kind: ManualLocationKind) = when (kind) {
         ManualLocationKind.VISIT -> canManageManualVisits
@@ -308,7 +309,8 @@ internal data class ServerLocationDay(
                 }.toList(), hasSavedPlaceRadius = body.optBoolean("hasSavedPlaceRadius"),
                 canSaveVisitNameWithPosition = body.optBoolean("canSaveVisitNameWithPosition"),
                 hasSavedPlaceSummary = body.optBoolean("hasSavedPlaceSummary"),
-                hasTravelSummary = body.optBoolean("hasTravelSummary"))
+                hasTravelSummary = body.optBoolean("hasTravelSummary"),
+                hasVisitMap = body.optBoolean("hasVisitMap"))
         }
 
         private data class TrackSample(val kind: HistoryKind, val at: Long, val point: HistoryCoordinate, val gap: Boolean)
@@ -497,6 +499,23 @@ internal suspend fun loadTravelSummary(phone: PhoneConnection, from: LocalDate, 
                 TravelDuration(duration.getLong("durationMs"), duration.getLong("phoneEstimateMs"))
             }, row.getBoolean("hasLocationData"), row.getBoolean("erased"), row.getBoolean("truncated"))
         }.toList(), group("weekdays"), group("weekend"))
+    }
+
+internal data class VisitMapEntry(val id: String, val day: LocalDate, val startMs: Long, val endMs: Long?,
+    val name: String?, val source: String)
+internal data class VisitMapPin(val id: String, val coordinate: HistoryCoordinate, val visits: List<VisitMapEntry>)
+internal data class VisitMapReport(val zone: ZoneId, val daysWithData: Int, val erasedDays: Int, val truncated: Boolean,
+    val pins: List<VisitMapPin>, val unmapped: List<VisitMapEntry>)
+
+internal suspend fun loadVisitMap(phone: PhoneConnection, from: LocalDate, to: LocalDate) =
+    fetchServerLocation(phone, { origin, token -> MobileApi.locationVisitMap(origin, token, from, to) }) { body ->
+        fun entry(row: JSONObject) = VisitMapEntry(row.getString("id"), LocalDate.parse(row.getString("day")),
+            row.getLong("startMs"), if (row.isNull("endMs")) null else row.getLong("endMs"), row.text("name"), row.getString("source"))
+        VisitMapReport(ZoneId.of(body.getString("zone")), body.getInt("daysWithData"), body.getInt("erasedDays"),
+            body.getBoolean("truncated"), body.objects("pins").map { row ->
+                VisitMapPin(row.getString("id"), HistoryCoordinate(row.getDouble("latitude"), row.getDouble("longitude")),
+                    row.objects("visits").map(::entry).toList())
+            }.toList(), body.objects("unmapped").map(::entry).toList())
     }
 
 internal data class TripSearchCriteria(val term: String?, val from: LocalDate?, val to: LocalDate?, val mode: String?, val source: String?)

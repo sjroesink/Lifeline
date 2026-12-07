@@ -3,6 +3,7 @@ import { ownerApi, requireData } from "./data";
 import { LocationSearch, type PlaceSearchMap } from "./LocationSearch";
 import { TripSearch } from "./TripSearch";
 import { LocationTravelSummary } from "./LocationTravelSummary";
+import { LocationVisitMap } from "./LocationVisitMap";
 import { LocationCalendar } from "./LocationCalendar";
 import { LocationCorrectionEditor } from "./LocationCorrectionEditor";
 import { LocationVisitNameEditor } from "./LocationVisitNameEditor";
@@ -67,6 +68,7 @@ export function LocationTimeline({
       />
       <TripSearch key={`trips-${historyRevision}`} open={openVisit} />
       <LocationTravelSummary day={day} revision={historyRevision} openDay={openDay} />
+      <LocationVisitMap day={day} revision={historyRevision} open={openVisit} />
       <LocationDayContent
         key={day}
         day={day}

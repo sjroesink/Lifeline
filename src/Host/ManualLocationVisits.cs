@@ -64,14 +64,15 @@ internal static class ManualLocationVisits
     }
 
     internal static async Task<(IReadOnlyList<ManualLocationVisit> Visits, bool Truncated)> ReadDay(long start, long end,
-        string? focus, NpgsqlConnection c, NpgsqlTransaction tx, CancellationToken ct)
+        string? focus, NpgsqlConnection c, NpgsqlTransaction tx, CancellationToken ct, int? newestLimit = null)
     {
+        var size = newestLimit ?? MaxDayRows;
         var rows = await c.QueryAsync<ManualLocationVisit>(new CommandDefinition($"""
             SELECT {Projection} FROM {Table} WHERE {Range} && int8range(@start,@end,'[)')
-            ORDER BY (id=@focus) DESC NULLS LAST,start_ms,id LIMIT @limit
-            """, new { start, end, focus = FocusId(focus), limit = MaxDayRows + 1 }, tx, cancellationToken: ct));
+            ORDER BY (id=@focus) DESC NULLS LAST,CASE WHEN @newest THEN start_ms END DESC NULLS LAST,start_ms,id LIMIT @limit
+            """, new { start, end, focus = FocusId(focus), newest = newestLimit.HasValue, limit = size + 1 }, tx, cancellationToken: ct));
         var list = rows.AsList();
-        return (list.Take(MaxDayRows).ToArray(), list.Count > MaxDayRows);
+        return (list.Take(size).ToArray(), list.Count > size);
     }
 
     static async Task<IResult> Save(ManualVisitEdit input, HttpContext? phone, NpgsqlDataSource db, CancellationToken ct)

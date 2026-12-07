@@ -4867,6 +4867,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/location-history/visit-map": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query: {
+                    from: string;
+                    to: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["VisitMapReport"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Owner sign-in required. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/location-history/visit-name": {
         parameters: {
             query?: never;
@@ -7635,6 +7687,7 @@ export interface components {
             hasSavedPlaceSummary?: boolean;
             hasTravelSummary?: boolean;
             hasTripSearch?: boolean;
+            hasVisitMap?: boolean;
             hours?: null | components["schemas"]["LocationHourPresence"][];
             localBasemap: boolean;
             manualTrips?: null | components["schemas"]["ManualLocationTrip"][];
@@ -8504,6 +8557,40 @@ export interface components {
             term?: null | string;
             /** Format: date */
             to?: null | string;
+        };
+        VisitMapEntry: {
+            /** Format: date */
+            day: string;
+            /** Format: int64 */
+            endMs: null | number | string;
+            id: string;
+            name: null | string;
+            source: string;
+            /** Format: int64 */
+            startMs: number | string;
+        };
+        VisitMapPin: {
+            id: string;
+            /** Format: double */
+            latitude: number | string;
+            /** Format: double */
+            longitude: number | string;
+            visits: components["schemas"]["VisitMapEntry"][];
+        };
+        VisitMapReport: {
+            /** Format: int32 */
+            daysWithData: number | string;
+            /** Format: int32 */
+            erasedDays: number | string;
+            /** Format: date */
+            from: string;
+            localBasemap: boolean;
+            pins: components["schemas"]["VisitMapPin"][];
+            /** Format: date */
+            to: string;
+            truncated: boolean;
+            unmapped: components["schemas"]["VisitMapEntry"][];
+            zone: string;
         };
         VisitName: {
             /** Format: int64 */

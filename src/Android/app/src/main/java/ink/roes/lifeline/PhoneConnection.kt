@@ -123,6 +123,8 @@ internal object MobileApi {
         request(origin, "location-history/place-summary?place=${android.net.Uri.encode(place)}&from=$from&to=$to", null, token, 24 * 1024)
     fun locationTravelSummary(origin: String, token: String, from: java.time.LocalDate, to: java.time.LocalDate) =
         request(origin, "location-history/travel-summary?from=$from&to=$to", null, token, 48 * 1024)
+    fun locationVisitMap(origin: String, token: String, from: java.time.LocalDate, to: java.time.LocalDate) =
+        request(origin, "location-history/visit-map?from=$from&to=$to", null, token, 768 * 1024)
     fun tripSearch(origin: String, token: String, criteria: JSONObject) =
         request(origin, "location-history/trips/search", criteria, token, 32 * 1024)
     fun eraseManualLocation(origin: String, token: String, version: ManualLocationVersion) =

@@ -57,11 +57,13 @@ static class RouteTrackChecks
         const string mobileMonth = "/api/mobile/v1/location-history/month?month=2026-03-01";
         const string mobilePlaces = "/api/mobile/v1/location-history/places";
         const string mobileTravel = "/api/mobile/v1/location-history/travel-summary" + day;
+        const string mobileVisitMap = "/api/mobile/v1/location-history/visit-map" + day;
         var permission = $"mobile-devices/{deviceId}/location-history";
         Check((await owner.GetAsync(mobileDay)).StatusCode == HttpStatusCode.Unauthorized
             && (await phone.GetAsync(mobileDay)).StatusCode == HttpStatusCode.Forbidden
             && (await phone.GetAsync(mobileMonth)).StatusCode == HttpStatusCode.Forbidden
             && (await phone.GetAsync(mobileTravel)).StatusCode == HttpStatusCode.Forbidden
+            && (await phone.GetAsync(mobileVisitMap)).StatusCode == HttpStatusCode.Forbidden
             && (await owner.GetAsync(mobileTravel)).StatusCode == HttpStatusCode.Unauthorized,
             "Location history requires an explicit read grant in addition to mobile pairing.");
         const string search = "/api/mobile/v1/location-history/search";
@@ -111,6 +113,8 @@ static class RouteTrackChecks
             "Revoked devices cannot read location availability by month.");
         Check((await phone.GetAsync(mobileTravel)).StatusCode == HttpStatusCode.Forbidden,
             "Revoked devices cannot read travel duration reports.");
+        Check((await phone.GetAsync(mobileVisitMap)).StatusCode == HttpStatusCode.Forbidden,
+            "Revoked devices cannot read places on the period map.");
         Check((await phone.PostAsJsonAsync(search, searchQuery)).StatusCode == HttpStatusCode.Forbidden,
             "Revoked devices cannot find location information through search.");
         Check((await phone.GetAsync(mobilePlaces)).StatusCode == HttpStatusCode.Forbidden,
@@ -198,7 +202,58 @@ static class RouteTrackChecks
             (await owner.GetAsync(path.Replace(saved.Id.ToString(), Guid.NewGuid().ToString()))).StatusCode != HttpStatusCode.NotFound)
             throw new Exception("Place summaries require an existing place and a bounded range.");
         Console.WriteLine("OK saved place summary clips a DST visit, combines matched evidence, and keeps unknown and erased days distinct");
+        await CheckVisitMap(owner, phone, original.Id);
         return path;
+    }
+
+    static async Task CheckVisitMap(HttpClient owner, HttpClient phone, string overnightId)
+    {
+        await ImportTimeline(owner, """
+            {"semanticSegments":[{"startTime":"2025-10-28T09:00:00Z","endTime":"2025-10-28T09:10:00Z",
+              "visit":{"topCandidate":{"name":"Fixture unlocated stop","placeId":"fixture-map-unlocated"}}}]}
+            """);
+        const string path = "location-history/visit-map?from=2025-10-25&to=2025-10-28";
+        var report = (await owner.GetFromJsonAsync<VisitMapReport>(path))!;
+        var pin = report.Pins.Single();
+        if (!report.LocalBasemap || report.Truncated || report.DaysWithData != 3 || report.ErasedDays != 1
+            || pin.Latitude != 51.1 || pin.Longitude != 4.1 || pin.Visits.Count != 5
+            || pin.Visits.Count(visit => visit.Source == "matched") != 1
+            || pin.Visits.Count(visit => visit.Source == "manual") != 2
+            || pin.Visits.Single(visit => visit.Id == overnightId).Day != new DateOnly(2025, 10, 25)
+            || report.Unmapped.Single().Name != "Fixture unlocated stop")
+            throw new Exception("The map groups co-located pins, pairs Google and phone stops, and preserves visits without coordinates.");
+        using var shared = await phone.GetAsync("/api/mobile/v1/" + path);
+        var mobile = (await shared.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<VisitMapReport>())!;
+        if (mobile.LocalBasemap || shared.Headers.CacheControl?.NoStore != true ||
+            !mobile.Pins.Single().Visits.SequenceEqual(pin.Visits) || !mobile.Unmapped.SequenceEqual(report.Unmapped))
+            throw new Exception("A granted phone can read the same private visit map.");
+        var during = (await owner.GetFromJsonAsync<VisitMapReport>(path.Replace("2025-10-25", "2025-10-26")))!;
+        if (during.Pins.Single().Visits.Single(visit => visit.Id == overnightId).Day != new DateOnly(2025, 10, 26) ||
+            (await owner.GetAsync(path.Replace("2025-10-28", "2025-11-25"))).StatusCode != HttpStatusCode.BadRequest)
+            throw new Exception("An ongoing visit opens the first selected day and ranges remain bounded.");
+        var record = (await owner.GetFromJsonAsync<LocationTimelineDay>("location-history/day?day=2025-10-26"))!
+            .Google.Single(row => row.PlaceId == "fixture-overview-b");
+        (await owner.PostAsJsonAsync("location-history/visit-position",
+            new VisitPositionEdit(new(2025, 10, 26), record.Id, 51.5, 4.1, null))).EnsureSuccessStatusCode();
+        var corrected = (await owner.GetFromJsonAsync<VisitMapReport>(path))!;
+        if (corrected.Pins.Count != 2 || corrected.Pins.Single(value => value.Latitude == 51.5).Visits.Single().Id != record.Id)
+            throw new Exception("A corrected visit uses its current pin in the period map.");
+        var first = DateTimeOffset.Parse("2013-04-04T06:00:00Z");
+        var dense = JsonSerializer.Serialize(new
+        {
+            semanticSegments = Enumerable.Range(0, 361).Select(index => new
+            {
+                startTime = first.AddMinutes(index),
+                endTime = first.AddMinutes(index).AddSeconds(30),
+                visit = new { topCandidate = new { name = $"Fixture map cap {index}", placeLocation = new { latLng = "51.2°, 4.2°" } } },
+            }),
+        });
+        await ImportTimeline(owner, dense);
+        var limited = (await owner.GetFromJsonAsync<VisitMapReport>("location-history/visit-map?from=2013-04-04&to=2013-04-04"))!;
+        var latest = limited.Pins.Single().Visits;
+        if (!limited.Truncated || latest.Count != 360 || latest[0].Name != "Fixture map cap 360" || latest[^1].Name != "Fixture map cap 1")
+            throw new Exception("The map caps a dense day and retains its latest visits.");
+        Console.WriteLine("OK bounded private visit map, co-located visits, matched stops, corrections and overnight drilldown");
     }
 
     static async Task CheckSavedPlaceRhythm(HttpClient owner, HttpClient phone, Func<RouteBatch, Task<JsonElement>> send,

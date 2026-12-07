@@ -34,7 +34,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private enum class LocationSearchType { PLACE, TRIP, TRAVEL_SUMMARY }
+private enum class LocationSearchType { PLACE, TRIP, TRAVEL_SUMMARY, VISIT_MAP }
 
 @Composable
 internal fun ColumnScope.ServerLocationMap(
@@ -105,7 +105,7 @@ internal fun ColumnScope.ServerLocationMap(
         Text(current.zoneLabel(), modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
             style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (online) {
-            if (report.hasTripSearch || report.hasTravelSummary) Box {
+            if (report.hasTripSearch || report.hasTravelSummary || report.hasVisitMap) Box {
                 TextButton(onClick = { searchMenu = true }) { Text(stringResource(R.string.server_location_search_submit)) }
                 DropdownMenu(searchMenu, onDismissRequest = { searchMenu = false }) {
                     DropdownMenuItem(text = { Text(stringResource(R.string.server_location_search)) }, onClick = {
@@ -119,6 +119,10 @@ internal fun ColumnScope.ServerLocationMap(
                     if (report.hasTravelSummary) DropdownMenuItem(text = { Text(stringResource(R.string.server_travel_summary)) }, onClick = {
                         searchMenu = false
                         search = LocationSearchType.TRAVEL_SUMMARY
+                    })
+                    if (report.hasVisitMap) DropdownMenuItem(text = { Text(stringResource(R.string.server_visit_map)) }, onClick = {
+                        searchMenu = false
+                        search = LocationSearchType.VISIT_MAP
                     })
                 }
             } else TextButton(onClick = { search = LocationSearchType.PLACE }) {
@@ -208,6 +212,8 @@ internal fun ColumnScope.ServerLocationMap(
             if (next == day) refresh++
             openDay(next)
         }, onDismiss = { search = null }, onAccessLost = ::accessLost)
+        if (online && search == LocationSearchType.VISIT_MAP) ServerVisitMap(phone, day, region, trackOnly, showCredit,
+            onOpen = ::openResult, onDismiss = { search = null }, onAccessLost = ::accessLost)
         if (online && calendar) ServerLocationCalendar(phone, day, lifecycle, current.report.previousRecordedDay,
             current.report.nextRecordedDay, onDay = { next ->
             calendar = false

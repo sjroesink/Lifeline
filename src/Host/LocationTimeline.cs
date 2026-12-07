@@ -30,6 +30,7 @@ internal sealed record LocationTimelineDay(DateOnly Day, string Zone, bool Local
     public bool HasSavedPlaceRadius => true;
     public bool HasSavedPlaceSummary => true;
     public bool HasTravelSummary => true;
+    public bool HasVisitMap => true;
 }
 
 internal static class LocationTimeline
@@ -50,6 +51,7 @@ internal static class LocationTimeline
         LocationPlaceSummary.Map(api);
         LocationTripSearch.Map(api);
         LocationTravelSummary.Map(api);
+        LocationVisitMap.Map(api);
         LocationVisitNames.Map(api);
         LocationTripModes.Map(api);
         ManualLocationVisits.Map(api);
@@ -66,6 +68,7 @@ internal static class LocationTimeline
         LocationPlaceSummary.MapMobile(mobile);
         LocationTripSearch.MapMobile(mobile);
         LocationTravelSummary.MapMobile(mobile);
+        LocationVisitMap.MapMobile(mobile);
         LocationVisitNames.MapMobile(mobile);
         LocationTripModes.MapMobile(mobile);
         ManualLocationVisits.MapMobile(mobile);
@@ -78,7 +81,7 @@ internal static class LocationTimeline
     {
         await using var c = await db.OpenConnectionAsync(ct);
         await using var tx = await c.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
-        var report = await Read(day, visit, zone, BasemapFile(cfg).Exists, true, true, c, tx, ct, includeOverview: true);
+        var report = await Read(day, visit, zone, HasLocalBasemap(cfg), true, true, c, tx, ct, includeOverview: true);
         await tx.CommitAsync(ct);
         return report with { CanManageManualVisits = true, CanManageManualTrips = true, CanEraseGoogleRecords = true };
     }
@@ -226,6 +229,7 @@ internal static class LocationTimeline
     }
 
     static FileInfo BasemapFile(IConfiguration cfg) => new(cfg["BASEMAP_FILE"] is { Length: > 0 } path ? path : "/maps/basemap.pmtiles");
+    internal static bool HasLocalBasemap(IConfiguration cfg) => BasemapFile(cfg).Exists;
 
     static IResult Basemap(IConfiguration cfg)
     {

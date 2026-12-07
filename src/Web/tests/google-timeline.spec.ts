@@ -379,6 +379,52 @@ test("the owner searches imported and named trips and opens the retained day", a
   await expect(date).toHaveValue(railDay);
 });
 
+test("the period map opens an earlier overlapping visit and keeps unlocated visits accessible", async ({ page }) => {
+  const first = "2005-09-11";
+  const last = "2005-09-13";
+  const headers = { "X-Life-Request": "1", "Content-Type": "application/json" };
+  await page.goto("/");
+  const google = "/api/v1/location-history/google/";
+  const data = JSON.stringify({ semanticSegments: [
+    { startTime: first + "T21:40:00Z", endTime: "2005-09-12T06:00:00Z", visit: {
+      topCandidate: { name: "Fixture period earlier visit", placeLocation: { latLng: "51.4°, 5.4°" } },
+    } },
+    { startTime: last + "T11:00:00Z", endTime: last + "T11:20:00Z", visit: {
+      topCandidate: { name: "Fixture period unlocated visit", placeId: "fixture-period-unlocated" },
+    } },
+  ] });
+  const preview = await page.request.post(google + "preview", { headers, data });
+  expect(preview.ok()).toBe(true);
+  const { digest } = await preview.json();
+  expect((await page.request.post(google + "import", { headers: { ...headers, "If-Match": `"${digest}"` }, data })).ok()).toBe(true);
+  const recent = await page.request.post("/api/v1/location-history/manual-visits", { headers, data: {
+    id: crypto.randomUUID(), name: "Fixture period later visit", startMs: Date.parse(last + "T09:00:00Z"),
+    endMs: Date.parse(last + "T09:15:00Z"), latitude: 51.4, longitude: 5.4,
+  } });
+  expect(recent.ok()).toBe(true);
+  await page.getByRole("button", { name: labels.timeline, exact: true }).click();
+  const date = page.getByLabel(labels.timelineDate);
+  await date.fill(last);
+  const timeline = page.getByRole("region", { name: labels.locationTimeline });
+  const panel = timeline.locator("details").filter({ has: page.locator("summary", { hasText: labels.locationVisitMap }) });
+  await panel.locator("summary").first().click();
+  const form = panel.getByRole("form", { name: labels.locationVisitMap });
+  await form.getByLabel(labels.locationSearchFrom).fill(first);
+  await form.getByLabel(labels.locationSearchTo).fill(last);
+  await form.getByRole("button", { name: labels.locationPlaceSummaryShow }).click();
+  const result = panel.getByRole("region", { name: labels.locationVisitMap });
+  await expect(result.getByLabel(labels.locationVisitMapChoosePin).locator("option")).toHaveCount(2);
+  await expect(result.locator("canvas").first()).toBeVisible();
+  await result.getByText(labels.locationVisitMapUnmapped.replace("{count}", "1")).click();
+  await expect(result.getByRole("button", { name: /Fixture period unlocated visit/ })).toBeVisible();
+  await result.getByLabel(labels.locationVisitMapChoosePin).selectOption({ index: 1 });
+  await expect(result.getByRole("button", { name: /Fixture period later visit/ })).toBeVisible();
+  await result.getByRole("button", { name: /Fixture period earlier visit/ }).click();
+  await expect(date).toHaveValue(first);
+  await expect(timeline.locator(".location-selection")).toContainText("Fixture period earlier visit");
+  await expect(panel).not.toHaveAttribute("open", "");
+});
+
 test("the owner moves the search pin freely and widens the radius", async ({ page }) => {
   const day = "2000-05-07";
   const otherDay = "2000-04-04";

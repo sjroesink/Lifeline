@@ -244,6 +244,9 @@ class ServerLocationMapTest {
             if (args.getString("expectTravelSummary") == "true") runBlocking {
                 assertEquals(ServerLocationState.Forbidden, loadTravelSummary(phone, day.minusDays(6), day))
             }
+            if (args.getString("expectVisitMap") == "true") runBlocking {
+                assertEquals(ServerLocationState.Forbidden, loadVisitMap(phone, day.minusDays(6), day))
+            }
             ActivityScenario.launch(RouteMapActivity::class.java).use { scenario ->
                 signal("started")
                 click(app.getString(R.string.server_location_server_tab))
@@ -523,6 +526,25 @@ class ServerLocationMapTest {
                     click("Fixture trip with two pins")
                     waitFor("Fixture trip with two pins ·")
                     assertNull(find(app.getString(R.string.server_trip_search_name)))
+                }
+                if (args.getString("expectVisitMap") == "true") {
+                    assertTrue(report.hasVisitMap)
+                    val previous = day.minusDays(1)
+                    val periodVisit = "Fixture native period earlier"
+                    val map = runBlocking {
+                        (loadVisitMap(phone, day.minusDays(6), day) as ServerLocationState.Data).report
+                    }
+                    val earlier = map.pins.flatMap { it.visits }.single { it.name == periodVisit }
+                    assertEquals(previous, earlier.day)
+                    click(app.getString(R.string.server_location_search_submit))
+                    click(app.getString(R.string.server_visit_map))
+                    waitFor(app.getString(R.string.server_visit_map_pins))
+                    click(periodVisit)
+                    waitFor(app.getString(R.string.server_visit_map_choose_pin))
+                    click(periodVisit)
+                    waitFor(previous.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)))
+                    waitFor("$periodVisit ·")
+                    assertNull(find(app.getString(R.string.server_visit_map_pins)))
                 }
                 if (args.getString("expectTravelSummary") == "true") {
                     assertTrue(report.hasTravelSummary)

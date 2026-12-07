@@ -308,7 +308,8 @@ internal static class GoogleTimelineImport
     }
 
     internal static async Task<GoogleTimelineDay> ReadDay(DateOnly day, TimeZoneInfo zone, long start, long end,
-        NpgsqlConnection connection, NpgsqlTransaction? tx, CancellationToken ct, string? focus = null, string? kind = null)
+        NpgsqlConnection connection, NpgsqlTransaction? tx, CancellationToken ct, string? focus = null, string? kind = null,
+        int? newestLimit = null)
     {
         const string sql = $"""
             WITH in_scope AS ({ScopedRecords}), within_day AS MATERIALIZED (
@@ -337,12 +338,15 @@ internal static class GoogleTimelineImport
                 LEFT JOIN location_trip_modes m ON m.google_id=v.id
                 WHERE n.arrival_ms IS NULL OR {LocationVisitNames.CorrectedRange} && int8range(@start,@end,'[)')
                 ORDER BY coalesce(kind IN ('visit','trip') AND v.id=CAST(@focus AS text),false) DESC,
-                    (kind IN ('visit','trip')) DESC,coalesce(n.arrival_ms,v.start_ms),v.id LIMIT @limit
+                    (kind IN ('visit','trip')) DESC,
+                    CASE WHEN @newest THEN coalesce(n.arrival_ms,v.start_ms) END DESC NULLS LAST,
+                    coalesce(n.arrival_ms,v.start_ms),v.id LIMIT @limit
             ) day_record
             """;
+        var size = newestLimit ?? MaxDayRows;
         var rows = (await connection.QueryAsync<string>(new CommandDefinition(sql,
-            new { start, end, focus, kind, limit = MaxDayRows + 1 }, tx, cancellationToken: ct))).AsList();
-        return new(day, zone.Id, rows.Take(MaxDayRows)
-            .Select(row => JsonSerializer.Deserialize<GoogleTimelineRecord>(row, Database.Json)!).ToArray(), rows.Count > MaxDayRows);
+            new { start, end, focus, kind, newest = newestLimit.HasValue, limit = size + 1 }, tx, cancellationToken: ct))).AsList();
+        return new(day, zone.Id, rows.Take(size)
+            .Select(row => JsonSerializer.Deserialize<GoogleTimelineRecord>(row, Database.Json)!).ToArray(), rows.Count > size);
     }
 }

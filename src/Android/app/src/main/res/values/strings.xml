@@ -292,6 +292,19 @@
     <string name="server_travel_summary_unclassified">Onbekende vervoerswijze · %1$s</string>
     <string name="server_travel_summary_no_trip">Geen ritduur beschikbaar</string>
     <string name="server_travel_summary_estimated">Telefoonschatting · %1$s</string>
+    <string name="server_visit_map">Bezoeken op de periodekaart</string>
+    <string name="server_visit_map_coverage">Getoonde bezoeken · %1$d · Dagen met locatiegegevens · %2$d · Dagen met wisperiodes · %3$d · %4$s</string>
+    <string name="server_visit_map_truncated">Dit overzicht kan onvolledig zijn. Kies een kortere periode om meer bezoeken in detail te bekijken.</string>
+    <string name="server_visit_map_empty">Geen geregistreerde bezoeken gevonden in deze periode.</string>
+    <string name="server_visit_map_choose_pin">Kies een kaartpin</string>
+    <string name="server_visit_map_pins">Kaartpinnen in deze periode</string>
+    <plurals name="server_visit_map_count">
+        <item quantity="one">%1$d bezoek</item>
+        <item quantity="other">%1$d bezoeken</item>
+    </plurals>
+    <string name="server_visit_map_unnamed">Naamloze plek</string>
+    <string name="server_visit_map_unmapped">Bezoeken zonder kaartpin · %1$d</string>
+    <string name="server_visit_map_matched">Google en telefoon</string>
     <string name="server_location_saved_place_origin">Oorspronkelijk bezoek openen</string>
     <string name="server_location_saved_place_hint">Lifeline zoekt op Google-plaats-ID en zoekt ook naar bezoeken zonder Google-plaats-ID binnen de straal van een bewaarde kaartpin.</string>
     <string name="server_location_saved_place_radius_input">Straal rond de plek in meter</string>
