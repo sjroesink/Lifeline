@@ -328,6 +328,7 @@ private fun ColumnScope.ServerLocationContent(report: ServerLocationDay, region:
     var editing by remember(report, selected) { mutableStateOf(false) }
     var correcting by remember(report, selected) { mutableStateOf(false) }
     var positioning by remember(report, selected) { mutableStateOf(false) }
+    var positionSuggestion by remember(report, selected) { mutableStateOf<OsmPlaceSuggestion?>(null) }
     var estimateOpen by remember(report, selected) { mutableStateOf(false) }
     var reviewHours by remember(report) { mutableStateOf(false) }
     var eraseGoogle by remember(report, selected) { mutableStateOf(false) }
@@ -404,6 +405,18 @@ private fun ColumnScope.ServerLocationContent(report: ServerLocationDay, region:
         Text(caption.joinToString(" · "), Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
         key(selectedItem.id) {
+            val mapFile = region.file.takeIf { withRegion && !unreadable }
+            val unnamed = selectedItem.name == null && selectedItem.reusedName == null &&
+                otherSource?.name == null && otherSource?.reusedName == null
+            val recorded = selectedItem.paths.singleOrNull()?.singleOrNull() ?: selectedItem.visitName?.position
+            if (!positioning && selectedItem.visitId != null && unnamed && mapFile != null && recorded != null) {
+                key(region.generation, recorded) {
+                    NearbyOsmPlace(mapFile, recorded, canReview = report.canEditVisitPosition) { place ->
+                        positionSuggestion = place
+                        positioning = true
+                    }
+                }
+            }
             FlowRow(Modifier.padding(horizontal = 8.dp)) {
                 if (otherSource != null) TextButton(onClick = {
                     selected = otherSource.id
@@ -421,7 +434,7 @@ private fun ColumnScope.ServerLocationContent(report: ServerLocationDay, region:
                     TextButton(onClick = { correcting = true }) { Text(action) }
                 }
                 if (report.canEditVisitPosition && selectedItem.visitId != null) {
-                    TextButton(onClick = { positioning = true }) {
+                    TextButton(onClick = { positionSuggestion = null; positioning = true }) {
                         Text(stringResource(R.string.server_location_edit_position))
                     }
                 }
@@ -446,6 +459,7 @@ private fun ColumnScope.ServerLocationContent(report: ServerLocationDay, region:
                 onSaved = { id, nextDay -> correcting = false; onCorrection(id, nextDay) })
             if (positioning) ServerVisitPositionEditor(phone, day, selectedItem, plotted, region.file.takeIf { withRegion },
                 canSaveName = report.canSaveVisitNameWithPosition,
+                initialSuggestion = positionSuggestion,
                 onDismiss = { positioning = false }, onSaved = { id -> positioning = false; onSaved(id) })
             if (estimateOpen) selectedItem.travelEstimate?.let { estimate ->
                 ServerTravelEstimateDialog(estimate, report.zone, onDismiss = { estimateOpen = false })

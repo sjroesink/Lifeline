@@ -1539,6 +1539,7 @@
   "locationSavedPlaceHint": "Lifeline zoekt op Google-plaats-ID en zoekt ook naar bezoeken zonder Google-plaats-ID binnen de straal van een bewaarde kaartpin.",
   "locationSavedPlaceRadiusInput": "Straal rond de plek in meter",
   "locationOsmSuggest": "Zoek plekken in OpenStreetMap",
+  "locationOsmNearbyVisit": "Mogelijke plek · {name} · {meters} m",
   "locationOsmLoading": "Plekken op de lokale kaart zoeken…",
   "locationOsmFailed": "De lokale kaart kon niet worden doorzocht.",
   "locationOsmEmpty": "Binnen 150 meter staan geen benoemde plekken op deze kaart.",

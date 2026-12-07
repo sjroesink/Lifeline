@@ -23,14 +23,14 @@ import org.mapsforge.core.model.LatLong
 
 @Composable
 internal fun ServerVisitPositionEditor(phone: PhoneConnection, day: LocalDate, item: HistoryItem, items: List<HistoryItem>, region: File?,
-    canSaveName: Boolean, onDismiss: () -> Unit, onSaved: (String) -> Unit) {
+    canSaveName: Boolean, initialSuggestion: OsmPlaceSuggestion?, onDismiss: () -> Unit, onSaved: (String) -> Unit) {
     val scope = rememberCoroutineScope()
     var map by remember { mutableStateOf<RouteMapView?>(null) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableIntStateOf(0) }
     val recorded = item.paths.singleOrNull()?.singleOrNull() ?: item.visitName?.position
     val offerName = canSaveName && item.visitName?.reuseName != true
-    var preview by remember { mutableStateOf<OsmPlaceSuggestion?>(null) }
+    var preview by remember { mutableStateOf(initialSuggestion) }
     var useName by remember { mutableStateOf(false) }
     var showingSuggestions by remember { mutableStateOf(false) }
     var searchAttempt by remember { mutableIntStateOf(0) }
@@ -88,7 +88,7 @@ internal fun ServerVisitPositionEditor(phone: PhoneConnection, day: LocalDate, i
                         Text(stringResource(R.string.server_location_osm_use_name))
                     }
                 }
-                VisitPinMap(items, item.id.takeIf { item.displayPaths.isNotEmpty() }, region) { map = it }
+                VisitPinMap(items, item.id.takeIf { item.displayPaths.isNotEmpty() }, region, initialSuggestion?.position) { map = it }
                 when (suggestions) {
                     null -> Unit
                     OsmPlaceSearch.Loading -> LinearProgressIndicator(Modifier.fillMaxWidth())

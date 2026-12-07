@@ -12,6 +12,7 @@ export default function LocationPositionEditor({
   items,
   localBasemap,
   canEditNames,
+  initialSuggestion,
   close,
   refresh,
 }: {
@@ -20,13 +21,14 @@ export default function LocationPositionEditor({
   items: LocationItem[];
   localBasemap: boolean;
   canEditNames: boolean;
+  initialSuggestion?: OsmPlaceSuggestion;
   close: () => void;
   refresh: () => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const { state: suggestions, search } = useOsmPlaceSearch();
-  const [preview, setPreview] = useState<OsmPlaceSuggestion>();
+  const [preview, setPreview] = useState(initialSuggestion);
   const [useName, setUseName] = useState(false);
   const focus = useMemo(() => preview ? null : { id: item.id }, [item.id, preview]);
   const editor = useRef<HTMLElement>(null);

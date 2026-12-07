@@ -34,6 +34,22 @@ export function useOsmPlaceSearch() {
   return { state, search, clear };
 }
 
+export function NearbyOsmPlace({ center, review }: {
+  center: Coordinate;
+  review: (place: OsmPlaceSuggestion) => void;
+}) {
+  const { state, search } = useOsmPlaceSearch();
+  const [longitude, latitude] = center;
+  useEffect(() => { void search([longitude, latitude]); }, [longitude, latitude, search]);
+  const place = state.kind === "results" ? state.places[0] : undefined;
+  return place && (
+    <button type="button" className="subtle" onClick={() => review(place)}>
+      {labels.locationOsmNearbyVisit.replace("{meters}", String(Math.round(place.distanceMeters)))
+        .replace("{name}", place.name)}
+    </button>
+  );
+}
+
 export function OsmPlaceResults({ state, busy, manual = false, selected, choose }: {
   state: SearchState;
   busy: boolean;

@@ -10,6 +10,7 @@ import { LocationVisitNameEditor } from "./LocationVisitNameEditor";
 import { GoogleRecordErase } from "./GoogleRecordErase";
 import { LocationDayExport } from "./LocationDayExport";
 import { LocationHours } from "./LocationHours";
+import type { OsmPlaceSuggestion } from "./locationOsmSuggestions";
 import {
   estimatedModeLabel,
   locationGroups,
@@ -26,6 +27,7 @@ import labels from "./locales/nl.json";
 
 const LocationMap = lazy(() => import("./LocationMap"));
 const LocationPositionEditor = lazy(() => import("./LocationPositionEditor"));
+const NearbyOsmPlace = lazy(() => import("./OsmPlaceResults").then((module) => ({ default: module.NearbyOsmPlace })));
 const ManualVisitEditor = lazy(() => import("./ManualVisitEditor"));
 const ManualTripEditor = lazy(() => import("./ManualTripEditor"));
 const navigationDate = new Intl.DateTimeFormat("nl-NL", {
@@ -106,7 +108,7 @@ function LocationDayContent({
   const [selected, setSelected] = useState<string | null>(null);
   const [focus, setFocus] = useState<{ id: string } | null>(null);
   const [refresh, setRefresh] = useState(0);
-  const [editingPosition, setEditingPosition] = useState<string | null>(null);
+  const [editingPosition, setEditingPosition] = useState<{ id: string; suggested?: OsmPlaceSuggestion }>();
   const [manualEditor, setManualEditor] = useState<
     { kind: "visit"; item?: ManualVisit } | { kind: "trip"; item?: ManualTrip }
   >();
@@ -227,7 +229,10 @@ function LocationDayContent({
   const picking =
     !!chosen?.visitId &&
     report.canEditVisitPosition &&
-    editingPosition === chosen.id;
+    editingPosition?.id === chosen.id;
+  const nearbyCenter = chosen && !chosen.placeName && !otherSource?.placeName
+    ? chosen.sourcePosition ?? pin
+    : undefined;
   const { previous, next } = report.navigation ?? {};
   function displayTime(start: number, end: number) {
     const first = date.format(start),
@@ -316,7 +321,7 @@ function LocationDayContent({
             className="location-item-body"
             aria-pressed={selected === item.id}
             onClick={() => {
-              setEditingPosition(null);
+              setEditingPosition(undefined);
               setSelected(item.id);
               if (item.shapes.length) setFocus({ id: item.id });
             }}
@@ -387,8 +392,9 @@ function LocationDayContent({
             items={markers}
             localBasemap={!!report.localBasemap}
             canEditNames={report.canSaveVisitNameWithPosition === true}
+            initialSuggestion={editingPosition?.suggested}
             close={() => {
-              setEditingPosition(null);
+              setEditingPosition(undefined);
               setFocus({ id: chosen.id });
             }}
             refresh={() => setRefresh((value) => value + 1)}
@@ -471,9 +477,17 @@ function LocationDayContent({
           />
         )}
       {!picking && report.canEditVisitPosition && chosen?.visitId && (
-        <button type="button" onClick={() => setEditingPosition(chosen.id)}>
-          {labels.locationEditPosition}
-        </button>
+        <>
+          {localBasemap && nearbyCenter && (
+            <Suspense fallback={null}>
+              <NearbyOsmPlace key={`${chosen.id}:${nearbyCenter.join(",")}`} center={nearbyCenter}
+                review={(suggested) => setEditingPosition({ id: chosen.id, suggested })} />
+            </Suspense>
+          )}
+          <button type="button" onClick={() => setEditingPosition({ id: chosen.id })}>
+            {labels.locationEditPosition}
+          </button>
+        </>
       )}
       {!picking && report.canEraseGoogleRecords && chosen?.googleRecordId && (
         <GoogleRecordErase

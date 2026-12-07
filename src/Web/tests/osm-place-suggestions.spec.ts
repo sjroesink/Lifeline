@@ -84,7 +84,7 @@ test("the owner uses local OSM points to correct an existing visit and add a mis
     return route.fulfill({ json: {
       day, zone: "Europe/Amsterdam", canEditVisitPosition: true, canEditVisitNames: true,
       canSaveVisitNameWithPosition: true, localBasemap: true, manualVisits: manual ? [manual] : [],
-      google: [{ id, kind: "visit", placeName: saved?.name ?? "Fixture recorded visit", latitude, longitude, startMs: start,
+      google: [{ id, kind: "visit", placeName: saved?.name, latitude, longitude, startMs: start,
         endMs: start + 600_000, visitName: saved ? {
           id: "named-fixture", name: saved.name ?? null, revision: "5dd0dd3e-be33-42fd-9e09-edfa1207c06b",
           position: { latitude: saved.latitude, longitude: saved.longitude },
@@ -115,7 +115,12 @@ test("the owner uses local OSM points to correct an existing visit and add a mis
   await page.getByRole("button", { name: labels.timeline, exact: true }).click();
   await page.getByLabel(labels.timelineDate).fill(day);
   const timeline = page.getByRole("region", { name: labels.locationTimeline });
-  await timeline.getByRole("button", { name: /Fixture recorded visit/ }).click();
+  await timeline.getByRole("button", { name: new RegExp(labels.googleUnknownPlace) }).click();
+  const nearby = timeline.getByRole("button", {
+    name: new RegExp(labels.locationOsmNearbyVisit.replace("{name}", "Fixture library").replace("{meters}", "\\d+")),
+  });
+  await expect(nearby).toBeVisible();
+  expect(saved).toBeUndefined();
   await timeline.getByRole("button", { name: labels.locationEditPosition, exact: true }).click();
   const editor = timeline.getByRole("region", { name: labels.locationEditPosition });
   const results = editor.getByRole("list", { name: labels.locationOsmResults }).getByRole("button");
@@ -124,7 +129,9 @@ test("the owner uses local OSM points to correct an existing visit and add a mis
   await expect(results.last()).toContainText("Fixture cafe");
   await expect(results.first()).toHaveAttribute("aria-pressed", "false");
   expect(saved).toBeUndefined();
-  await results.first().click();
+  await editor.getByRole("button", { name: labels.cancel, exact: true }).click();
+  await nearby.click();
+  await expect(editor.getByRole("status").filter({ hasText: "Fixture library" })).toBeVisible();
   await expect(results.first()).toHaveAttribute("aria-pressed", "true");
   const useName = editor.getByRole("checkbox", { name: labels.locationOsmUseName });
   await expect(useName).not.toBeChecked();
@@ -138,6 +145,7 @@ test("the owner uses local OSM points to correct an existing visit and add a mis
   expect(saved?.latitude).toBeCloseTo(latitude, 5);
   await expect(timeline.getByText(/51\.49000, 0\.00005/)).toBeVisible();
   await expect(timeline.getByRole("button", { name: /Fixture library/ })).toBeVisible();
+  await expect(nearby).toHaveCount(0);
 
   await timeline.getByRole("button", { name: labels.locationAddManualVisit }).click();
   const form = timeline.getByRole("form", { name: labels.locationAddManualVisit });

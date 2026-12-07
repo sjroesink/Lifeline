@@ -44,6 +44,18 @@ internal fun rememberOsmPlaceSearch(region: File, center: HistoryCoordinate): Os
 }
 
 @Composable
+internal fun NearbyOsmPlace(region: File, center: HistoryCoordinate, canReview: Boolean, review: (OsmPlaceSuggestion) -> Unit) {
+    val search = rememberOsmPlaceSearch(region, center)
+    val place = (search as? OsmPlaceSearch.Matches)?.places?.firstOrNull() ?: return
+    val caption = stringResource(R.string.server_location_osm_nearby_visit, place.name, place.distanceMeters.roundToInt())
+    if (canReview) {
+        TextButton(onClick = { review(place) }, modifier = Modifier.padding(horizontal = 8.dp)) { Text(caption) }
+    } else {
+        Text(caption, Modifier.padding(horizontal = 16.dp, vertical = 6.dp), style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+@Composable
 internal fun OsmPlaceSuggestionsDialog(state: OsmPlaceSearch, manual: Boolean = false,
     onDismiss: () -> Unit, choose: (OsmPlaceSuggestion) -> Unit) {
     val distance = if (manual) R.string.server_location_osm_manual_distance else R.string.server_location_osm_distance

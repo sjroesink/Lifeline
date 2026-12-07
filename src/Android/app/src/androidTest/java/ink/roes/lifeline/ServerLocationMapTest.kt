@@ -555,6 +555,7 @@ class ServerLocationMapTest {
                         waitFor(app.getString(R.string.server_location_corrected))
                         click(app.getString(R.string.server_location_edit_position))
                         waitFor(app.getString(R.string.server_location_position_guide))
+                        instrument.waitForIdleSync()
                         val bounds = Rect().also { waitFor(app.getString(R.string.server_location_map)).getBoundsInScreen(it) }
                         assertTrue(bounds.width() > 0 && bounds.height() > 0)
                         val down = SystemClock.uptimeMillis()
@@ -572,6 +573,7 @@ class ServerLocationMapTest {
                             move(MotionEvent.ACTION_MOVE, x - step * i)
                         }
                         move(MotionEvent.ACTION_UP, x - step * 6)
+                        instrument.waitForIdleSync()
                         click(app.getString(R.string.server_location_save_position))
                         waitFor(app.getString(R.string.server_location_original_position, 43.74, 7.43))
                         click(app.getString(R.string.server_location_bus))
@@ -764,6 +766,52 @@ class ServerLocationMapTest {
                     assertEquals(original, corrected.paths.single().single())
                     assertEquals(suggestion.name, corrected.name)
                     assertEquals(suggestion.position, corrected.visitName?.position)
+
+                    if (args.getString("expectNearbyOsmPlace") == "true") {
+                        val unnamed = initialReport.intervals.single { it.kind == HistoryKind.VISIT && it.name == null }
+                        val hint = app.getString(R.string.server_location_osm_nearby_visit,
+                            nearest.name, nearest.distanceMeters.roundToInt())
+                        fun reloadWithPositionGrant(enabled: Boolean) {
+                            runBlocking {
+                                withTimeout(20_000) {
+                                    while ((loadServerLocationDay(phone, fixtureDay) as? ServerLocationState.Data)
+                                            ?.report?.canEditVisitPosition != enabled) delay(100)
+                                }
+                            }
+                            click(app.getString(R.string.server_location_reload))
+                            val title = app.getString(R.string.server_location_visit)
+                            val positionAction = app.getString(R.string.server_location_edit_position)
+                            val deadline = SystemClock.uptimeMillis() + 15_000
+                            while (SystemClock.uptimeMillis() < deadline) {
+                                val card = findNode { it.text?.toString() == title }
+                                if (card != null && (find(positionAction) != null) == enabled) {
+                                    val bounds = Rect().also(card::getBoundsInScreen)
+                                    tap(bounds.exactCenterX(), bounds.exactCenterY())
+                                    return
+                                }
+                                SystemClock.sleep(100)
+                            }
+                            error("The timeline did not reload with the expected correction permission.")
+                        }
+                        signal("nearbyOsmReadOnly")
+                        reloadWithPositionGrant(false)
+                        assertFalse(generateSequence(waitFor(hint)) { it.parent }.any { it.isClickable })
+                        signal("nearbyOsmCorrection")
+                        reloadWithPositionGrant(true)
+                        click(hint)
+                        waitFor(app.getString(R.string.server_location_osm_preview, nearest.name))
+                        val unchanged = (runBlocking { loadServerLocationDay(phone, fixtureDay) } as ServerLocationState.Data)
+                            .report.intervals.single { it.visitId == unnamed.visitId }
+                        assertNull(unchanged.visitName)
+                        click(app.getString(R.string.server_location_osm_use_name))
+                        click(app.getString(R.string.server_location_save_position))
+                        waitFor(nearest.name + " ·")
+                        val named = (runBlocking { loadServerLocationDay(phone, fixtureDay) } as ServerLocationState.Data)
+                            .report.intervals.single { it.visitId == unnamed.visitId }
+                        assertEquals(original, named.paths.single().single())
+                        assertEquals(nearest.name, named.name)
+                        assertEquals(nearest.position, named.visitName?.position)
+                    }
 
                     if (initialReport.canManageManualTrips) click(app.getString(R.string.server_location_manual_choose_kind))
                     click(app.getString(R.string.server_location_manual_add))

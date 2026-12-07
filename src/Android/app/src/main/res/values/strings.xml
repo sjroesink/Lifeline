@@ -388,6 +388,7 @@
     <string name="server_location_edit_position">Plek aanpassen</string>
     <string name="server_location_position_guide">Schuif de kaart tot het kruisje op de juiste plek staat.</string>
     <string name="server_location_osm_search">Zoek plekken in OpenStreetMap</string>
+    <string name="server_location_osm_nearby_visit">Mogelijke plek · %1$s · %2$d m</string>
     <string name="server_location_osm_nearest">Dichtstbijzijnde plek (%2$d m): %1$s</string>
     <string name="server_location_osm_all">Alle plekvoorstellen bekijken</string>
     <string name="server_location_osm_failed">De lokale kaart kon niet worden doorzocht.</string>
