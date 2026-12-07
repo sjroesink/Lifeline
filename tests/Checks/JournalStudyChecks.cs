@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Dapper;
@@ -69,5 +70,70 @@ static class JournalStudyChecks
             throw new Exception("A corrected diary must update the affected outcome while preserving the previous protocol choice.");
         (await api.DeleteAsync(path)).EnsureSuccessStatusCode();
         await sql.ExecuteAsync("DELETE FROM entries WHERE original_hash=@marker", new { marker });
+    }
+
+    internal static async Task<Guid> RunCustomFields(HttpClient api, NpgsqlConnection sql)
+    {
+        const string type = "study_recovery_volume";
+        var first = new DateOnly(2017, 10, 29);
+        await sql.ExecuteAsync("""
+            INSERT INTO entry_types(key,version,label,fields)
+            SELECT @type,v,'Fixture recovery',jsonb_build_array(
+                jsonb_build_object('key','amount','label','Volume','kind','number','unit',CASE WHEN v=3 THEN 'L' ELSE 'ml' END),
+                jsonb_build_object('key','notes','label','Notes','kind','text'))
+            FROM generate_series(1,3) v;
+            INSERT INTO entries(id,type,type_version,observed_at,recorded_at,zone,values_json,original_hash)
+            SELECT gen_random_uuid(),@type,v,at::timestamptz,now(),'Europe/Amsterdam',jsonb_build_object('amount',amount),'study-fixture'
+            FROM (VALUES (1,'2017-10-29T02:30:00+02:00',10),(2,'2017-10-29T02:30:00+01:00',30),
+                (3,'2017-10-30T12:00Z',1),(2,'2017-10-30T13:00Z',40),(2,'2017-11-01T12:00Z',0)) x(v,at,amount);
+            INSERT INTO entries(id,type,type_version,observed_at,recorded_at,zone,values_json,original_hash)
+            VALUES(gen_random_uuid(),'complete',1,'2017-10-29T12:00Z',now(),'Europe/Amsterdam','{"day":"2017-10-29"}','study-fixture');
+            """, new { type });
+        var field = new JournalCorrelationAxis(type, 1, "amount", "median");
+        var total = new StudyOutcome("journal", Journal: field with { Operation = "sum" });
+        var confirmed = new StudyOutcome("journal", Journal: new("water", 1, "ml", "confirmed-sum"));
+        var input = new ExperimentInput("Synthetic versioned field", first, first.AddDays(3), first.AddDays(5),
+            Outcome: "journal", SecondaryOutcomes: [total, confirmed], Journal: field);
+        foreach (var invalid in new[]
+        {
+            input with { Journal = null }, input with { Outcome = "energy" },
+            input with { Journal = field with { Version = 99 } }, input with { Journal = field with { Field = "notes" } },
+            input with { Journal = field with { Operation = "confirmed-sum" } },
+            input with { SecondaryOutcomes = [new("journal", Journal: field)] },
+        })
+        {
+            using var rejected = await api.PostAsJsonAsync("experiments", invalid);
+            if (rejected.StatusCode != HttpStatusCode.BadRequest)
+                throw new Exception("A study must reject invalid or duplicate numeric journal field selections.");
+        }
+        using var created = await api.PostAsJsonAsync("experiments", input);
+        created.EnsureSuccessStatusCode();
+        var id = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        await VerifyCustomFields(api, id, firstMedian: 20, firstTotal: 40);
+        await sql.ExecuteAsync("""
+            UPDATE entries SET values_json='{"amount":50}',version=version+1
+            WHERE type=@type AND observed_at=timestamptz '2017-10-29T02:30:00+01:00'
+            """, new { type });
+        await VerifyCustomFields(api, id);
+        return id;
+    }
+
+    internal static async Task VerifyCustomFields(HttpClient api, Guid id, double firstMedian = 30, double firstTotal = 60)
+    {
+        var path = $"experiments/{id}/report?version=1";
+        var median = await api.GetFromJsonAsync<JsonElement>(path);
+        var total = await api.GetFromJsonAsync<JsonElement>(path + "&secondary=1");
+        var confirmed = await api.GetFromJsonAsync<JsonElement>(path + "&secondary=2");
+        static double?[] Values(JsonElement report) => report.GetProperty("points").EnumerateArray()
+            .Select(point => point.Number("value")).ToArray();
+        if (!Values(median).SequenceEqual([firstMedian, 40, null, 0, null, null])
+            || !Values(total).SequenceEqual([firstTotal, null, null, 0, null, null])
+            || !Values(confirmed).SequenceEqual([0, null, null, null, null, null])
+            || median.String("unit") != "ml" || median.String("method") != Experiments.JournalFieldMethods["median"]
+            || total.String("method") != Experiments.JournalFieldMethods["sum"]
+            || confirmed.String("method") != Experiments.JournalFieldMethods["confirmed-sum"]
+            || median.Child("definition").Child("journal").Number("version") != 1)
+            throw new Exception("A study must retain the selected field version, local days, valid zeros and missing values across corrections and restore.");
+        Console.WriteLine("OK versioned custom study field, daily aggregations, correction and archive compatibility");
     }
 }

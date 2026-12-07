@@ -6,7 +6,7 @@ using Npgsql;
 namespace Life;
 
 record StudySeries(Guid Source, string Dataset, string Metric, string Unit);
-record StudyOutcome(string Outcome, StudySeries? Series = null);
+record StudyOutcome(string Outcome, StudySeries? Series = null, JournalCorrelationAxis? Journal = null);
 
 record ExperimentInput(
     string Name,
@@ -21,7 +21,8 @@ record ExperimentInput(
     bool Randomize = false,
     string Reason = "",
     StudySeries? Series = null,
-    StudyOutcome[]? SecondaryOutcomes = null
+    StudyOutcome[]? SecondaryOutcomes = null,
+    JournalCorrelationAxis? Journal = null
 );
 
 record ExperimentPhase(string Arm, DateOnly Start, DateOnly End);
@@ -66,6 +67,12 @@ static class Experiments
     internal const string SeriesMethod = "phase-mean-series-day-median-block7-v1";
     internal const string HeadacheMethod = "phase-headache-days-block7-v1";
     internal const string RatingMethod = "phase-journal-day-median-block7-v1";
+    internal static readonly Dictionary<string, string> JournalFieldMethods = new()
+    {
+        ["median"] = "phase-journal-field-day-median-block7-v1",
+        ["sum"] = "phase-journal-field-day-total-block7-v1",
+        ["confirmed-sum"] = "phase-journal-field-confirmed-day-total-block7-v1",
+    };
     static readonly Dictionary<string, (string Expression, string Unit)> Metrics = new()
     {
         ["sleep"] = ("seconds / 60.0", "min"),
@@ -213,13 +220,17 @@ static class Experiments
     static T Read<T>(string json) => JsonSerializer.Deserialize<T>(json, Database.Json)!;
 
     static StudyOutcome[] Outcomes(ExperimentInput input) =>
-        [new(input.Outcome, input.Series), .. (input.SecondaryOutcomes ?? [])];
+        [new(input.Outcome, input.Series, input.Journal), .. (input.SecondaryOutcomes ?? [])];
 
-    static bool ValidOutcome(StudyOutcome? choice) => choice is not null && (choice.Series is { } series
-        ? choice.Outcome == "series" && series.Source != Guid.Empty && !string.IsNullOrWhiteSpace(series.Dataset)
-            && !string.IsNullOrWhiteSpace(series.Metric) && series.Unit != null
-        : choice.Outcome != null && (Metrics.ContainsKey(choice.Outcome) || JournalStudyOutcomes.Ratings.Contains(choice.Outcome)
-            || choice.Outcome == "headache-days"));
+    static bool ValidOutcome(StudyOutcome? choice) => choice?.Outcome switch
+    {
+        "series" => choice.Journal == null && choice.Series is { } series && series.Source != Guid.Empty
+            && !string.IsNullOrWhiteSpace(series.Dataset) && !string.IsNullOrWhiteSpace(series.Metric) && series.Unit != null,
+        "journal" => choice.Series == null && choice.Journal != null,
+        { } outcome => choice.Series == null && choice.Journal == null
+            && (Metrics.ContainsKey(outcome) || JournalStudyOutcomes.Ratings.Contains(outcome) || outcome == "headache-days"),
+        _ => false,
+    };
 
     static (int Baseline, int Change) ValidatePlan(ExperimentInput p)
     {
@@ -229,6 +240,7 @@ static class Experiments
         if (choices.Length > MaximumSecondaryOutcomes + 1 || choices.Any(choice => !ValidOutcome(choice))
             || choices.Distinct().Count() != choices.Length)
             throw new ArgumentException("Choose a primary outcome and up to three distinct secondary outcomes.");
+        foreach (var choice in choices) choice.Journal?.Validate();
         if (
             string.IsNullOrWhiteSpace(p.Name)
             || p.Name.Length > 160
@@ -328,6 +340,9 @@ static class Experiments
         // A protocol amendment can retain a selected series after its observations have been erased.
         var retainedChoices = previousInput == null ? [] : Outcomes(previousInput);
         foreach (var choice in Outcomes(input))
+        {
+            if (choice.Journal is { } journal)
+                await JournalCorrelation.SelectField(c, tx, journal, ct);
             if (choice.Series is { } selected && !retainedChoices.Contains(choice)
                 && !await c.ExecuteScalarAsync<bool>("""
                     SELECT EXISTS(SELECT FROM points p WHERE source_id=@source AND dataset=@dataset AND metric=@metric
@@ -335,6 +350,7 @@ static class Experiments
                         AND NOT EXISTS(SELECT FROM excluded_days x WHERE x.source_id=p.source_id AND x.day=p.day))
                     """, selected, tx))
                 throw new ArgumentException("Choose a series with a numeric measurement.");
+        }
         phases ??= Plan(input, baseline, change);
         await c.ExecuteAsync(
             """
@@ -378,10 +394,14 @@ static class Experiments
         if (secondary is int number && (number < 1 || number >= choices.Length))
             throw new ArgumentException("Choose a secondary outcome from this protocol version.");
         var outcomeIndex = secondary ?? 0;
-        var (outcome, series) = choices[outcomeIndex];
+        var (outcome, series, journal) = choices[outcomeIndex];
+        var journalReadings = journal == null ? null
+            : await JournalCorrelation.Read(c, tx, journal, phases[0].Start, phases[^1].End, zone, ct);
         var (daily, expression, unit, method) = outcome switch
         {
             "series" => (DailySeries.Query, "median", series!.Unit, SeriesMethod),
+            "journal" => ("SELECT @from::date+i AS day FROM generate_series(0,@to::date-@from::date) i",
+                "NULL", journalReadings!.Unit, JournalFieldMethods[journal!.Operation]),
             "headache-days" => (JournalStudyOutcomes.HeadacheQuery, "value", "%", HeadacheMethod),
             _ when JournalStudyOutcomes.Ratings.Contains(outcome) =>
                 (JournalStudyOutcomes.RatingsQuery, "value", "score", RatingMethod),
@@ -439,7 +459,7 @@ static class Experiments
                 new(
                     row.Day,
                     phase.Arm,
-                    row.Value,
+                    journalReadings == null ? row.Value : journalReadings.Values[row.Day.DayNumber - phases[0].Start.DayNumber],
                     washout,
                     row.Adherence,
                     row.Illness,

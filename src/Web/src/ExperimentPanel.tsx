@@ -7,12 +7,15 @@ import {
   requireData,
   seriesKey,
   seriesLabel,
+  type EntryType,
   type SeriesDescriptor,
   type SeriesIdentity,
 } from "./data";
 import labels from "./locales/nl.json";
+import { journalAxisKey, journalAxisOptions, type JournalAxis } from "./journalAxes";
 
-type OutcomeSelection = { outcome: string; series?: SeriesIdentity | null };
+type OutcomeSelection = { outcome: string; series?: SeriesIdentity | null; journal?: JournalAxis | null };
+type JournalOptions = ReturnType<typeof journalAxisOptions>;
 type Protocol = OutcomeSelection & {
   name: string;
   baselineStart: string;
@@ -78,7 +81,6 @@ type Report = {
   intervention: Summary;
   unit: string;
   differenceUnit: string;
-  sourceLabel?: string | null;
   sourceLabels?: Record<string, string>;
   outcomeIndex?: number;
   difference: number | null;
@@ -170,35 +172,43 @@ const outcomes: Record<string, string> = {
   ...labels.studyJournalRatings,
   "headache-days": labels.studyHeadacheDays,
   series: labels.studySeriesOutcome,
+  journal: labels.studyJournalOutcome,
 };
 function outcomeNote(outcome: string) {
   if (outcome === "series") return labels.studyDailyMedian;
+  if (outcome === "journal") return labels.correlationJournalMethod;
   if (outcome === "headache-days") return labels.studyHeadacheMethod;
   if (Object.hasOwn(labels.studyJournalRatings, outcome))
     return labels.studyRatingMethod;
 }
-function displayOutcome(choice: OutcomeSelection, sourceLabels?: Record<string, string>) {
-  const series = choice.series;
-  return series ? seriesLabel({ ...series, label: sourceLabels?.[series.source] ?? series.source }) : outcomes[choice.outcome];
+function displayOutcome(choice: OutcomeSelection, journalOptions: JournalOptions, sourceLabels?: Record<string, string>) {
+  const { series, journal } = choice;
+  if (series) return seriesLabel({ ...series, label: sourceLabels?.[series.source] ?? series.source });
+  if (journal) return journalOptions.find(option => option.key === journalAxisKey(journal))?.label
+    ?? [outcomes.journal, journal.type, journal.field, "v" + journal.version].join(" · ");
+  return outcomes[choice.outcome];
 }
 
-function OutcomePicker({ value, peers, catalog, name, measurementName, onChange }: {
+function OutcomePicker({ value, peers, catalog, journalOptions, name, measurementName, journalName, onChange }: {
   value: OutcomeSelection;
   peers: OutcomeSelection[];
   catalog: SeriesDescriptor[] | undefined;
+  journalOptions: JournalOptions;
   name: string;
   measurementName: string;
+  journalName: string;
   onChange: (choice: OutcomeSelection) => void;
 }) {
   const selectedSeries = value.series;
+  const selectedJournal = value.journal ? journalAxisKey(value.journal) : "";
   return (
     <>
       <label>
         {name}
-        <select required value={value.outcome} onChange={(event) => onChange({ outcome: event.target.value, series: null })}>
+        <select required value={value.outcome} onChange={(event) => onChange({ outcome: event.target.value, series: null, journal: null })}>
           <option value="" disabled>{labels.studyChooseOutcome}</option>
           {Object.entries(outcomes).map(([outcome, label]) => (
-            <option key={outcome} value={outcome} disabled={outcome !== "series" && peers.some(peer => peer.outcome === outcome)}>
+            <option key={outcome} value={outcome} disabled={outcome !== "series" && outcome !== "journal" && peers.some(peer => peer.outcome === outcome)}>
               {label}
             </option>
           ))}
@@ -209,16 +219,36 @@ function OutcomePicker({ value, peers, catalog, name, measurementName, onChange 
           {measurementName}
           <select required value={selectedSeries ? seriesKey(selectedSeries) : ""} onChange={(event) => {
             const row = catalog?.find(series => seriesKey(series) === event.target.value);
-            onChange({ outcome: "series", series: row ? { source: row.source, dataset: row.dataset, metric: row.metric, unit: row.unit } : null });
+            onChange({ outcome: "series", journal: null, series: row ? { source: row.source, dataset: row.dataset, metric: row.metric, unit: row.unit } : null });
           }}>
             <option value="">{labels.selectAvailableSeries}</option>
             {selectedSeries && !catalog?.some(series => seriesKey(series) === seriesKey(selectedSeries)) && (
-              <option value={seriesKey(selectedSeries)}>{displayOutcome(value)}</option>
+              <option value={seriesKey(selectedSeries)}>{displayOutcome(value, journalOptions)}</option>
             )}
             {catalog?.map(series => (
               <option key={seriesKey(series)} value={seriesKey(series)}
                 disabled={peers.some(peer => peer.series && seriesKey(peer.series) === seriesKey(series))}>
                 {seriesLabel(series)}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {value.outcome === "journal" && (
+        <label>
+          {journalName}
+          <select required value={selectedJournal} onChange={(event) => {
+            const option = journalOptions.find(row => row.key === event.target.value);
+            onChange({ outcome: "journal", series: null, journal: option?.request.journal ?? null });
+          }}>
+            <option value="">{labels.studyChooseJournalField}</option>
+            {selectedJournal && !journalOptions.some(option => option.key === selectedJournal) && (
+              <option value={selectedJournal}>{displayOutcome(value, journalOptions)}</option>
+            )}
+            {journalOptions.map(option => (
+              <option key={option.key} value={option.key}
+                disabled={peers.some(peer => peer.journal && journalAxisKey(peer.journal) === option.key)}>
+                {option.label}
               </option>
             ))}
           </select>
@@ -247,11 +277,13 @@ function defaults(): Protocol {
 }
 function ProtocolForm({
   initial,
+  types,
   editing,
   onSave,
   onCancel,
 }: {
   initial: Protocol;
+  types: EntryType[];
   editing: boolean;
   onSave: (p: Protocol) => Promise<void>;
   onCancel: () => void;
@@ -262,6 +294,7 @@ function ProtocolForm({
   const [catalog, setCatalog] = useState<SeriesDescriptor[]>();
   const [catalogError, setCatalogError] = useState("");
   const secondary = p.secondaryOutcomes ?? [];
+  const journalOptions = journalAxisOptions(types, [p, ...secondary].flatMap(choice => choice.journal ? [choice.journal] : []));
   const needsCatalog = p.outcome === "series" || secondary.some(choice => choice.outcome === "series");
   useEffect(() => {
     if (!needsCatalog) return;
@@ -308,14 +341,16 @@ function ProtocolForm({
           onChange={(e) => field("name", e.target.value)}
         />
       </label>
-      <OutcomePicker value={p} peers={secondary} catalog={catalog} name={labels.primaryOutcome}
-        measurementName={labels.studyMeasurementSeries} onChange={choice => set(previous => ({ ...previous, ...choice }))} />
+      <OutcomePicker value={p} peers={secondary} catalog={catalog} journalOptions={journalOptions} name={labels.primaryOutcome}
+        measurementName={labels.studyMeasurementSeries} journalName={labels.studyJournalField}
+        onChange={choice => set(previous => ({ ...previous, ...choice }))} />
       {secondary.length > 0 && <p>{labels.studySecondaryHint}</p>}
       {secondary.map((choice, index) => (
         <div key={index}>
-          <OutcomePicker value={choice} peers={[p, ...secondary.filter((_, position) => position !== index)]} catalog={catalog}
+          <OutcomePicker value={choice} peers={[p, ...secondary.filter((_, position) => position !== index)]} catalog={catalog} journalOptions={journalOptions}
             name={labels.studySecondaryOutcome.replace("{number}", String(index + 1))}
             measurementName={labels.studySecondarySeries.replace("{number}", String(index + 1))}
+            journalName={labels.studySecondaryJournalField.replace("{number}", String(index + 1))}
             onChange={value => field("secondaryOutcomes", secondary.map((item, position) => position === index ? value : item))} />
           <button type="button" onClick={() => field("secondaryOutcomes", secondary.filter((_, position) => position !== index))}>
             {labels.studyRemoveSecondary.replace("{number}", String(index + 1))}
@@ -503,7 +538,7 @@ function CheckIn({
   );
 }
 
-export function ExperimentPanel() {
+export function ExperimentPanel({ types }: { types: EntryType[] }) {
   const [studies, setStudies] = useState<Study[]>([]),
     [id, setId] = useState(""),
     [version, setVersion] = useState(0),
@@ -562,6 +597,7 @@ export function ExperimentPanel() {
   const matching = saved?.id === id && saved.version === version ? saved : undefined;
   const report = matching && loaded?.stamp === stamp && (matching.outcomeIndex ?? 0) === selectedOutcome ? matching : undefined;
   const choices = matching ? [matching.definition, ...(matching.definition.secondaryOutcomes ?? [])] : [];
+  const journalOptions = journalAxisOptions(types, choices.flatMap(choice => choice.journal ? [choice.journal] : []));
   const shownOutcome = report ? choices[selectedOutcome] : undefined;
   const latest = studies.find((s) => s.id === id)?.version ?? 0;
   const point = report?.points.find((p) => p.day === day);
@@ -597,6 +633,7 @@ export function ExperimentPanel() {
       {editing ? (
         <ProtocolForm
           key={editing + id + version}
+          types={types}
           initial={
             editing === "revise" && report ? report.definition : defaults()
           }
@@ -666,7 +703,7 @@ export function ExperimentPanel() {
               <select value={selectedOutcome} onChange={(event) => setSelectedOutcome(Number(event.target.value))}>
                 {choices.map((choice, index) => (
                   <option value={index} key={index}>
-                    {index === 0 ? labels.studyPrimaryLabel : labels.studySecondaryLabel} · {displayOutcome(choice, matching?.sourceLabels)}
+                    {index === 0 ? labels.studyPrimaryLabel : labels.studySecondaryLabel} · {displayOutcome(choice, journalOptions, matching?.sourceLabels)}
                   </option>
                 ))}
               </select>
@@ -676,13 +713,7 @@ export function ExperimentPanel() {
           {report && shownOutcome && (
             <>
               <p>
-                {shownOutcome.series
-                  ? seriesLabel({
-                      ...shownOutcome.series,
-                      label:
-                        report.sourceLabel ?? shownOutcome.series.source,
-                    })
-                  : outcomes[shownOutcome.outcome]}{" "}
+                {displayOutcome(shownOutcome, journalOptions, report.sourceLabels)}{" "}
                 · {report.definition.exposure} · {report.definition.schedule}
               </p>
               {outcomeNote(shownOutcome.outcome) && (

@@ -662,6 +662,7 @@ try
         var multipleOutcomes = await ExperimentChecks.CheckSecondaryOutcomes(http, ha);
         await ExperimentChecks.CheckCycles(http, sql, ha);
         await JournalStudyChecks.Run(http, sql);
+        var customOutcomeExperiment = await JournalStudyChecks.RunCustomFields(http, sql);
         var photos = new MealPhotoChecks();
         await photos.Seed(http);
         var thermostat = await HomeFieldChecks.Run(http, sql, today);
@@ -678,6 +679,7 @@ try
         await manualVisits.Seed(http);
         var manualTrips = new ManualLocationTripChecks();
         await manualTrips.Seed(http);
+        var completedDays = await sql.ExecuteScalarAsync<int>("SELECT count(*) FROM entries WHERE type='complete'");
         var archive = await http.GetByteArrayAsync("archive");
         (await http.PostAsJsonAsync("screen/erase", new RoutePeriod(new(2001,2,3),new(2001,2,3)))).EnsureSuccessStatusCode();
         (await http.PostAsJsonAsync("routes/erase", new RoutePeriod(new(2026,3,28),new(2026,3,28)))).EnsureSuccessStatusCode();
@@ -705,9 +707,7 @@ try
             "excluded source period"
         );
         // Only this test's newly created, randomly named database is cleared.
-        await sql.ExecuteAsync(
-            "TRUNCATE garmin_account,sources,entries,analysis_experiments,route_points,screen_intervals,google_timeline_records,manual_location_visits,manual_location_trips CASCADE"
-        );
+        await MealPhotoChecks.ResetArchiveTarget(sql);
         using var zip = new ByteArrayContent(archive);
         await MealPhotoChecks.RejectCorruptArchive(archive, http, sql);
         await MealPhotoChecks.CheckEarlierFormats(archive, http, sql);
@@ -726,6 +726,7 @@ try
         await recipes.VerifyRestored(http);
         await ExperimentChecks.VerifySeries(http, seriesExperiment);
         await ExperimentChecks.VerifySecondaryOutcomes(http, multipleOutcomes.Id, multipleOutcomes.Phases);
+        await JournalStudyChecks.VerifyCustomFields(http, customOutcomeExperiment);
         Check(await sql.ExecuteScalarAsync<bool>("SELECT EXISTS(SELECT FROM home_attributes WHERE source_id=@thermostat AND attribute_name='current_temperature' AND unit_attribute='temperature_unit')", new { thermostat }),
             "Portable import preserves the selected thermostat field and unit source.");
         await HomeEntityHistoryChecks.VerifyStored(sql, thermostat);
@@ -742,7 +743,7 @@ try
         );
         Check(
             await sql.ExecuteScalarAsync<int>("SELECT count(*) FROM entries WHERE type='complete'")
-                == 1,
+                == completedDays,
             "lossless journal import"
         );
         Check(

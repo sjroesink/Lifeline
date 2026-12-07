@@ -6845,6 +6845,7 @@ export interface components {
             endDay: string;
             /** @default  */
             exposure?: string;
+            journal?: null | components["schemas"]["JournalCorrelationAxis"];
             name: string;
             /** @default sleep */
             outcome?: string;
@@ -7983,6 +7984,7 @@ export interface components {
             waitingForArchive: number;
         };
         StudyOutcome: {
+            journal?: null | components["schemas"]["JournalCorrelationAxis"];
             outcome: string;
             series?: null | components["schemas"]["StudySeries"];
         };

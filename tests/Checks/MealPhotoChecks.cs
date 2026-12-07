@@ -135,6 +135,11 @@ sealed class MealPhotoChecks
             throw new Exception("An invalid photo checksum must roll back the entire archive.");
     }
 
+    internal static Task ResetArchiveTarget(NpgsqlConnection sql) => sql.ExecuteAsync("""
+        TRUNCATE garmin_account,sources,entries,analysis_experiments,route_points,screen_intervals,google_timeline_records,manual_location_visits,manual_location_trips CASCADE;
+        DELETE FROM entry_types WHERE NOT (key=ANY(@keys));
+        """, new { keys = Catalog.Builtins.Select(type => type.Key).ToArray() });
+
     internal static async Task CheckEarlierFormats(
         byte[] archive,
         HttpClient http,
@@ -219,9 +224,7 @@ sealed class MealPhotoChecks
                     AND (arrival_ms IS NOT NULL)=@hasTimes AND (corrected_latitude IS NOT NULL)=@hasPosition AND reuse_name=@reuse)
                 """, new { hasTimes = version >= 12, hasPosition = version >= 13, reuse = version >= 14 }))
                 throw new Exception("Earlier archive versions must restore their supported visit changes.");
-            await sql.ExecuteAsync(
-                "TRUNCATE garmin_account,sources,entries,analysis_experiments,route_points,screen_intervals,google_timeline_records,manual_location_visits CASCADE"
-            );
+            await ResetArchiveTarget(sql);
         }
     }
 

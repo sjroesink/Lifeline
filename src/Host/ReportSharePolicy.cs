@@ -154,6 +154,7 @@ static class ReportSharePolicy
         {
             "headache-days" => report.Method == Experiments.HeadacheMethod && report.Unit == "%" && report.DifferenceUnit == "percentage-points",
             "series" => report.Method == Experiments.SeriesMethod && report.DifferenceUnit == report.Unit,
+            "journal" => Experiments.JournalFieldMethods.ContainsValue(report.Method) && report.DifferenceUnit == report.Unit,
             _ when JournalStudyOutcomes.Ratings.Contains(report.Outcome) => report.Method == Experiments.RatingMethod
                 && report.Unit == "score" && report.DifferenceUnit == report.Unit,
             _ => report.Method == Experiments.RecoveryMethod && RecoveryDay.Units.GetValueOrDefault(report.Outcome) == report.Unit

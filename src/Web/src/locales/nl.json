@@ -1085,6 +1085,7 @@
   "studySecondaryHint": "Leg maximaal drie extra meetwaarden vast. De uitkomsten daarvan zijn verkennend.",
   "studySecondaryOutcome": "Extra meetwaarde {number}",
   "studySecondarySeries": "Bronreeks voor extra meetwaarde {number}",
+  "studySecondaryJournalField": "Dagboekveld voor extra meetwaarde {number}",
   "studyRemoveSecondary": "Extra meetwaarde {number} verwijderen",
   "studyReportOutcome": "Meetwaarde in het rapport",
   "studyPrimaryLabel": "Primair",
@@ -1092,6 +1093,9 @@
   "studyReportLoading": "Meetwaarden laden…",
   "studySeriesOutcome": "Eigen meetreeks",
   "studyMeasurementSeries": "Meetreeks voor dit protocol",
+  "studyJournalOutcome": "Numeriek dagboekveld",
+  "studyJournalField": "Dagboekveld voor dit protocol",
+  "studyChooseJournalField": "Kies een numeriek dagboekveld",
   "studyDailyMedian": "Elke dag telt eenmaal mee met de mediaan van de numerieke metingen uit de gekozen bron, dataset en eenheid. Dagen zonder bruikbare waarde blijven leeg.",
   "studyJournalRatings": {
     "energy": "Energie (1–5)",

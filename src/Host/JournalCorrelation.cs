@@ -22,9 +22,8 @@ static class JournalCorrelation
 {
     internal sealed record DailyReadings(double?[] Values, string Unit);
 
-    internal static async Task<DailyReadings> Read(
-        NpgsqlConnection connection, NpgsqlTransaction snapshot, JournalCorrelationAxis axis,
-        DateOnly from, DateOnly to, TimeZoneInfo zone, CancellationToken ct)
+    internal static async Task<(Field Field, int[] Versions)> SelectField(
+        NpgsqlConnection connection, NpgsqlTransaction snapshot, JournalCorrelationAxis axis, CancellationToken ct)
     {
         var definitions = await JournalFieldVersions.Load(connection, snapshot, axis.Type, ct);
         var selected = definitions.GetValueOrDefault(axis.Version)?.FirstOrDefault(f => f.Key == axis.Field);
@@ -34,6 +33,14 @@ static class JournalCorrelation
         var versions = definitions.Where(pair => pair.Value.Any(f => JournalFieldVersions.SameIdentity(f, selected)
             && (f.Kind != "scale" || (f.Min == selected.Min && f.Max == selected.Max))))
             .Select(pair => pair.Key).ToArray();
+        return (selected, versions);
+    }
+
+    internal static async Task<DailyReadings> Read(
+        NpgsqlConnection connection, NpgsqlTransaction snapshot, JournalCorrelationAxis axis,
+        DateOnly from, DateOnly to, TimeZoneInfo zone, CancellationToken ct)
+    {
+        var (selected, versions) = await SelectField(connection, snapshot, axis, ct);
         var totals = await connection.QueryAsync<string?>(new CommandDefinition("""
             WITH calendar AS (
                 SELECT @from::date+i AS day FROM generate_series(0,@to::date-@from::date) i

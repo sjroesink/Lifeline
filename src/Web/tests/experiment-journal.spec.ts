@@ -3,6 +3,82 @@ import { test, expect } from "./owner";
 import labels from "../src/locales/nl.json" with { type: "json" };
 import journal from "../../Host/Locales/nl.json" with { type: "json" };
 
+test("the owner prespecifies a custom journal field and shares only the reviewed experiment summary", async ({ page }) => {
+  const headers = { "X-Life-Request": "1" };
+  const type = "fixture_study_" + randomUUID().slice(0, 8);
+  const version = 1;
+  const field = "distance";
+  const label = "Fixture walking distance";
+  const first = Date.parse("2018-03-23T12:00:00Z");
+  const time = (offset: number) => new Date(first + offset * 86_400_000).toISOString();
+  const day = (offset: number) => time(offset).slice(0, 10);
+  const definition = { key: type, label, version, fields: [{ key: field, kind: "number", label, unit: "km" }] };
+  expect((await page.request.post("/api/v1/entry-types", { headers, data: definition })).ok()).toBe(true);
+  const records = await Promise.all(Array.from({ length: 10 }, (_, offset) =>
+    page.request.post("/api/v1/entries", { headers, data: {
+      id: randomUUID(), type, typeVersion: version, observedAt: time(offset), recordedAt: time(offset),
+      zone: "Europe/Amsterdam", values: { [field]: offset < 5 ? 2 : 5 },
+    } }),
+  ));
+  for (const response of records) expect(response.ok()).toBe(true);
+
+  await page.goto("/");
+  await page.getByRole("button", { name: labels.insights, exact: true }).click();
+  await page.getByRole("button", { name: labels.newExperiment }).click();
+  await page.getByLabel(labels.hypothesis).fill("Fixture walking experiment");
+  await page.getByLabel(labels.primaryOutcome).selectOption("journal");
+  await page.getByLabel(labels.studyJournalField).selectOption(JSON.stringify(["journal", type, version, field, "sum"]));
+  await page.getByRole("button", { name: labels.studyAddSecondary }).click();
+  await page.getByLabel(labels.studySecondaryOutcome.replace("{number}", "1")).selectOption("journal");
+  await page.getByLabel(labels.studySecondaryJournalField.replace("{number}", "1"))
+    .selectOption(JSON.stringify(["journal", type, version, field, "median"]));
+  await page.getByLabel(labels.exposureRule).fill("Longer walk");
+  await page.getByLabel(labels.measurementSchedule).fill("After each walk");
+  await page.getByLabel(labels.baselineStart).fill(day(0));
+  await page.getByLabel(labels.interventionStart).fill(day(5));
+  await page.getByLabel(labels.endFirstCycle).fill(day(9));
+  const saved = page.waitForResponse(response => response.url().endsWith("/api/v1/experiments") && response.request().method() === "POST");
+  await page.getByRole("button", { name: labels.saveExperiment }).click();
+  const { id } = await (await saved).json();
+  expect(id).toBeTruthy();
+  try {
+    await expect(page.getByRole("heading", { name: "Fixture walking experiment" })).toBeVisible();
+    await expect(page.getByText(labels.phaseDifference + " · 3 km", { exact: true })).toBeVisible();
+    await expect(page.getByText(labels.correlationJournalMethod, { exact: true })).toBeVisible();
+    const secondary = page.waitForResponse(response => response.url().includes(`/experiments/${id}/report?`) && response.url().endsWith("secondary=1"));
+    await page.getByLabel(labels.studyReportOutcome).selectOption("1");
+    expect(await (await secondary).json()).toMatchObject({ outcomeIndex: 1, method: "phase-journal-field-day-median-block7-v1" });
+
+    expect((await page.request.post("/api/v1/entry-types", { headers, data: { ...definition, version: 2 } })).ok()).toBe(true);
+    await page.goto("/");
+    await page.getByRole("button", { name: labels.insights, exact: true }).click();
+    await page.getByLabel(labels.selectExperiment).selectOption(id);
+    await page.getByRole("button", { name: labels.reviseProtocol }).click();
+    await expect(page.getByLabel(labels.studyJournalField)).toHaveValue(JSON.stringify(["journal", type, version, field, "sum"]));
+    await page.getByRole("button", { name: labels.close, exact: true }).click();
+
+    await page.getByRole("button", { name: labels.settings, exact: true }).click();
+    const share = page.getByRole("region", { name: labels.shareAnalysis });
+    await share.getByText(labels.selectReport, { exact: true }).click();
+    await share.getByLabel(labels.analysis, { exact: true }).selectOption("analyze_experiment");
+    await share.getByLabel(labels.selectExperiment).selectOption(id);
+    await share.getByRole("button", { name: labels.calculatePreview }).click();
+    const preview = share.getByLabel(labels.reportPreview);
+    await expect(preview).toBeVisible();
+    const report = JSON.parse(await preview.innerText());
+    expect(report.result).toMatchObject({ outcome: "journal", method: "phase-journal-field-day-total-block7-v1", difference: 3, unit: "km" });
+    expect(JSON.stringify(report)).not.toContain(type);
+    expect(report.result).not.toHaveProperty("points");
+    await share.getByRole("button", { name: labels.grantOnce }).click();
+    const grant = share.getByLabel(labels.mcpCode);
+    await expect(grant).toBeVisible();
+    const redeemed = await page.request.post("/api/v1/shares/redeem", { headers, data: { tool: "analyze_experiment", grant: await grant.inputValue() } });
+    expect(await redeemed.json()).toEqual(report);
+  } finally {
+    expect((await page.request.delete(`/api/v1/experiments/${id}`, { headers })).ok()).toBe(true);
+  }
+});
+
 test("the owner compares equally weighted cycles and changes the exclusions", async ({ page }) => {
   const headers = { "X-Life-Request": "1" };
   const first = Date.parse("2009-03-01T12:00:00Z");

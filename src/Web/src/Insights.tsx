@@ -143,7 +143,7 @@ export function Insights({
       <SeriesPatterns key={"patterns-" + day} day={day} />
       <RecoveryYearPanel key={"calendar-" + day} day={day} zone={zone} />
       <ScreenSleep key={"screen-" + day + "-" + days} day={day} days={days} zone={zone} />
-      <ExperimentPanel />
+      <ExperimentPanel types={types} />
       <JournalQuestions key={day + days} types={types} day={day} days={days} zone={zone} onDay={onDay} />
     </>
   );
