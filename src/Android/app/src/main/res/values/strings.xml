@@ -147,6 +147,12 @@
     <string name="map_region">Regiokaart</string>
     <string name="map_back">Terug naar dagboek</string>
     <string name="map_fit">Toon hele spoor</string>
+    <string name="route_export_gpx">Route opslaan als GPX</string>
+    <string name="route_export_help">Sla het bewaarde GPS-spoor van de geopende dag op. Met de datumknoppen kies je een periode van maximaal 31 dagen.</string>
+    <string name="route_export_choose_file">Kies opslaglocatie</string>
+    <string name="route_export_empty">Geen bewaarde GPS-punten in deze periode.</string>
+    <string name="route_export_saved">GPX-bestand opgeslagen.</string>
+    <string name="route_export_failed">Het GPX-bestand kon niet worden opgeslagen.</string>
     <string name="map_count">%1$d meetpunten · %2$s</string>
     <string name="map_track_only">Alleen spoor · geen achtergrondkaart</string>
     <string name="map_credit">© OpenStreetMap contributors</string>

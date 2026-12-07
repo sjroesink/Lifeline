@@ -74,6 +74,7 @@ class RouteMapActivity : ComponentActivity() {
         var settings by rememberSaveable { mutableStateOf(false) }
         var server by rememberSaveable { mutableStateOf(false) }
         var localCalendar by rememberSaveable { mutableStateOf(false) }
+        var exportRoute by rememberSaveable { mutableStateOf(false) }
         var googleImport by rememberSaveable { mutableStateOf(false) }
         var serverRevision by remember { mutableIntStateOf(0) }
         var targetPlace by remember { mutableStateOf<PlaceSearchMatch?>(null) }
@@ -110,6 +111,9 @@ class RouteMapActivity : ComponentActivity() {
                     actions = {
                         if (!server) IconButton(onClick = { localCalendar = true }) {
                             Icon(painterResource(R.drawable.ic_calendar), contentDescription = stringResource(R.string.route_local_calendar))
+                        }
+                        if (!server) IconButton(onClick = { exportRoute = true }) {
+                            Icon(painterResource(R.drawable.ic_download), contentDescription = stringResource(R.string.route_export_gpx))
                         }
                         TextButton(onClick = { settings = true }) {
                             Icon(painterResource(R.drawable.ic_map), contentDescription = null, modifier = Modifier.size(16.dp))
@@ -218,6 +222,8 @@ class RouteMapActivity : ComponentActivity() {
             epochDay = it.toEpochDay()
             picking = false
         }, dismiss = { localCalendar = false })
+
+        if (exportRoute && !server) RouteGpxDialog(history, day, zone) { exportRoute = false }
 
         if (googleImport) GoogleTimelineImportDialog(dismiss = { googleImport = false }, openDay = {
             googleImport = false

@@ -84,7 +84,7 @@ internal fun ServerTripSearch(phone: PhoneConnection, day: LocalDate, onOpen: (P
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = { submit() }),
                 )
-                LocationSearchDates(day, from, to, { nextFrom, nextTo -> from = nextFrom; to = nextTo })
+                LocationSearchDates(day, from, to) { nextFrom, nextTo -> from = nextFrom; to = nextTo }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     SearchFilter(mode, R.string.server_trip_search_all_modes, searchModes, !busy, Modifier.weight(1f)) { mode = it }
                     SearchFilter(source, R.string.server_trip_search_all_sources, tripSources, !busy, Modifier.weight(1f)) { source = it }

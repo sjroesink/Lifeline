@@ -4,9 +4,11 @@ import android.location.Location
 import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import java.io.ByteArrayOutputStream
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import javax.xml.parsers.DocumentBuilderFactory
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -17,6 +19,54 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class RouteHistoryTest {
+    @Test
+    fun localGpxKeepsRepeatedHourTimestampsAndSeparatesErasedOrSimulatedFixes() = runBlocking {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext
+        val db = Room.inMemoryDatabaseBuilder(app, JournalDatabase::class.java).build()
+        try {
+            val routes = db.routes()
+            val zone = ZoneId.of("Europe/Amsterdam")
+            val day = LocalDate.of(2024, 10, 27)
+            val start = day.atStartOfDay(zone).toInstant().toEpochMilli()
+            val end = day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+            routes.begin(RouteSession("a", 1, start, zone.id, profile = "MOVING", intervalSeconds = 30))
+            routes.begin(RouteSession("b", 1, start, zone.id, profile = "MOVING", intervalSeconds = 30))
+            fun add(id: String, at: Long, elapsed: Long, longitude: Double, session: String = "a", mock: Boolean = false) {
+                routes.record(RoutePoint(id, session, at, at, elapsed * 1_000_000L, 0.00000001, longitude, 5f,
+                    "test", true, "MOVING", 30, false, zone.id, mock))
+            }
+            val first = Instant.parse("2024-10-27T00:15:00Z").toEpochMilli()
+            add("out-of-range-before", start - 1, 0, 3.0)
+            add("first", first, 100000, 180.0)
+            add("continuous", first + 10000, 110000, 179.99)
+            add("simulated", first + 20000, 120000, 7.0, mock = true)
+            add("after-simulation", first + 30000, 130000, 8.0)
+            add("erased", first + 40000, 140000, 9.0)
+            add("after-erasure", first + 50000, 150000, 10.0)
+            routes.exclude(RouteExclusion("test-window", first + 39000, first + 41000))
+            val repeatedHour = Instant.parse("2024-10-27T01:15:00Z").toEpochMilli()
+            add("second-session", repeatedHour, 160000, 11.0, session = "b")
+            add("out-of-range-end", end, 165000, 12.0, session = "b")
+
+            val fixes = routes.exportFixes(start, end)
+            assertEquals(listOf(first, first + 10000, first + 30000, first + 50000, repeatedHour), fixes.map { it.observedAt })
+            assertEquals(listOf(true, false, true, true, true), fixes.map { it.startsSegment })
+            val output = ByteArrayOutputStream().also { writeRouteGpx(fixes, it) }
+            val document = DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }
+                .newDocumentBuilder().parse(output.toByteArray().inputStream())
+            val namespace = "http://www.topografix.com/GPX/1/1"
+            assertEquals(namespace, document.documentElement.namespaceURI)
+            assertEquals("1.1", document.documentElement.getAttribute("version"))
+            assertEquals(4, document.getElementsByTagNameNS(namespace, "trkseg").length)
+            val points = document.getElementsByTagNameNS(namespace, "trkpt")
+            assertEquals(5, points.length)
+            assertEquals("0.000000010", points.item(0).attributes.getNamedItem("lat").nodeValue)
+            assertEquals("-180.0", points.item(0).attributes.getNamedItem("lon").nodeValue)
+            assertEquals("2024-10-27T00:15:00Z", points.item(0).textContent)
+            assertEquals("2024-10-27T01:15:00Z", points.item(4).textContent)
+        } finally { db.close() }
+    }
+
     @Test
     fun routeWeekClipsLocalDaysAndErasedTimeWithoutDoubleCountingSessions() = runBlocking {
         val app = InstrumentationRegistry.getInstrumentation().targetContext

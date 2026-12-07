@@ -51,6 +51,7 @@ data class LocalRouteCalendarDay(val day: Int, val phone: Boolean, val erased: B
 data class RouteTimeWindow(val startMs: Long, val endMs: Long)
 data class RouteDayPoints(val points: Int, val precise: Int, val resumed: Int)
 data class RouteWeekSnapshot(val sessions: List<RouteTimeWindow>, val exclusions: List<RouteTimeWindow>, val days: List<RouteDayPoints>)
+data class RouteExportFix(val latitude: Double, val longitude: Double, val observedAt: Long, val startsSegment: Boolean)
 
 data class MapFix(val latitude: Double, val longitude: Double, val startsSegment: Boolean,
     val observedAt: Long, val elapsedNanos: Long, val accuracyMeters: Float?, val intervalSeconds: Int,
@@ -119,6 +120,21 @@ interface RouteHistory {
 
     @Query(ROUTE_FIX_QUERY)
     fun mapFixes(start: Long, end: Long): Flow<List<MapFix>>
+
+    @Query("""WITH fixes AS (
+        SELECT sessionId,elapsedNanos,observedAt,latitude,longitude,mock,gapBefore,intervalSeconds,
+            lag(observedAt) OVER acquisition AS previousAt,lag(elapsedNanos) OVER acquisition AS previousElapsed,
+            lag(mock) OVER acquisition AS previousMock,lag(intervalSeconds) OVER acquisition AS previousInterval
+        FROM route_points p WHERE observedAt>=:start AND observedAt<:end
+            AND NOT EXISTS(SELECT 1 FROM route_exclusions e WHERE p.observedAt>=e.startMs AND p.observedAt<e.endMs)
+        WINDOW acquisition AS (PARTITION BY sessionId ORDER BY elapsedNanos)
+    ) SELECT latitude,longitude,observedAt,
+        (previousAt IS NULL OR gapBefore OR previousMock OR observedAt<=previousAt
+            OR abs(observedAt-previousAt-(elapsedNanos-previousElapsed)/1000000)>5000
+            OR observedAt-previousAt>(max(previousInterval,intervalSeconds)*2+30)*1000
+            OR EXISTS(SELECT 1 FROM route_exclusions e WHERE e.startMs<observedAt AND e.endMs>previousAt)) AS startsSegment
+    FROM fixes WHERE NOT mock ORDER BY sessionId,elapsedNanos""")
+    suspend fun exportFixes(start: Long, end: Long): List<RouteExportFix>
 
     @Query("""SELECT
         (SELECT observedAt FROM route_points WHERE observedAt < :start AND mock = 0 ORDER BY observedAt DESC LIMIT 1) AS previous,

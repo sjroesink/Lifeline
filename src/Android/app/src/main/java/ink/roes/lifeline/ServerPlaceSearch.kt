@@ -163,7 +163,7 @@ internal fun ServerPlaceSearch(phone: PhoneConnection, day: LocalDate, selectedP
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = { submit() }),
                 )
-                LocationSearchDates(day, from, to, { nextFrom, nextTo -> from = nextFrom; to = nextTo })
+                LocationSearchDates(day, from, to) { nextFrom, nextTo -> from = nextFrom; to = nextTo }
                 if (near != null && map?.supportsRadius == true) Box {
                     TextButton(onClick = { choosingRadius = true }, enabled = !busy) {
                         Text(stringResource(R.string.server_location_search_radius, stringResource(radiusLabels.getValue(radius))))
@@ -260,7 +260,8 @@ private fun SavedPlacesDialog(phone: PhoneConnection, onDismiss: () -> Unit,
 }
 
 @Composable
-internal fun LocationSearchDates(day: LocalDate, from: LocalDate?, to: LocalDate?, change: (LocalDate?, LocalDate?) -> Unit) {
+internal fun LocationSearchDates(day: LocalDate, from: LocalDate?, to: LocalDate?, enabled: Boolean = true,
+    change: (LocalDate?, LocalDate?) -> Unit) {
     val context = LocalContext.current
     val date = remember { DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM) }
     fun selectDate(current: LocalDate?, update: (LocalDate) -> Unit) {
@@ -269,15 +270,15 @@ internal fun LocationSearchDates(day: LocalDate, from: LocalDate?, to: LocalDate
             initial.year, initial.monthValue - 1, initial.dayOfMonth).show()
     }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedButton(onClick = { selectDate(from) { change(it, to) } }, modifier = Modifier.weight(1f)) {
+        OutlinedButton(onClick = { selectDate(from) { change(it, to) } }, enabled = enabled, modifier = Modifier.weight(1f)) {
             Text(from?.format(date) ?: stringResource(R.string.server_location_search_from))
         }
-        OutlinedButton(onClick = { selectDate(to) { change(from, it) } }, modifier = Modifier.weight(1f)) {
+        OutlinedButton(onClick = { selectDate(to) { change(from, it) } }, enabled = enabled, modifier = Modifier.weight(1f)) {
             Text(to?.format(date) ?: stringResource(R.string.server_location_search_to))
         }
     }
     if (from != null || to != null) {
-        TextButton(onClick = { change(null, null) }) { Text(stringResource(R.string.server_location_search_dates_clear)) }
+        TextButton(onClick = { change(null, null) }, enabled = enabled) { Text(stringResource(R.string.server_location_search_dates_clear)) }
     }
 }
 
