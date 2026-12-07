@@ -147,27 +147,8 @@ export function AnomalyDays({
                   {labels.openAnomalyDay}
                 </button>
                 {expanded === row.day && (
-                  <table className="analysis-table">
-                    <caption>
-                      {labels.referenceDays} ({row.references.length})
-                    </caption>
-                    <thead>
-                      <tr>
-                        <th scope="col">{labels.date}</th>
-                        <th scope="col">
-                          {seriesSummary || !unit ? metricLabel : `${metricLabel} (${unit})`}
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {row.references.map((r) => (
-                        <tr key={r.day}>
-                          <th scope="row">{r.day}</th>
-                          <td>{display(r.value, unit)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                  <AnomalyReferences row={row} zone={summary.zone} unit={unit}
+                    heading={seriesSummary || !unit ? metricLabel : `${metricLabel} (${unit})`} />
                 )}
               </details>
             ))}
@@ -182,5 +163,63 @@ export function AnomalyDays({
         </>
       )}
     </section>
+  );
+}
+
+function AnomalyReferences({ row, zone, heading, unit }: {
+  row: components["schemas"]["FlaggedDay"];
+  zone: string;
+  heading: string;
+  unit: string;
+}) {
+  const context = row.context;
+  const mapping = context?.mappingChange;
+  const change = context?.sourceChange;
+  const illnessReferences = new Set(context?.illnessReferenceDays);
+  return (
+    <>
+      {context && (
+        <ul aria-label={labels.anomalyDayContext}>
+          {context.illnessOnDay && <li>{labels.anomalyDayIllness}</li>}
+          {illnessReferences.size > 0 && (
+            <li>{labels.anomalyReferenceIllnessDays.replace("{count}", String(illnessReferences.size))}</li>
+          )}
+          {change && (
+            <li>{labels.anomalySourceChange} · {change.previousDay} {change.previousLabel} → {change.nextDay} {change.nextLabel}</li>
+          )}
+          {mapping && (
+            <li>
+              {labels.anomalySensorMappingChange} · <time dateTime={mapping.effectiveAt}>
+                {new Date(mapping.effectiveAt).toLocaleString("nl-NL", {
+                  timeZone: zone, year: "numeric", month: "short", day: "numeric",
+                  hour: "2-digit", minute: "2-digit", timeZoneName: "shortOffset",
+                })}
+              </time> · {mapping.previousEntity} → {mapping.nextEntity}
+            </li>
+          )}
+        </ul>
+      )}
+      <table className="analysis-table">
+        <caption>{labels.referenceDays} ({row.references.length})</caption>
+        <thead>
+          <tr>
+            <th scope="col">{labels.date}</th>
+            <th scope="col">{heading}</th>
+            {illnessReferences.size > 0 && <th scope="col">{labels.anomalyDiaryContext}</th>}
+          </tr>
+        </thead>
+        <tbody>
+          {row.references.map((reference) => (
+            <tr key={reference.day}>
+              <th scope="row">{reference.day}</th>
+              <td>{display(reference.value, unit)}</td>
+              {illnessReferences.size > 0 && (
+                <td>{illnessReferences.has(reference.day) ? labels.anomalyIllnessRecorded : ""}</td>
+              )}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </>
   );
 }

@@ -26,8 +26,14 @@ sealed class RecoveryBaseline
     internal static async Task<RecoveryBaseline> Load(string metric, DateOnly start, DateOnly end,
         NpgsqlDataSource db, CancellationToken ct)
     {
-        if (!RecoveryDay.Units.ContainsKey(metric)) throw new ArgumentException("Select a known recovery metric.");
         await using var connection = await db.OpenConnectionAsync(ct);
+        return await Load(metric, start, end, connection, null, ct);
+    }
+
+    internal static async Task<RecoveryBaseline> Load(string metric, DateOnly start, DateOnly end,
+        NpgsqlConnection connection, NpgsqlTransaction? transaction, CancellationToken ct)
+    {
+        if (!RecoveryDay.Units.ContainsKey(metric)) throw new ArgumentException("Select a known recovery metric.");
         var rows = await connection.QueryAsync<Reading>(new CommandDefinition("""
             WITH readings AS (
                 SELECT day,source_id,CASE @metric WHEN 'sleep' THEN seconds ELSE score END AS v
@@ -43,7 +49,7 @@ sealed class RecoveryBaseline
             FROM readings r JOIN sources s ON s.id=r.source_id
             WHERE NOT EXISTS(SELECT FROM excluded_days x WHERE x.source_id=r.source_id AND x.day=r.day)
             GROUP BY r.day,r.source_id,s.label
-            """, new { metric, start, end }, cancellationToken: ct));
+            """, new { metric, start, end }, transaction, cancellationToken: ct));
         return new(rows.ToArray());
     }
 

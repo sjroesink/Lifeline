@@ -80,10 +80,32 @@ static class AnomalyChecks
         if (refs.Length != 26 || refs.Any(r => r.GetProperty("day").GetString() is "2011-03-11" or "2011-03-12"))
             throw new Exception("An excluded reference day must disappear from the calculation and drill-down.");
         await CheckDailyBaseline(api, garmin, other, revised);
+        await CheckRecoveryContext(api, sql, garmin, other);
         await CheckExactSeries(api, sql, other, garmin);
         Console.WriteLine(
             "OK aggregate anomaly counts across a clock change, both tails, source switches, missing days and zero dispersion"
         );
+    }
+
+    static async Task CheckRecoveryContext(HttpClient api, NpgsqlConnection sql, Guid garmin, Guid other)
+    {
+        await sql.ExecuteAsync("""
+            UPDATE points SET source_id=@other
+            WHERE source_id=@garmin AND day IN ('2011-03-26','2011-03-27') AND dataset='daily' AND metric='heart.rest';
+            """, new { garmin, other });
+        var detailed = await api.GetFromJsonAsync<JsonElement>("analyses/anomalies/days?end=2011-03-29&days=1&metric=rest");
+        var flagged = detailed.GetProperty("flagged");
+        if (flagged.GetArrayLength() != 1)
+            throw new Exception("The recovery fixture must retain one flagged day after the source change.");
+        var flag = flagged[0];
+        var change = flag.GetProperty("context").GetProperty("sourceChange");
+        var previousLabel = await sql.QuerySingleAsync<string>("SELECT label FROM sources WHERE id=@other", new { other });
+        if (change.GetProperty("previousDay").GetString() != "2011-03-27"
+            || change.GetProperty("nextDay").GetString() != "2011-03-28"
+            || change.GetProperty("previousLabel").GetString() != previousLabel
+            || change.GetProperty("nextLabel").GetString() != flag.GetProperty("label").GetString()
+            || flag.GetProperty("references").EnumerateArray().Any(reference => reference.GetProperty("day").GetString() == "2011-03-27"))
+            throw new Exception("An observed source switch should identify both dated measurements without mixing reference sources.");
     }
 
     static async Task CheckExactSeries(HttpClient api, NpgsqlConnection sql, Guid source, Guid other)
@@ -133,7 +155,47 @@ static class AnomalyChecks
             || (await api.GetAsync(path)).StatusCode != HttpStatusCode.BadRequest
             || (await api.GetAsync(path + "&unit=K")).StatusCode != HttpStatusCode.NotFound)
             throw new Exception("Short or constant references stay unclassified and exact unit selection is required.");
+        await CheckSeriesContext(api, sql, source, path + "&unit=%C2%B0C", report);
         Console.WriteLine("OK exact series anomaly days, earlier references, date exclusions, finite day medians, unit filtering and zero dispersion");
+    }
+
+    static async Task CheckSeriesContext(HttpClient api, NpgsqlConnection sql, Guid source, string path, JsonElement before)
+    {
+        await sql.ExecuteAsync("""
+            INSERT INTO home_entity_periods(source_id,until_at,entity) VALUES
+                (@source,'2017-02-26T05:30Z','sensor.fixture_earlier'),
+                (@source,'2017-03-24T05:30Z','sensor.fixture_previous'),
+                (@source,'2017-04-04T05:30Z','sensor.fixture_next');
+            INSERT INTO entries(id,type,type_version,observed_at,recorded_at,zone,values_json,original_hash)
+            SELECT gen_random_uuid(),'journal.illness',1,at,at,zone,
+                jsonb_build_object('last_day',last_day,'note','Fixture private notes'), 'fixture-anomaly-context'
+            FROM (VALUES
+                ('2017-03-06T09:00Z'::timestamptz,'Europe/Amsterdam','2017-03-06'),
+                ('2017-03-27T23:30Z'::timestamptz,'America/New_York','2017-03-27'),
+                ('2017-03-29T08:30Z'::timestamptz,'Europe/Amsterdam','2017-03-29')
+            ) periods(at,zone,last_day);
+            """, new { source });
+        var after = await api.GetFromJsonAsync<JsonElement>(path);
+        var first = after.GetProperty("flagged")[0];
+        var context = first.GetProperty("context");
+        var mapping = context.GetProperty("mappingChange");
+        if (!context.GetProperty("illnessOnDay").GetBoolean()
+            || !context.GetProperty("illnessReferenceDays").EnumerateArray().Select(day => day.GetString()).SequenceEqual(["2017-03-28"])
+            || mapping.GetProperty("day").GetString() != "2017-03-24"
+            || mapping.GetProperty("effectiveAt").GetDateTimeOffset() != DateTimeOffset.Parse("2017-03-24T05:30Z")
+            || mapping.GetProperty("previousEntity").GetString() != "sensor.fixture_previous"
+            || mapping.GetProperty("nextEntity").GetString() != "sensor.fixture_next"
+            || first.GetProperty("references").GetRawText() != before.GetProperty("flagged")[0].GetProperty("references").GetRawText()
+            || after.GetProperty("summary").GetRawText() != before.GetProperty("summary").GetRawText()
+            || after.GetRawText().Contains("Fixture private notes"))
+            throw new Exception("Anomaly context must use the report calendar, retained references and the latest effective mapping without changing statistics.");
+
+        await sql.ExecuteAsync("UPDATE entries SET deleted=true WHERE original_hash='fixture-anomaly-context'");
+        var erased = await api.GetFromJsonAsync<JsonElement>(path);
+        var erasedContext = erased.GetProperty("flagged")[0].GetProperty("context");
+        if (erasedContext.GetProperty("illnessOnDay").GetBoolean() || erasedContext.GetProperty("illnessReferenceDays").GetArrayLength() > 0)
+            throw new Exception("Erased illness entries must disappear from anomaly context.");
+        Console.WriteLine("OK contextual illness dates, effective sensor remapping, note privacy and erasure alongside unchanged anomaly counts");
     }
 
     static async Task CheckDailyBaseline(HttpClient api, Guid first, Guid second, JsonElement anomalyReport)

@@ -6955,6 +6955,12 @@ export interface components {
             /** Format: double */
             longitude: number | string;
         };
+        AnomalyContext: {
+            illnessOnDay: boolean;
+            illnessReferenceDays: string[];
+            mappingChange: null | components["schemas"]["SensorMappingChange"];
+            sourceChange: null | components["schemas"]["MeasurementSourceChange"];
+        };
         AnomalyReference: {
             /** Format: date */
             day: string;
@@ -7289,6 +7295,7 @@ export interface components {
             unit?: null | string;
         };
         FlaggedDay: {
+            context?: null | components["schemas"]["AnomalyContext"];
             /** Format: date */
             day: string;
             high: boolean;
@@ -7923,6 +7930,14 @@ export interface components {
             nextCursor: null | string;
             points: components["schemas"]["SeriesReading"][];
         };
+        MeasurementSourceChange: {
+            /** Format: date */
+            nextDay: string;
+            nextLabel: string;
+            /** Format: date */
+            previousDay: string;
+            previousLabel: string;
+        };
         MetricHistory: {
             /** Format: date */
             firstDay: null | string;
@@ -8215,6 +8230,14 @@ export interface components {
             sources: components["schemas"]["ScreenOption"][];
             /** Format: int32 */
             usableNights: number | string;
+        };
+        SensorMappingChange: {
+            /** Format: date */
+            day: string;
+            /** Format: date-time */
+            effectiveAt: string;
+            nextEntity: string;
+            previousEntity: string;
         };
         SeriesAnomalyReport: {
             flagged: components["schemas"]["FlaggedDay"][];

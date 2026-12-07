@@ -140,7 +140,8 @@ try {
     ...anomalies.result, method: "rolling-series-day-median-mad-v1", source: "00000000-0000-4000-8000-000000000001",
     dataset: "history", metric: "fixture.temperature", unit: "°C", excluded: 1, missing: 29,
   } };
-  for (const result of [{ ...seriesAnomalies.result, excluded: 2 }, { ...seriesAnomalies.result, references: [] }]) {
+  for (const result of [{ ...seriesAnomalies.result, excluded: 2 }, { ...seriesAnomalies.result, references: [] },
+    { ...seriesAnomalies.result, context: { illnessOnDay: true, mappingChange: { previousEntity: "sensor.fixture" } } }]) {
     const denied = await fetch(new URL("/api/v1/shares", url), {
       method: "POST", headers: { ...headers, cookie },
       body: JSON.stringify({ tool: seriesAnomalies.tool, result: { ...seriesAnomalies, result } }),

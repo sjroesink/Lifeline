@@ -112,6 +112,9 @@ test("the owner selects an exact sensor series, inspects its baseline and approv
     expect(Object.fromEntries(query)).toEqual({ dataset: "history", metric: series.metric, unit: series.unit, end, days: "5" });
     return route.fulfill({ json: { unit: series.unit, summary, flagged: [{
       day, source, label: catalog.label, value: 31, median: 21, mad: 1, high: true, references,
+      context: { illnessOnDay: true, illnessReferenceDays: [references[0].day], sourceChange: null,
+        mappingChange: { day: "2017-03-24", effectiveAt: "2017-03-24T05:30:00Z",
+          previousEntity: "sensor.fixture_previous", nextEntity: "sensor.fixture_next" } },
     }] } });
   });
   await page.goto("/");
@@ -120,8 +123,15 @@ test("the owner selects an exact sensor series, inspects its baseline and approv
   await page.getByRole("button", { name: labels.anomalyQuestion }).click();
   const choice = page.getByRole("combobox", { name: labels.metric, exact: true });
   await choice.selectOption({ label: `${catalog.label} · ${series.metric} · ${series.unit} · history` });
+  await expect(page.getByRole("list", { name: labels.anomalyDayContext })).toHaveCount(0);
   await page.getByText(`${day} · ${labels.higherThanBaseline} · 31 °C`, { exact: true }).click();
-  await expect(page.getByRole("table", { name: `${labels.referenceDays} (14)` }).getByRole("row")).toHaveCount(15);
+  const context = page.getByRole("list", { name: labels.anomalyDayContext });
+  await expect(context.getByText(labels.anomalyDayIllness)).toBeVisible();
+  await expect(context.getByText(/sensor\.fixture_previous → sensor\.fixture_next/)).toContainText("06:30");
+  const table = page.getByRole("table", { name: `${labels.referenceDays} (14)` });
+  await expect(table.getByRole("row")).toHaveCount(15);
+  await expect(table.getByRole("row", { name: /2017-03-01/ })).toContainText(labels.anomalyIllnessRecorded);
+  await expect(table.getByRole("row", { name: /2017-03-02/ })).not.toContainText(labels.anomalyIllnessRecorded);
   await expect(page.getByText(labels.anomalyExcludedDays, { exact: true }).locator("..").locator("dd")).toHaveText("1");
   await page.getByText(labels.shareAnomalyCounts, { exact: true }).click();
   expect(JSON.parse(await page.getByLabel(labels.reportPreview).innerText())).toEqual({
