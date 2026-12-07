@@ -2,8 +2,11 @@ using System.Data;
 using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using Dapper;
+using Microsoft.AspNetCore.Http.Json;
+using Microsoft.Extensions.Options;
 using Npgsql;
 
 namespace Life;
@@ -68,6 +71,7 @@ internal static class LocationTimeline
     internal static void MapMobile(RouteGroupBuilder mobile)
     {
         mobile.MapGet("/location-history/day", MobileDay).ExcludeFromDescription();
+        mobile.MapGet("/location-history/export-period", MobileExportPeriod).ExcludeFromDescription();
         LocationCalendar.MapMobile(mobile);
         LocationSearch.MapMobile(mobile);
         LocationPlaceDirectory.MapMobile(mobile);
@@ -94,10 +98,15 @@ internal static class LocationTimeline
 
     static LocationPeriodExport ExportPeriod(DateOnly from, DateOnly to, TimeZoneInfo zone, NpgsqlDataSource db, CancellationToken ct)
     {
+        ValidateExportPeriod(from, to, zone);
+        return new(from, to, zone.Id, ExportDays(from, to, zone, db, ct));
+    }
+
+    static void ValidateExportPeriod(DateOnly from, DateOnly to, TimeZoneInfo zone)
+    {
         if (to.DayNumber - from.DayNumber is < 0 or >= 31)
             throw new ArgumentException("Choose a period of up to 31 calendar days.");
         RouteTracks.Bounds(from, to, zone);
-        return new(from, to, zone.Id, ExportDays(from, to, zone, db, ct));
     }
 
     static async IAsyncEnumerable<LocationTimelineDay> ExportDays(DateOnly from, DateOnly to, TimeZoneInfo zone,
@@ -105,9 +114,40 @@ internal static class LocationTimeline
     {
         await using var connection = await db.OpenConnectionAsync(ct);
         await using var snapshot = await connection.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
+        await foreach (var day in ReadExportDays(from, to, zone, connection, snapshot, ct))
+            yield return day;
+        await snapshot.CommitAsync(ct);
+    }
+
+    static async IAsyncEnumerable<LocationTimelineDay> ReadExportDays(DateOnly from, DateOnly to, TimeZoneInfo zone,
+        NpgsqlConnection connection, NpgsqlTransaction snapshot, [EnumeratorCancellation] CancellationToken ct)
+    {
         for (var day = from; day <= to; day = day.AddDays(1))
             yield return await Read(day, null, zone, false, false, false, connection, snapshot, ct);
+    }
+
+    static async Task MobileExportPeriod(DateOnly from, DateOnly to, HttpContext context, TimeZoneInfo zone,
+        NpgsqlDataSource db, IOptions<JsonOptions> json, CancellationToken ct)
+    {
+        await using var connection = await db.OpenConnectionAsync(ct);
+        await using var snapshot = await connection.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
+        var grant = await MobileDevices.Access(context, connection, snapshot);
+        if (grant == null || !grant.LocationHistoryAccess)
+        {
+            context.Response.StatusCode = grant == null ? StatusCodes.Status401Unauthorized : StatusCodes.Status403Forbidden;
+            return;
+        }
+
+        ValidateExportPeriod(from, to, zone);
+        context.Response.ContentType = "application/x-ndjson; charset=utf-8";
+        await foreach (var day in ReadExportDays(from, to, zone, connection, snapshot, ct))
+        {
+            await JsonSerializer.SerializeAsync(context.Response.Body, day, json.Value.SerializerOptions, ct);
+            await context.Response.WriteAsync("\n", ct);
+        }
         await snapshot.CommitAsync(ct);
+        // A complete set of day records can still precede a failed transaction or response.
+        await context.Response.WriteAsync("{\"complete\":true}\n", ct);
     }
 
     static async Task<IResult> MobileDay(DateOnly day, string? visit, HttpContext context, TimeZoneInfo zone,

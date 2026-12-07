@@ -81,7 +81,33 @@ static class GpxRouteChecks
         (await owner.PutAsJsonAsync(permission, new LocationHistoryAccess(true))).EnsureSuccessStatusCode();
         var native = (await phone.GetFromJsonAsync<LocationTimelineDay>("/api/mobile/v1/" + locationDay))!;
         if (!native.Phone.SequenceEqual(report.Phone)) throw new Exception("Android must receive the same GPX provenance and positions.");
+        const string periodPath = "/api/mobile/v1/location-history/export-period";
+        const string period = periodPath + "?from=" + day + "&to=2004-11-02";
+        using var rejectedRange = await phone.GetAsync(periodPath + "?from=2004-10-01&to=2004-11-02");
+        using var rejectedOrder = await phone.GetAsync(periodPath + "?from=2004-11-02&to=" + day);
+        if (rejectedRange.StatusCode != HttpStatusCode.BadRequest || rejectedOrder.StatusCode != HttpStatusCode.BadRequest)
+            throw new Exception("Mobile location export must validate the requested date range.");
+        using var nativePeriod = await phone.GetAsync(period);
+        nativePeriod.EnsureSuccessStatusCode();
+        if (nativePeriod.Content.Headers.ContentType?.MediaType != "application/x-ndjson" ||
+            nativePeriod.Headers.CacheControl?.NoStore != true)
+            throw new Exception("Mobile location export must be private and use newline-delimited day reports.");
+        var days = (await nativePeriod.Content.ReadAsStringAsync()).Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        var json = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        if (days.Length != 4 || days[3] != """{"complete":true}""" ||
+            JsonSerializer.Deserialize<LocationTimelineDay>(days[0], json) is not { } first ||
+            first.Day != DateOnly.Parse(day) || first.Zone != native.Zone || !first.Phone.SequenceEqual(native.Phone) ||
+            JsonSerializer.Deserialize<LocationTimelineDay>(days[1], json) is not { } middle ||
+            middle.Day != erased || middle.Phone.Count != 0 ||
+            JsonSerializer.Deserialize<LocationTimelineDay>(days[2], json) is not { } last ||
+            last.Day != new DateOnly(2004, 11, 2) || last.Phone.Count(point => point.ImportedGpx) != 1)
+            throw new Exception("Mobile location export must return ordered calendar days and preserve GPX provenance and erasure.");
         (await owner.PutAsJsonAsync(permission, new LocationHistoryAccess(false))).EnsureSuccessStatusCode();
+        using var deniedPeriod = await phone.GetAsync(period);
+        using var unpaired = await owner.GetAsync(period);
+        if (deniedPeriod.StatusCode != HttpStatusCode.Forbidden || unpaired.StatusCode != HttpStatusCode.Unauthorized ||
+            (await deniedPeriod.Content.ReadAsStringAsync()).Length != 0)
+            throw new Exception("Mobile location export must require a paired phone with the current location history permission.");
 
         var version10 = fixture.Replace("GPX/1/1", "GPX/1/0").Replace("version=\"1.1\"", "version=\"1.0\"");
         if (await Post("preview", version10) is not { Importable: 0, Duplicates: 7, Excluded: 1 })

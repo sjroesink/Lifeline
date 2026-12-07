@@ -1,6 +1,7 @@
 package ink.roes.lifeline
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import java.io.StringWriter
 import java.time.Instant
 import java.time.LocalDate
 import org.json.JSONObject
@@ -10,6 +11,42 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class ServerGeoJsonTest {
+    @Test
+    fun periodMergesOvernightVisitsAndKeepsSeparateTrackDays() {
+        val first = LocalDate.parse("2024-10-26")
+        val last = first.plusDays(1)
+        val arrival = Instant.parse("2024-10-26T21:50:00Z").toEpochMilli()
+        val departure = Instant.parse("2024-10-27T00:30:00Z").toEpochMilli()
+        val destination = StringWriter()
+        val export = ServerPeriodGeoJson(destination, first, last)
+        for ((day, time) in listOf(first to arrival, last to departure)) {
+            val report = ServerLocationDay.read(day, JSONObject("""
+                {"day":"$day","zone":"Europe/Amsterdam","truncated":${day == last},
+                 "google":[{"kind":"visit","id":"fixture","startMs":$arrival,"endMs":$departure,
+                            "latitude":52,"longitude":5,"placeName":"Fixture café"}],
+                 "phone":[{"deviceId":"fixture","sessionId":"fixture","observedAt":$time,"longitude":5,"latitude":52}]}
+            """.trimIndent()))
+            export.day(day, report)
+        }
+        assertEquals(R.string.server_location_export_period_truncated, export.finish())
+        val json = JSONObject(destination.toString())
+        assertEquals(first.toString(), json.getString("from"))
+        assertEquals(last.toString(), json.getString("to"))
+        assertEquals("Europe/Amsterdam", json.getString("timeZone"))
+        assertTrue(json.getBoolean("truncated"))
+        assertEquals("[\"$last\"]", json.getJSONArray("truncatedDays").toString())
+        val features = json.getJSONArray("features")
+        assertEquals(3, features.length())
+        val items = List(features.length()) { features.getJSONObject(it).getJSONObject("properties") }
+        val visit = items.single { it.getString("kind") == "visit" }
+        assertEquals("Fixture café", visit.getString("name"))
+        assertEquals("[\"$first\",\"$last\"]", visit.getJSONArray("calendarDays").toString())
+        assertEquals("2024-10-26T21:50:00Z", visit.getString("start"))
+        assertEquals("2024-10-27T00:30:00Z", visit.getString("end"))
+        assertEquals(listOf("[\"$first\"]", "[\"$last\"]"),
+            items.filter { it.getString("kind") == "phone" }.map { it.getJSONArray("calendarDays").toString() })
+    }
+
     @Test
     fun dayKeepsCorrectionsAndEvidenceWithoutJoiningGapsOrTripEndpoints() {
         val day = LocalDate.parse("2024-10-27")

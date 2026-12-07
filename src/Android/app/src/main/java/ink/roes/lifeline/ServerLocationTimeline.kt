@@ -599,6 +599,17 @@ internal suspend fun eraseServerManualLocation(phone: PhoneConnection, version: 
 internal suspend fun eraseServerGoogleRecord(phone: PhoneConnection, id: String, revision: String) =
     fetchServerLocation(phone, { origin, token -> MobileApi.eraseGoogleRecord(origin, token, id, revision) }) { Unit }
 
+internal suspend fun loadServerLocationPeriod(phone: PhoneConnection, from: LocalDate, to: LocalDate,
+    accept: (LocalDate, ServerLocationDay) -> Unit): ServerLocationState<Unit> {
+    val context = currentCoroutineContext()
+    return fetchServerLocation(phone, { origin, token ->
+        MobileApi.locationPeriod(origin, token, from, to) { day, body ->
+            context.ensureActive()
+            accept(day, ServerLocationDay.read(day, body))
+        }
+    }) { Unit }
+}
+
 internal suspend fun <T> fetchServerLocation(phone: PhoneConnection, request: (String, String) -> MobileApi.Reply,
     parse: (JSONObject) -> T): ServerLocationState<T> = requestServerLocation(phone, request) { reply, _ -> parse(reply.body) }
 

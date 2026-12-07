@@ -1,18 +1,83 @@
 package ink.roes.lifeline
 
+import java.io.Writer
 import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 import kotlin.math.abs
 import org.json.JSONArray
 import org.json.JSONObject
 
 internal fun serverDayGeoJson(day: LocalDate, report: ServerLocationDay): JSONObject {
-    val features = (report.intervals + report.positions).asSequence()
-        .filter { it.kind != HistoryKind.SIMULATION }
-        .sortedWith(compareBy(HistoryItem::displayStart, HistoryItem::id))
-        .map(::feature).toList()
+    val features = report.exportableItems().map(::feature).toList()
     return JSONObject().put("type", "FeatureCollection").put("day", day.toString())
         .put("timeZone", report.zone.id).put("truncated", report.truncated).put("features", JSONArray(features))
+}
+
+private fun ServerLocationDay.exportableItems() = (intervals + positions).asSequence()
+    .filter { it.kind != HistoryKind.SIMULATION }
+    .sortedWith(compareBy(HistoryItem::displayStart, HistoryItem::id))
+
+internal class ServerPeriodGeoJson(private val output: Writer, private val from: LocalDate, private val to: LocalDate) {
+    private data class SharedFeature(val json: JSONObject, val endMs: Long, val days: JSONArray = JSONArray())
+
+    private val shared = mutableMapOf<String, SharedFeature>()
+    private val truncatedDays = JSONArray()
+    private var zone: ZoneId? = null
+    private var next = from
+    private var hasFeatures = false
+
+    fun day(day: LocalDate, report: ServerLocationDay) {
+        require(day == next && day <= to)
+        if (zone == null) {
+            zone = report.zone
+            val header = JSONObject().put("type", "FeatureCollection").put("from", from.toString())
+                .put("to", to.toString()).put("timeZone", report.zone.id)
+            output.write(header.toString().dropLast(1) + ",\"features\":[")
+        }
+        require(zone == report.zone)
+        if (report.truncated) truncatedDays.put(day.toString())
+        next = day.plusDays(1)
+        val nextStart = next.atStartOfDay(report.zone).toInstant().toEpochMilli()
+        for (item in report.exportableItems()) {
+            if (item.kind in wholeRecords && (item.id in shared || (item.displayEnd >= nextStart && day < to))) {
+                shared.getOrPut(item.id) { SharedFeature(feature(item), item.displayEnd) }.days.put(day.toString())
+            } else {
+                writeFeature(feature(item), JSONArray().put(day.toString()))
+            }
+        }
+        // Only whole records that can appear again need to survive across day boundaries.
+        val remaining = shared.values.iterator()
+        while (remaining.hasNext()) {
+            val record = remaining.next()
+            if (day == to || record.endMs < nextStart) {
+                writeFeature(record.json, record.days)
+                remaining.remove()
+            }
+        }
+    }
+
+    fun finish(): Int {
+        check(next == to.plusDays(1))
+        output.write("],\"truncated\":${truncatedDays.length() > 0},\"truncatedDays\":$truncatedDays}")
+        return when {
+            !hasFeatures -> R.string.server_location_export_period_empty
+            truncatedDays.length() > 0 -> R.string.server_location_export_period_truncated
+            else -> R.string.server_location_export_saved
+        }
+    }
+
+    private fun writeFeature(json: JSONObject, calendarDays: JSONArray) {
+        if (hasFeatures) output.write(",")
+        json.getJSONObject("properties").put("calendarDays", calendarDays)
+        output.write(json.toString())
+        hasFeatures = true
+    }
+
+    private companion object {
+        val wholeRecords = setOf(HistoryKind.VISIT, HistoryKind.TRIP, HistoryKind.MANUAL_VISIT,
+            HistoryKind.MANUAL_TRIP, HistoryKind.POSITION)
+    }
 }
 
 private fun feature(item: HistoryItem): JSONObject {

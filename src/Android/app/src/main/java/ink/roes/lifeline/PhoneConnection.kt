@@ -6,6 +6,7 @@ import android.security.keystore.KeyProperties
 import android.util.Base64
 import java.io.IOException
 import java.io.InputStream
+import java.io.Reader
 import java.net.URI
 import java.net.URL
 import java.security.KeyStore
@@ -101,6 +102,8 @@ internal object PhoneCipher {
 }
 
 internal object MobileApi {
+    private const val maximumLocationDayChars = 12 * 1024 * 1024
+
     data class Reply(val status: Int, val body: JSONObject, val locationRevision: String? = null)
     class GoogleExportTooLarge : IOException()
 
@@ -113,7 +116,33 @@ internal object MobileApi {
     fun screenBatch(origin: String, token: String, payload: JSONObject) = request(origin, "screen/batch", payload, token, 16384)
     fun locationDay(origin: String, token: String, day: java.time.LocalDate, visit: String?) =
         request(origin, "location-history/day?day=$day" + (visit?.let { "&visit=${android.net.Uri.encode(it)}" } ?: ""),
-            null, token, 12 * 1024 * 1024)
+            null, token, maximumLocationDayChars)
+    fun locationPeriod(origin: String, token: String, from: java.time.LocalDate, to: java.time.LocalDate,
+        readDay: (java.time.LocalDate, JSONObject) -> Unit): Reply {
+        val connection = connect(origin, "location-history/export-period?from=$from&to=$to", token)
+        try {
+            val status = connection.responseCode
+            if (status == 200) {
+                if (connection.contentType?.substringBefore(';') != "application/x-ndjson")
+                    throw IOException("The location period has an unexpected content type.")
+                connection.inputStream.reader(Charsets.UTF_8).use { input ->
+                    val records = LocationPeriodRecords(input)
+                    var day = from
+                    while (day <= to) {
+                        val record = records.next(maximumLocationDayChars) ?: throw IOException("Missing location day.")
+                        readDay(day, JSONObject(record))
+                        day = day.plusDays(1)
+                    }
+                    if (records.next(64) != "{\"complete\":true}" || records.next(64) != null)
+                        throw IOException("The location period is incomplete.")
+                }
+            }
+            return Reply(status, JSONObject())
+        } finally {
+            connection.disconnect()
+        }
+    }
+
     fun locationMonth(origin: String, token: String, month: java.time.LocalDate) =
         request(origin, "location-history/month?month=$month", null, token, 8192)
     fun locationSearch(origin: String, token: String, criteria: JSONObject) =
@@ -232,5 +261,35 @@ internal object MobileApi {
             throw IOException("The mobile API response could not be read.", problem)
         } else JSONObject()
         return Reply(status, body, connection.getHeaderField("X-Life-Location-Revision"))
+    }
+}
+
+private class LocationPeriodRecords(private val input: Reader) {
+    private val buffer = CharArray(8192)
+    private var start = 0
+    private var end = 0
+
+    fun next(limit: Int): String? {
+        val line = StringBuilder()
+        while (true) {
+            if (start == end) {
+                end = input.read(buffer)
+                start = 0
+                if (end < 0) {
+                    if (line.isNotEmpty()) throw IOException("Unterminated location record.")
+                    return null
+                }
+            }
+            var newline = start
+            while (newline < end && buffer[newline] != '\n') newline++
+            val length = newline - start
+            if (line.length + length > limit) throw IOException("Oversized location record.")
+            line.append(buffer, start, length)
+            start = newline
+            if (newline < end) {
+                start++
+                return line.toString()
+            }
+        }
     }
 }

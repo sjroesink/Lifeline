@@ -307,36 +307,61 @@ class ServerLocationMapTest {
                     waitFor(app.getString(R.string.server_location_gpx))
                 }
                 if (args.getString("expectGeoJsonExport") == "true") {
-                    click(app.getString(R.string.server_location_export_geojson))
-                    click(app.getString(R.string.route_export_choose_file))
-                    waitFor("Show roots")
-                    click("Show roots")
-                    val downloads = (1..40).firstNotNullOfOrNull {
-                        SystemClock.sleep(100)
-                        findNode { node -> node.text?.toString() == "Downloads" && node.viewIdResourceName == "android:id/title" }
-                    } ?: error("The document chooser did not offer the Downloads root.")
-                    val bounds = Rect().also(downloads::getBoundsInScreen)
-                    tap(bounds.exactCenterX(), bounds.exactCenterY())
-                    val name = "lifeline-test-location-${SystemClock.elapsedRealtime()}.geojson"
-                    waitFor("lifeline-locations-$day.geojson")
-                    setEditorName(name)
-                    click("SAVE")
-                    waitFor(app.getString(R.string.server_location_export_saved))
-                    val document = "/sdcard/Download/$name"
-                    val export = try {
-                        val fd = instrument.uiAutomation.executeShellCommand("cat $document")
-                        ParcelFileDescriptor.AutoCloseInputStream(fd).bufferedReader().use { JSONObject(it.readText()) }
-                    } finally {
-                        instrument.uiAutomation.executeShellCommand("rm -f $document").close()
+                    val previous = day.minusDays(1)
+                    for (from in listOf(day, previous)) {
+                        click(app.getString(R.string.server_location_export_geojson))
+                        if (from != day) {
+                            click(app.getString(R.string.server_location_search_from))
+                            waitFor("CANCEL")
+                            if (from.month != day.month) click("Previous month")
+                            val dayCell = (1..40).firstNotNullOfOrNull {
+                                SystemClock.sleep(100)
+                                findNode { node -> node.isClickable && node.text?.toString() == from.dayOfMonth.toString() }
+                            } ?: error("The date picker did not offer the previous day.")
+                            val cellBounds = Rect().also(dayCell::getBoundsInScreen)
+                            tap(cellBounds.exactCenterX(), cellBounds.exactCenterY())
+                            click("OK")
+                        }
+                        click(app.getString(R.string.route_export_choose_file))
+                        waitFor("Show roots")
+                        click("Show roots")
+                        val downloads = (1..40).firstNotNullOfOrNull {
+                            SystemClock.sleep(100)
+                            findNode { node -> node.text?.toString() == "Downloads" && node.viewIdResourceName == "android:id/title" }
+                        } ?: error("The document chooser did not offer the Downloads root.")
+                        val bounds = Rect().also(downloads::getBoundsInScreen)
+                        tap(bounds.exactCenterX(), bounds.exactCenterY())
+                        val name = "lifeline-test-location-${SystemClock.elapsedRealtime()}.geojson"
+                        waitFor(if (from == day) "lifeline-locations-$day.geojson" else "lifeline-locations-$from--$day.geojson")
+                        setEditorName(name)
+                        click("SAVE")
+                        waitFor(app.getString(R.string.server_location_export_saved))
+                        val document = "/sdcard/Download/$name"
+                        val export = try {
+                            val fd = instrument.uiAutomation.executeShellCommand("cat $document")
+                            ParcelFileDescriptor.AutoCloseInputStream(fd).bufferedReader().use { JSONObject(it.readText()) }
+                        } finally {
+                            instrument.uiAutomation.executeShellCommand("rm -f $document").close()
+                        }
+                        val features = export.getJSONArray("features")
+                        val exported = List(features.length(), features::getJSONObject)
+                        assertTrue(exported.any { it.getJSONObject("properties").optString("name") == "Fixture meeting point" })
+                        val track = exported.single { it.getJSONObject("properties").getString("origin") == "gpx" }
+                        val properties = track.getJSONObject("properties")
+                        assertEquals(3, properties.getJSONArray("observations").length())
+                        assertEquals("GeometryCollection", track.getJSONObject("geometry").getString("type"))
+                        if (from == day) assertEquals(day.toString(), export.getString("day"))
+                        else {
+                            assertEquals(from.toString(), export.getString("from"))
+                            assertEquals(day.toString(), export.getString("to"))
+                            assertEquals("[\"$day\"]", properties.getJSONArray("calendarDays").toString())
+                            assertEquals(0, export.getJSONArray("truncatedDays").length())
+                            assertTrue(exported.any {
+                                it.getJSONObject("properties").getJSONArray("calendarDays").getString(0) == from.toString()
+                            })
+                        }
+                        click(app.getString(R.string.map_done))
                     }
-                    assertEquals(day.toString(), export.getString("day"))
-                    val features = export.getJSONArray("features")
-                    val exported = List(features.length(), features::getJSONObject)
-                    assertTrue(exported.any { it.getJSONObject("properties").optString("name") == "Fixture meeting point" })
-                    val track = exported.single { it.getJSONObject("properties").getString("origin") == "gpx" }
-                    assertEquals(3, track.getJSONObject("properties").getJSONArray("observations").length())
-                    assertEquals("GeometryCollection", track.getJSONObject("geometry").getString("type"))
-                    click(app.getString(R.string.map_done))
                 }
                 if (args.getString("expectHours") == "true") {
                     val elapsed = Duration.between(day.atStartOfDay(report.zone), day.plusDays(1).atStartOfDay(report.zone))
@@ -941,6 +966,12 @@ class ServerLocationMapTest {
                 if (args.getString("expectOfflineLocation") == "true")
                     assertTrue(OfflineLocationDays(app, phone).days().isEmpty())
                 assertNull(find("Fixture meeting point"))
+                if (args.getString("expectGeoJsonExport") == "true") runBlocking {
+                    val result = loadServerLocationPeriod(phone, day.minusDays(1), day) { _, _ ->
+                        error("A phone with revoked access received location data.")
+                    }
+                    assertEquals(ServerLocationState.Forbidden, result)
+                }
                 if (expectCalendar) runBlocking {
                     assertEquals(ServerLocationState.Forbidden, loadServerLocationMonth(phone, day.withDayOfMonth(1)))
                 }
