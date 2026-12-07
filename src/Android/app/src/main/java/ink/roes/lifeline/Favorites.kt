@@ -6,6 +6,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import org.json.JSONObject
 import java.io.IOException
+import java.time.ZoneId
 import java.util.UUID
 
 @Serializable
@@ -15,19 +16,28 @@ internal data class FavoriteField(
     val defaultValue: JsonPrimitive? = null
 ) {
     val repeatable get() = kind in setOf("number", "scale", "choice", "text", "bool")
+    val manuallyEditable get() = repeatable || kind in setOf("date", "time", "ingredients")
 }
 
 @Serializable
-internal data class FavoriteType(val key: String, val version: Int, val label: String, val fields: List<FavoriteField>) {
-    fun defaultInputs() = fields.filter { it.repeatable }.mapNotNull { field ->
+internal data class FavoriteType(val key: String, val version: Int, val label: String, val fields: List<FavoriteField>,
+    val dayConfirmation: Boolean = false) {
+    val isDayConfirmation get() = dayConfirmation || key in setOf("complete", "journal.food_complete", "journal.headache_free", "journal.symptom_free")
+
+    fun defaultInputs(manual: Boolean = false) = fields.filter { if (manual) it.manuallyEditable else it.repeatable }.mapNotNull { field ->
         field.defaultValue?.let { field.key to it.content }
     }.toMap()
 
-    fun values(inputs: Map<String, String>): JSONObject? {
+    fun values(inputs: Map<String, String>, structured: Map<String, Any> = emptyMap()): JSONObject? {
         val result = JSONObject()
         for (field in fields) {
             val raw = inputs[field.key].orEmpty()
-            if (!field.repeatable || raw.isBlank()) {
+            if (!field.repeatable) {
+                val value = structured[field.key]
+                if (value != null) result.put(field.key, value) else if (field.required) return null
+                continue
+            }
+            if (raw.isBlank()) {
                 if (field.required) return null
                 continue
             }
@@ -110,10 +120,18 @@ internal class Favorites(private val context: Context) {
             FavoriteField("severity", context.getString(R.string.checkin_severity), "choice", true,
                 options = listOf(R.string.checkin_mild, R.string.checkin_moderate, R.string.checkin_severe).map(context::getString)),
             FavoriteField("end", context.getString(R.string.checkin_end), "time")))
-        return listOf(coffee, water) + ratings + headache
+        val note = FavoriteType("note", 1, context.getString(R.string.journal_note), listOf(
+            FavoriteField("text", context.getString(R.string.journal_note_text), "text", true)))
+        return listOf(coffee, water) + ratings + headache + note
     }
 
-    fun types(): List<FavoriteType> = preferences.getString("types", null)?.let { json.decodeFromString<List<FavoriteType>>(it) } ?: basicTypes()
+    private fun catalog(): List<FavoriteType> = preferences.getString("types", null)?.let { json.decodeFromString<List<FavoriteType>>(it) } ?: basicTypes()
+
+    fun types() = catalog().filter { type -> type.fields.none { it.required && !it.repeatable } }
+
+    fun manualTypes() = catalog().filter { type -> type.fields.none { it.required && !it.manuallyEditable } }
+
+    fun installationZone(): ZoneId? = preferences.getString("journal_zone", null)?.let { runCatching { ZoneId.of(it) }.getOrNull() }
 
     fun list(): List<Favorite> = preferences.getString("favorites", null)?.let { json.decodeFromString<List<Favorite>>(it) }
         ?: listOf(Favorite("coffee", context.getString(R.string.coffee), basicTypes().first(),
@@ -234,11 +252,12 @@ internal class Favorites(private val context: Context) {
         val encrypted = phone.preferences.getString("credential", null) ?: throw IOException("Pair a phone first.")
         val reply = MobileApi.definitions(requireNotNull(phone.origin), phone.readToken(encrypted))
         if (reply.status == 401) phone.forgetIfCurrent(encrypted)
-        if (reply.status != 200) throw IOException("Could not read the journal definitions.")
+        if (reply.status != 200 || phone.preferences.getString("credential", null) != encrypted)
+            throw IOException("Could not read the journal definitions.")
         val types = json.decodeFromString<List<FavoriteType>>(reply.body.getJSONArray("types").toString())
-            .filter { it.fields.none { f -> f.required && !f.repeatable } }
         require(types.isNotEmpty())
-        check(preferences.edit().putString("types", json.encodeToString(types)).commit())
+        val zone = reply.body.optString("zone").takeIf { it.isNotBlank() }
+        check(preferences.edit().putString("types", json.encodeToString(types)).putString("journal_zone", zone).commit())
     }
 
     companion object {

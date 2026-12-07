@@ -183,6 +183,8 @@ private fun LifelineApp(
                     rejectedCount = rejectedCount,
                     routeActive = routeActive,
                     recent = recentEntries,
+                    queue = queue,
+                    onManualSaved = { showMessage(context.getString(R.string.saved)) },
                     updateController = updateController,
                     onRecordFavorite = { favorite ->
                         scope.launch {
@@ -265,6 +267,8 @@ private fun TodayTab(
     rejectedCount: Int,
     routeActive: Boolean,
     recent: List<PendingEntry>,
+    queue: JournalQueue,
+    onManualSaved: () -> Unit,
     updateController: AppUpdateController,
     onRecordFavorite: (Favorite) -> Unit,
     onCorrectEntry: (PendingEntry, String, String) -> Unit,
@@ -275,10 +279,17 @@ private fun TodayTab(
     onTapSyncPill: () -> Unit,
 ) {
     val context = LocalContext.current
+    var recording by rememberSaveable { mutableStateOf(false) }
     val todayLabel = remember { LocalDate.now().format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL)) }
     val types = remember(recent) {
         val store = Favorites(context.applicationContext)
-        (store.types() + store.list().map { it.type }).associateBy { it.key to it.version }
+        (store.manualTypes() + store.list().map { it.type }).associateBy { it.key to it.version }
+    }
+    if (recording) {
+        ManualJournalDialog(queue, onDismiss = { recording = false }, onSaved = {
+            recording = false
+            onManualSaved()
+        })
     }
 
     LazyColumn(
@@ -378,6 +389,14 @@ private fun TodayTab(
                         Icon(painterResource(R.drawable.ic_chevron_right), contentDescription = null, tint = fg, modifier = Modifier.size(18.dp))
                     }
                 }
+            }
+        }
+
+        item {
+            Button(onClick = { recording = true }, modifier = Modifier.fillMaxWidth()) {
+                Icon(painterResource(R.drawable.ic_add), contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(stringResource(R.string.journal_new_entry))
             }
         }
 

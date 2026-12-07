@@ -1270,7 +1270,7 @@ private fun NumericOrTextField(
 }
 
 @Composable
-private fun ChoiceDropdown(
+internal fun ChoiceDropdown(
     label: String,
     current: String,
     options: List<Pair<String, String>>,

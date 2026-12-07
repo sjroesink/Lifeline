@@ -19,9 +19,11 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
+import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import org.json.JSONObject
+import org.json.JSONArray
 
 @Composable
 internal fun RecentEntry(
@@ -40,7 +42,13 @@ internal fun RecentEntry(
             if (key == "end") return@mapNotNull null
             val field = type?.fields?.find { it.key == key }
             val raw = values.get(key)
-            val rendered = if (raw is Number && raw.toDouble() % 1.0 == 0.0) raw.toLong().toString() else raw.toString()
+            val rendered = when {
+                raw is Number && raw.toDouble() % 1.0 == 0.0 -> raw.toLong().toString()
+                field?.kind == "ingredients" && raw is JSONArray ->
+                    (0 until raw.length()).mapNotNull { raw.optJSONObject(it)?.optString("name") }.joinToString(", ")
+                else -> raw.toString()
+            }
+            if (rendered.isBlank()) return@mapNotNull null
             listOfNotNull(field?.label ?: key, rendered, field?.unit).joinToString(" ")
         }.joinToString(" · ")
     }
@@ -158,15 +166,10 @@ internal fun RecentEntry(
         var inputs by rememberSaveable(entry.id, entry.serverVersion) {
             mutableStateOf(HashMap(values.keys().asSequence().associateWith { values.get(it).toString() }))
         }
-        var currentInstant by remember(entry.id, entry.serverVersion) { mutableStateOf<String?>(local.toInstant().toString()) }
-        val updated = type.values(inputs)?.apply {
-            for (field in type.fields.filterNot { it.repeatable }) {
-                if (values.has(field.key)) put(field.key, values.get(field.key))
-            }
-        }
-        val endFits = entry.episodeUntilMs?.let { end ->
-            currentInstant != null && Instant.parse(currentInstant).toEpochMilli() < end
-        } ?: true
+        var currentInstant by rememberSaveable(entry.id, entry.serverVersion) { mutableStateOf(local.toInstant().toString()) }
+        val event = Instant.parse(currentInstant).atZone(local.zone)
+        val updated = type.manualValues(inputs, event, values)
+        val timeError = updated?.let { type.timeError(it, event) }
 
         AlertDialog(
             onDismissRequest = { editing = false },
@@ -176,14 +179,24 @@ internal fun RecentEntry(
                     modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    JournalFields(type, inputs) { key, value ->
+                    if (type.isDayConfirmation) {
+                        JournalDateField(stringResource(R.string.journal_confirm_day), event.toLocalDate(), event.toLocalDate()) {
+                            if (it != null && it <= LocalDate.now(event.zone)) {
+                                currentInstant = it.atTime(23, 59).atZone(event.zone).toInstant().toString()
+                            }
+                        }
+                        Text(event.zone.id, style = MaterialTheme.typography.labelSmall)
+                    } else {
+                        JournalTimeField(stringResource(R.string.journal_occurred_at), event, local, false) {
+                            if (it != null) currentInstant = it.toInstant().toString()
+                        }
+                    }
+                    ManualJournalFields(type, inputs, event) { key, value ->
                         inputs = HashMap(inputs).apply { put(key, value) }
                     }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    currentInstant = JournalMoment(local)
-                    if (currentInstant != null && !endFits) {
+                    if (timeError != null) {
                         Text(
-                            stringResource(R.string.checkin_end_order),
+                            stringResource(timeError),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error,
                         )
@@ -207,9 +220,9 @@ internal fun RecentEntry(
             },
             confirmButton = {
                 Button(
-                    enabled = updated != null && currentInstant != null && endFits,
+                    enabled = updated != null && timeError == null,
                     onClick = {
-                        onCorrect(requireNotNull(currentInstant), requireNotNull(updated).toString())
+                        onCorrect(currentInstant, requireNotNull(updated).toString())
                         editing = false
                     },
                 ) {
@@ -257,7 +270,7 @@ internal fun RecentEntry(
 }
 
 @Composable
-internal fun JournalMoment(local: java.time.ZonedDateTime): String? {
+internal fun JournalMoment(local: ZonedDateTime): String? {
     val context = LocalContext.current
     var day by rememberSaveable { mutableStateOf(local.toLocalDate().toEpochDay()) }
     var minute by rememberSaveable { mutableIntStateOf(local.hour * 60 + local.minute) }

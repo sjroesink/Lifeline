@@ -195,15 +195,16 @@ static class MobileDevices
             new { hash = Hash(bearer[7..]) }, tx);
     }
 
-    static async Task<IResult> Definitions(HttpContext context, NpgsqlDataSource db)
+    static async Task<IResult> Definitions(HttpContext context, NpgsqlDataSource db, TimeZoneInfo zone)
     {
         await using var c = await db.OpenConnectionAsync();
         await using var tx = await c.BeginTransactionAsync();
         if (await PairedId(context, c, tx) == null) return Results.Unauthorized();
         var catalog = await c.QuerySingleAsync<string>("""
-            SELECT jsonb_build_object('types',coalesce(jsonb_agg(to_jsonb(t) ORDER BY t.label,t.key),'[]'))::text
-            FROM (SELECT DISTINCT ON (key) key, version, label, fields FROM entry_types ORDER BY key,version DESC) t
-            """, transaction: tx);
+            SELECT jsonb_build_object('zone',@zone,'types',coalesce(jsonb_agg(to_jsonb(t) ORDER BY t.label,t.key),'[]'))::text
+            FROM (SELECT DISTINCT ON (key) key, version, label, fields, key=ANY(@dayKeys) AS "dayConfirmation"
+                FROM entry_types ORDER BY key,version DESC) t
+            """, new { zone = zone.Id, dayKeys = Catalog.Builtins.Select(type => type.Key).Where(Catalog.IsDayConfirmation).ToArray() }, tx);
         await tx.CommitAsync();
         return Results.Text(catalog, "application/json");
     }

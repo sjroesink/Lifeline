@@ -7,6 +7,7 @@ import androidx.room.AutoMigration
 import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Insert
+import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Index
@@ -50,6 +51,9 @@ data class PendingEntry(
 interface JournalQueue {
     @Insert
     suspend fun insert(entry: PendingEntry)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertOnce(entry: PendingEntry)
 
     @Query("SELECT count(*) FROM pending_entries WHERE syncState = 'pending' OR (syncState = 'sent' AND correctionState IN ('pending', 'delete_pending'))")
     fun count(): Flow<Int>

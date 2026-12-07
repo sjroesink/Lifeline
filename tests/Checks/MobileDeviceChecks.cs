@@ -95,6 +95,28 @@ static class MobileDeviceChecks
         var catalog = await phone.GetFromJsonAsync<System.Text.Json.JsonElement>(definitions);
         var coffee = catalog.GetProperty("types").EnumerateArray().Single(t => t.String("key") == "coffee");
         var current = catalog.GetProperty("types").EnumerateArray().Single(t => t.String("key") == customKey);
+        var confirmations = catalog.GetProperty("types").EnumerateArray()
+            .Where(t => t.GetProperty("dayConfirmation").GetBoolean())
+            .Select(t => t.String("key")).Order().ToArray();
+        Expect(catalog.String("zone") == "Europe/Amsterdam"
+            && confirmations.SequenceEqual(new[] { "complete", "journal.food_complete", "journal.headache_free", "journal.symptom_free" }),
+            "The phone can identify day confirmations and attach them to the installation time zone.");
+        var meal = catalog.GetProperty("types").EnumerateArray().Single(t => t.String("key") == "meal");
+        var manualEntry = new
+        {
+            id = Guid.NewGuid(), type = "meal", typeVersion = meal.GetProperty("version").GetInt32(), entry.zone,
+            observedAt = entry.observedAt.AddDays(-2), entry.recordedAt,
+            values = new
+            {
+                name = "Fixture meal", moment = JournalLabels.Get("Lunch"),
+                ingredients = new[] { new { name = "Fixture ingredient", grams = 12.5, portionOrigin = "measured" } },
+            },
+        };
+        (await phone.PostAsJsonAsync(upload, manualEntry)).EnsureSuccessStatusCode();
+        Expect(await sql.ExecuteScalarAsync<bool>("""
+            SELECT observed_at=@observedAt AND recorded_at=@recordedAt
+                AND values_json->'ingredients'->0->>'portionOrigin'='measured' FROM entries WHERE id=@id
+            """, manualEntry), "Native manual entry stores the original event, recording time and portion provenance.");
         Expect(current.GetProperty("version").GetInt32() == 2, "New favorites use the latest custom definition.");
         Expect(current.GetProperty("fields")[0].GetProperty("defaultValue").GetInt32() == 3,
             "Paired phones receive the typed default of the current definition.");
