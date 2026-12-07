@@ -39,11 +39,12 @@ type Detail = {
   points: Point[];
   sensitivity?: components["schemas"]["CorrelationSensitivity"] | null;
   dailyChanges?: components["schemas"]["DailyChangeComparison"] | null;
+  adjustment?: components["schemas"]["CorrelationAdjustment"] | null;
 };
 const format = (v: number) =>
   v.toLocaleString("nl-NL", { maximumFractionDigits: 2 });
 const symptomKey = (name: string) => JSON.stringify(["symptom", name.toLocaleLowerCase("nl-NL")]);
-function useReport<T>(path: string, body?: string) {
+function useReport<T>(path: string, body?: string, enabled = true) {
   const key = JSON.stringify([path, body]);
   const [response, setResponse] = useState<{
     path: string;
@@ -51,6 +52,7 @@ function useReport<T>(path: string, body?: string) {
     error?: string;
   }>();
   useEffect(() => {
+    if (!enabled) return;
     let active = true;
     api<T>(path, body ? "POST" : "GET", body ? JSON.parse(body) : undefined)
       .then((value) => {
@@ -62,8 +64,8 @@ function useReport<T>(path: string, body?: string) {
     return () => {
       active = false;
     };
-  }, [path, body, key]);
-  return response?.path === key ? response : undefined;
+  }, [path, body, enabled, key]);
+  return enabled && response?.path === key ? response : undefined;
 }
 
 export function CorrelationExplorer({
@@ -89,8 +91,12 @@ export function CorrelationExplorer({
   const [shareNames, setShareNames] = useState(false);
   const [includeJournalPeriods, setIncludeJournalPeriods] = useState(false);
   const [includeDailyChanges, setIncludeDailyChanges] = useState(false);
+  const [chooseControl, setChooseControl] = useState(false);
+  const [controlKey, setControlKey] = useState("");
+  const [onOutcomeDay, setOnOutcomeDay] = useState(false);
   const matrixId = useId();
   const catalog = useReport<SeriesDescriptor[]>("/series");
+  const numericCatalog = useReport<SeriesDescriptor[]>("/series?numericOnly=true", undefined, chooseControl || !!controlKey);
   const options: AxisOption[] = [
     ...(Object.keys(names) as Metric[]).map((metric) => ({
       key: metric,
@@ -129,6 +135,10 @@ export function CorrelationExplorer({
   const hasHeadache = !!(first.request.headache || second.request.headache);
   const hasNamedSymptom = !!(first.request.symptom || second.request.symptom);
   const canCompareChanges = !hasHeadache && !hasNamedSymptom;
+  const numericKeys = new Set(numericCatalog?.value?.map(seriesKey));
+  const controlOptions = options.filter(option => option.key !== first.key && option.key !== second.key &&
+    !option.request.headache && !option.request.symptom && (!option.request.source || numericKeys.has(option.key)));
+  const control = first.key === second.key ? undefined : controlOptions.find(option => option.key === controlKey);
   const matrixAxes = matrixKeys.map((key) => options.find((option) => option.key === key));
   const shownAxes = matrixAxes.every((axis) => axis !== undefined) ? matrixAxes : options.slice(0, defaultAxes.length);
   const matrixInput: components["schemas"]["SeriesMatrixSelection"] = {
@@ -138,26 +148,29 @@ export function CorrelationExplorer({
     axes: shownAxes.map((axis) => axis.request),
   };
   const matrix = useReport<Matrix>("/analyses/series-correlation-matrix", JSON.stringify(matrixInput));
-  const detail = useReport<Detail>(
-    "/analyses/series-correlation",
-    JSON.stringify({
-      end: day,
-      days,
-      lag,
-      x: first.request,
-      y: second.request,
-      ...(includeJournalPeriods && { includeJournalPeriods: true }),
-      ...(canCompareChanges && includeDailyChanges && { includeDailyChanges: true }),
-    }),
-  );
+  const detailInput: components["schemas"]["CorrelationSelection"] = {
+    end: day,
+    days,
+    lag,
+    x: first.request,
+    y: second.request,
+    ...(includeJournalPeriods && { includeJournalPeriods: true }),
+    ...(canCompareChanges && includeDailyChanges && { includeDailyChanges: true }),
+    ...(control && { control: { axis: control.request, onOutcomeDay: lag > 0 && onOutcomeDay } }),
+  };
+  const detail = useReport<Detail>("/analyses/series-correlation", JSON.stringify(detailInput));
   const report = detail?.value;
   const summary = report?.summary;
+  function selectPair(firstKey: string, secondKey: string) {
+    select([firstKey, secondKey]);
+    setShareNames(false);
+    if (controlKey === firstKey || controlKey === secondKey || firstKey === secondKey) setControlKey("");
+  }
   function addSymptom(name: string) {
     const key = symptomKey(name);
     setNamedSymptoms(current => current.some(saved => symptomKey(saved) === key) ? current : [...current, name]);
     setMatrixKeys(current => current.length < maximumAxes && !current.includes(key) ? [...current, key] : current);
-    select([first.key, key]);
-    setShareNames(false);
+    selectPair(first.key, key);
   }
   function shareLabel(option: AxisOption) {
     if (option.request.symptom && !shareNames) return labels.correlationNamedSymptom;
@@ -169,7 +182,7 @@ export function CorrelationExplorer({
       <p>{labels.correlationDirection}</p>
       {modelQuestion && catalog?.value && <CorrelationSuggestion question={modelQuestion}
         options={options.filter(option => !option.request.symptom)} day={day} days={days}
-        apply={({ first, second, lag }) => { setShareNames(false); select([first.key, second.key]); setLag(lag); }} />}
+        apply={({ first, second, lag }) => { selectPair(first.key, second.key); setLag(lag); }} />}
       <label>
         {labels.lagDays}
         <select
@@ -220,7 +233,7 @@ export function CorrelationExplorer({
                           aria-label={row.label + " → " + column.label}
                           aria-describedby={`${matrixId}-${cell.row}-${cell.column}`}
                           aria-pressed={first.key === row.key && second.key === column.key}
-                          onClick={() => { setShareNames(false); select([row.key, column.key]); }}
+                          onClick={() => selectPair(row.key, column.key)}
                         >
                           <span id={`${matrixId}-${cell.row}-${cell.column}`}>
                             {cell.rho == null ? "—" : format(Number(cell.rho))}
@@ -248,8 +261,8 @@ export function CorrelationExplorer({
             <select
               value={index === 0 ? first.key : second.key}
               onChange={(event) => {
-                setShareNames(false);
-                select(index === 0 ? [event.target.value, second.key] : [first.key, event.target.value]);
+                if (index === 0) selectPair(event.target.value, second.key);
+                else selectPair(first.key, event.target.value);
               }}
             >
               {options.map((option) => (
@@ -269,6 +282,24 @@ export function CorrelationExplorer({
         <input type="checkbox" checked={includeDailyChanges} onChange={(event) => setIncludeDailyChanges(event.target.checked)} />
         {labels.correlationDailyChanges}
       </label>}
+      {first.key !== second.key && <details open={chooseControl} onToggle={(event) => setChooseControl(event.currentTarget.open)}>
+        <summary>{labels.correlationControlTitle}</summary>
+        <label>
+          {labels.correlationControlMetric}
+          <select value={control?.key ?? ""} onChange={(event) => setControlKey(event.target.value)}>
+            <option value="">{labels.correlationNoControl}</option>
+            {controlOptions.map(option => <option key={option.key} value={option.key}>{option.label}</option>)}
+          </select>
+        </label>
+        {numericCatalog?.error && <p role="status">{labels.correlationControlCatalogError}</p>}
+        {control && lag > 0 && <label>
+          {labels.correlationControlDay}
+          <select value={onOutcomeDay ? "second" : "first"} onChange={(event) => setOnOutcomeDay(event.target.value === "second")}>
+            <option value="first">{labels.correlationControlFirstDay}</option>
+            <option value="second">{labels.correlationControlSecondDay}</option>
+          </select>
+        </label>}
+      </details>}
       {report && (
         <div aria-live="polite">
           <h4>
@@ -345,10 +376,13 @@ export function CorrelationExplorer({
             </div>
           </>}
           {report.dailyChanges && <DailyChanges result={report.dailyChanges} x={first.axis} y={second.axis} />}
+          {report.adjustment && control && <AdjustedCorrelation result={report.adjustment}
+            x={first.axis} y={second.axis} control={control.label} />}
           {report.points.length > 0 && (
             <Scatter points={report.points} x={first.axis} y={second.axis} />
           )}
           <p>{hasHeadache || hasNamedSymptom ? labels.correlationHeadacheCaution : labels.correlationCaution}</p>
+          {report.adjustment && <p>{labels.correlationControlShare}</p>}
           {summary && <ShareReport title={labels.shareCorrelationPair} preview={{
             tool: "compute_correlation",
             selection: "series-correlation",
@@ -376,6 +410,40 @@ export function CorrelationExplorer({
       )}
     </section>
   );
+}
+
+function AdjustedCorrelation({ result, x, y, control }: {
+  result: NonNullable<Detail["adjustment"]>;
+  x: string;
+  y: string;
+  control: string;
+}) {
+  return <section>
+    <h5>{labels.correlationControlResult.replace("{metric}", () => control)}</h5>
+    <p>{labels.correlationControlHelp}</p>
+    <dl>
+      <div><dt>{labels.correlationControlComplete}</dt><dd>{result.n}</dd></div>
+      <div><dt>{labels.correlationControlMissing}</dt><dd>{result.missingControl}</dd></div>
+      <div><dt>{labels.correlationUnadjusted}</dt><dd>{result.unadjustedRho == null ? "—" : format(Number(result.unadjustedRho))}</dd></div>
+      <div><dt>{labels.correlationAdjusted}</dt><dd>{result.adjustedRho == null ? "—" : format(Number(result.adjustedRho))}</dd></div>
+    </dl>
+    {result.adjustedRho == null && <p>
+      {labels.correlationControlInsufficient.replace("{minimum}", String(result.minimumPairs))}
+    </p>}
+    {result.points.length > 0 && <details>
+      <summary>{labels.correlationControlPoints}</summary>
+      <div className="series-days">
+        <table className="analysis-table period-table">
+          <thead><tr>{[x, y, control].map((label, index) => <th scope="col" key={index}>{label}</th>)}</tr></thead>
+          <tbody>{result.points.map(point => <tr key={point.xDay}>
+            <td><time>{point.xDay}</time> · {format(point.x)}</td>
+            <td><time>{point.yDay}</time> · {format(point.y)}</td>
+            <td><time>{point.controlDay}</time> · {format(point.control)}</td>
+          </tr>)}</tbody>
+        </table>
+      </div>
+    </details>}
+  </section>;
 }
 
 function DailyChanges({ result, x, y }: { result: NonNullable<Detail["dailyChanges"]>; x: string; y: string }) {

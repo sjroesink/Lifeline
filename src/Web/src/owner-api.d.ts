@@ -1439,7 +1439,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Compare two series with a calendar-day lag. Optional comparisons exclude pairs with either date in a recorded illness or vacation period, or compare numeric values and their one-day changes on the same matched dates. */
+        /** @description Compare two series with a calendar-day lag. Optional results compare exclusions, paired daily changes or rank correlations adjusted for one numeric series on matching dates. */
         post: {
             parameters: {
                 query?: never;
@@ -7607,6 +7607,34 @@ export interface components {
             sameTime: number | string;
             zone: string;
         };
+        ControlledPair: {
+            /** Format: double */
+            control: number;
+            /** Format: date */
+            controlDay: string;
+            /** Format: double */
+            x: number;
+            /** Format: date */
+            xDay: string;
+            /** Format: double */
+            y: number;
+            /** Format: date */
+            yDay: string;
+        };
+        CorrelationAdjustment: {
+            /** Format: double */
+            adjustedRho: null | number | string;
+            method: string;
+            /** Format: int32 */
+            minimumPairs: number;
+            /** Format: int32 */
+            missingControl: number;
+            /** Format: int32 */
+            n: number;
+            points: components["schemas"]["ControlledPair"][];
+            /** Format: double */
+            unadjustedRho: null | number | string;
+        };
         CorrelationAxis: {
             dataset?: null | string;
             /** @default false */
@@ -7619,6 +7647,11 @@ export interface components {
             symptom?: null | string;
             unit?: null | string;
         };
+        CorrelationControl: {
+            axis: components["schemas"]["CorrelationAxis"];
+            /** @default false */
+            onOutcomeDay?: boolean;
+        };
         CorrelationQuestionPlan: {
             /** Format: int32 */
             first: null | number | string;
@@ -7628,6 +7661,7 @@ export interface components {
             second: null | number | string;
         };
         CorrelationSelection: {
+            control?: null | components["schemas"]["CorrelationControl"];
             /** Format: int32 */
             days: number | string;
             /** Format: date */
@@ -8848,6 +8882,7 @@ export interface components {
             to: string;
         };
         SeriesCorrelationReport: {
+            adjustment?: null | components["schemas"]["CorrelationAdjustment"];
             dailyChanges?: null | components["schemas"]["DailyChangeComparison"];
             points: components["schemas"]["Pair"][];
             sensitivity?: null | components["schemas"]["CorrelationSensitivity"];

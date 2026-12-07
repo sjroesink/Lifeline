@@ -19,6 +19,7 @@ static class Correlations
     internal const string HeadacheMethod = "spearman-confirmed-headache-days-v1";
     internal const string SymptomMethod = "spearman-confirmed-symptom-days-v1";
     const int MinimumSymptomGroup = 5;
+    const int MinimumAdjustedPairs = 10;
     const int MaximumAxes = 6;
 
     record Pair(DateOnly XDay, DateOnly YDay, double X, double Y);
@@ -61,8 +62,10 @@ static class Correlations
         }
     }
 
+    record CorrelationControl(CorrelationAxis Axis, bool OnOutcomeDay = false);
     record CorrelationSelection(CorrelationAxis X, CorrelationAxis Y, DateOnly End, int Days, int Lag,
-        bool IncludeJournalPeriods = false, bool IncludeDailyChanges = false);
+        bool IncludeJournalPeriods = false, bool IncludeDailyChanges = false,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] CorrelationControl? Control = null);
     record SeriesCorrelationSummary(CorrelationAxis X, CorrelationAxis Y, DateOnly From, DateOnly End, int Lag,
         string Zone, string Method, int N, int Missing, double? Rho, Interval? Interval,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SymptomDayCoverage? HeadacheX = null,
@@ -74,9 +77,15 @@ static class Correlations
     record CorrelationSensitivity(SensitivityRow WithoutIllness, SensitivityRow WithoutVacation, SensitivityRow WithoutEither);
     [JsonNumberHandling(JsonNumberHandling.Strict)]
     record DailyChangeComparison(string Method, int N, int Missing, double? LevelRho, double? ChangeRho, Pair[] Points);
+    [JsonNumberHandling(JsonNumberHandling.Strict)]
+    record ControlledPair(DateOnly XDay, DateOnly YDay, DateOnly ControlDay, double X, double Y, double Control);
+    [JsonNumberHandling(JsonNumberHandling.Strict)]
+    record CorrelationAdjustment(string Method, int N, int MissingControl, int MinimumPairs,
+        double? UnadjustedRho, double? AdjustedRho, ControlledPair[] Points);
     record SeriesCorrelationReport(SeriesCorrelationSummary Summary, Pair[] Points,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] CorrelationSensitivity? Sensitivity = null,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DailyChangeComparison? DailyChanges = null);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DailyChangeComparison? DailyChanges = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] CorrelationAdjustment? Adjustment = null);
     record SeriesMatrixSelection(CorrelationAxis[] Axes, DateOnly End, int Days, int Lag);
     [JsonNumberHandling(JsonNumberHandling.Strict)]
     record MatrixCell(int Row, int Column, int N, int Missing, double? Rho);
@@ -92,9 +101,17 @@ static class Correlations
             input.Y.Validate();
             if (input.IncludeDailyChanges && (input.X.IsSymptom || input.Y.IsSymptom))
                 throw new ArgumentException("Select two numeric series to compare daily changes.");
+            var axes = new List<CorrelationAxis> { input.X, input.Y };
+            if (input.Control is { } control)
+            {
+                if (control.Axis == null || control.Axis.IsSymptom || axes.Contains(control.Axis) || input.X == input.Y)
+                    throw new ArgumentException("Choose a third, distinct numeric series to adjust the correlation.");
+                control.Axis.Validate();
+                axes.Add(control.Axis);
+            }
             ValidateRange(input.Days, input.Lag);
             var from = input.End.AddDays(1 - input.Days);
-            var (values, journalPeriods) = await LoadAxes(db, [input.X, input.Y], from, input.End, zone, ct, input.IncludeJournalPeriods);
+            var (values, journalPeriods) = await LoadAxes(db, axes.ToArray(), from, input.End, zone, ct, input.IncludeJournalPeriods);
             var left = values[input.X];
             var right = values[input.Y];
             var pairs = Match(input.Days, from, i => left[i], i => right[i], input.Lag);
@@ -105,13 +122,15 @@ static class Correlations
             var interval = rho.HasValue && missing == 0 && groupsX == null && groupsY == null ? Bootstrap(pairs) : null;
             var sensitivity = journalPeriods == null ? null : WithoutJournalPeriods(pairs, journalPeriods, input.X.IsSymptom, input.Y.IsSymptom);
             var changes = input.IncludeDailyChanges ? CompareDailyChanges(pairs, Math.Max(0, input.Days - input.Lag - 1)) : null;
+            var adjustment = input.Control == null ? null : Adjust(pairs, values[input.Control.Axis], from,
+                input.Control.OnOutcomeDay, input.X.IsSymptom, input.Y.IsSymptom);
             return Results.Ok(new SeriesCorrelationReport(new(input.X, input.Y, from, input.End, input.Lag, zone.Id,
                 MethodFor([input.X, input.Y]), pairs.Length, missing, rho, interval,
                 HeadacheX: input.X.Headache ? groupsX : null, HeadacheY: input.Y.Headache ? groupsY : null,
                 SymptomX: input.X.Symptom != null ? groupsX : null, SymptomY: input.Y.Symptom != null ? groupsY : null),
-                pairs, sensitivity, changes));
+                pairs, sensitivity, changes, adjustment));
         }).Produces<SeriesCorrelationReport>().Produces(400)
-            .WithDescription("Compare two series with a calendar-day lag. Optional comparisons exclude pairs with either date in a recorded illness or vacation period, or compare numeric values and their one-day changes on the same matched dates.");
+            .WithDescription("Compare two series with a calendar-day lag. Optional results compare exclusions, paired daily changes or rank correlations adjusted for one numeric series on matching dates.");
         api.MapPost("/analyses/series-correlation-matrix", async (
             SeriesMatrixSelection input, NpgsqlDataSource db, TimeZoneInfo zone, CancellationToken ct) =>
         {
@@ -330,6 +349,27 @@ static class Correlations
         var points = changes.ToArray();
         return new("spearman-matched-first-differences-v1", points.Length, possible - points.Length,
             Coefficient(levels.ToArray()), Coefficient(points), points);
+    }
+
+    static CorrelationAdjustment Adjust(Pair[] pairs, double?[] control, DateOnly from, bool onOutcomeDay,
+        bool symptomX, bool symptomY)
+    {
+        var included = new List<ControlledPair>();
+        foreach (var pair in pairs)
+        {
+            var day = onOutcomeDay ? pair.YDay : pair.XDay;
+            if (control[day.DayNumber - from.DayNumber] is double value && double.IsFinite(value))
+                included.Add(new(pair.XDay, pair.YDay, day, pair.X, pair.Y, value));
+        }
+        bool HasBothGroups(int affected) => new SymptomDayCoverage(affected, included.Count - affected).HasBothGroups;
+        var usable = included.Count >= MinimumAdjustedPairs &&
+            (!symptomX || HasBothGroups(included.Count(pair => pair.X == 1))) &&
+            (!symptomY || HasBothGroups(included.Count(pair => pair.Y == 1)));
+        var (unadjusted, adjusted) = usable
+            ? Statistics.SpearmanWithControl(included.Select(pair => (pair.X, pair.Y, pair.Control)).ToArray())
+            : (null, null);
+        return new("partial-spearman-single-control-v1", included.Count, pairs.Length - included.Count, MinimumAdjustedPairs,
+            unadjusted, adjusted, included.ToArray());
     }
 
     static Interval? Bootstrap(Pair[] pairs)
