@@ -3,9 +3,9 @@ name: Build Android client
 on:
   push:
     branches: [main]
-    paths: ['src/Android/**', '.github/workflows/android*.yml']
+    paths: ['src/Android/**', '.github/workflows/android*.yml', '.github/actions/restore-android-dependencies/**']
   pull_request:
-    paths: ['src/Android/**', '.github/workflows/android*.yml']
+    paths: ['src/Android/**', '.github/workflows/android*.yml', '.github/actions/restore-android-dependencies/**']
 
 permissions:
   contents: read
@@ -21,5 +21,21 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - name: Compile the app and device tests
-        run: JAVA_HOME="$JAVA_HOME_17_X64" bash ci-build.sh :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease
+      - name: Restore Android dependencies
+        id: dependencies
+        uses: ./.github/actions/restore-android-dependencies
+      - name: Compile the app and device tests and lint the release
+        env:
+          LIFELINE_GRADLE_CACHE_HIT: ${{ steps.dependencies.outputs.cache-hit }}
+        run: |
+          JAVA_HOME="$JAVA_HOME_17_X64" bash ci-build.sh --no-daemon \
+            :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease :app:lintRelease
+      - name: Remove Gradle cache bookkeeping
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.dependencies.outputs.cache-hit != 'true'
+        run: find "$HOME/.gradle/caches/modules-2" -type f \( -name '*.lock' -o -name gc.properties \) -delete
+      - name: Save Android dependencies from main
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.dependencies.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.gradle/caches/modules-2
+          key: ${{ steps.dependencies.outputs.cache-key }}

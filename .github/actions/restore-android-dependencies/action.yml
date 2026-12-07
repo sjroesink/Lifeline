@@ -1,0 +1,18 @@
+name: Restore Android dependencies
+description: Restore the Gradle module cache for this dependency set
+outputs:
+  cache-hit:
+    description: Whether the exact dependency cache was restored
+    value: ${{ steps.restore.outputs.cache-hit }}
+  cache-key:
+    description: Cache key computed from the Gradle build inputs
+    value: ${{ steps.restore.outputs.cache-primary-key }}
+runs:
+  using: composite
+  steps:
+    - id: restore
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.gradle/caches/modules-2
+        key: >-
+          lifeline-gradle-modules-v1-ubuntu-24.04-${{ runner.arch }}-jdk17-${{ hashFiles('src/Android/**/*.gradle.kts', 'src/Android/**/gradle.properties', 'src/Android/gradle/**/*.properties', 'src/Android/gradle/**/*.toml', 'src/Android/gradle/**/*metadata.xml') }}
