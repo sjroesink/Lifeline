@@ -6722,6 +6722,8 @@ export interface components {
         };
         CorrelationAxis: {
             dataset?: null | string;
+            /** @default false */
+            headache?: boolean;
             journal?: null | components["schemas"]["JournalCorrelationAxis"];
             metric?: null | string;
             recovery?: null | string;
@@ -7100,6 +7102,12 @@ export interface components {
             recordedDays: number | string;
             /** Format: int32 */
             year: number | string;
+        };
+        HeadacheCoverage: {
+            /** Format: int32 */
+            affected: number;
+            /** Format: int32 */
+            confirmedFree: number;
         };
         HomeComparisonBatch: {
             /** Format: int32 */
@@ -7747,6 +7755,8 @@ export interface components {
             end: string;
             /** Format: date */
             from: string;
+            headacheX?: null | components["schemas"]["HeadacheCoverage"];
+            headacheY?: null | components["schemas"]["HeadacheCoverage"];
             interval: null | components["schemas"]["Interval"];
             /** Format: int32 */
             lag: number | string;

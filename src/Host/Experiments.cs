@@ -410,12 +410,7 @@ static class Experiments
         var parameters = Analysis.Parameters(new { id, version, from = phases[0].Start, to = phases[^1].End, zone = zone.Id });
         parameters.Add("outcome", outcome);
         if (outcome == "headache-days")
-        {
-            var episodes = await c.QueryAsync<SymptomEpisode>(SymptomEpisode.Query(namedSymptom: false), new {
-                start = Database.Midnight(phases[0].Start, zone), until = Database.Midnight(phases[^1].End.AddDays(1), zone)
-            }, tx);
-            parameters.Add("symptomatic", SymptomEpisode.SymptomaticDays(episodes, phases[0].Start, phases[^1].End, zone).ToArray());
-        }
+            parameters.Add("symptomatic", await JournalStudyOutcomes.SymptomaticHeadacheDays(c, tx, phases[0].Start, phases[^1].End, zone, ct));
         if (series != null) parameters.AddDynamicParams(series);
         var sourceIds = choices.Where(choice => choice.Series != null).Select(choice => choice.Series!.Source).Distinct().ToArray();
         Dictionary<Guid, string> sourceLabels = sourceIds.Length == 0 ? []

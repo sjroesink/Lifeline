@@ -1,5 +1,62 @@
 import { expect, test } from "./owner";
 import labels from "../src/locales/nl.json" with { type: "json" };
+import journal from "../../Host/Locales/nl.json" with { type: "json" };
+
+test("the owner compares measured days with headache and explicitly headache-free days", async ({ page }) => {
+  const headers = { "X-Life-Request": "1" };
+  const add = async (type: string, day: string, values: Record<string, number | string>) => {
+    const observedAt = day + "T12:00:00Z";
+    const saved = await page.request.post("/api/v1/entries", { headers, data: {
+      id: crypto.randomUUID(), type, typeVersion: 1, observedAt, recordedAt: observedAt, zone: "Europe/Amsterdam", values,
+    } });
+    expect(saved.ok()).toBe(true);
+  };
+  for (let index = 1; index <= 10; index++) {
+    const day = "2011-01-" + String(index).padStart(2, "0");
+    const affected = index % 2 === 1;
+    await add("caffeine", day, { mg: affected ? 200 : 50 });
+    if (affected) await add("headache", day, { severity: journal.Mild });
+    else await add("journal.headache_free", day, { day });
+  }
+  await add("caffeine", "2011-01-11", { mg: 300 });
+  await add("headache", "2011-01-11", { severity: journal.Mild });
+  await add("journal.headache_free", "2011-01-11", { day: "2011-01-11" });
+  await add("caffeine", "2011-01-12", { mg: 10 });
+
+  await page.goto("/");
+  await page.getByRole("button", { name: labels.insights, exact: true }).click();
+  const question = page.getByRole("searchbox", { name: labels.findQuestion });
+  const open = page.getByRole("button", { name: labels.headacheCorrelationQuestion });
+  await question.fill("Welke factoren hangen samen met hoofdpijn gisteren?");
+  await expect(open).toBeDisabled();
+  await expect(page.getByText(labels.questionHeadacheMinimum)).toBeVisible();
+  await question.fill("Welke factoren hangen samen met hoofdpijn in januari 2011?");
+  await open.click();
+  await expect(page.getByLabel(labels.secondMetric)).toHaveValue("headache");
+  await expect(page.getByRole("button", { name: labels.sleepDuration + " → " + labels.correlationHeadacheAxis, exact: true })).toBeVisible();
+  const detail = page.waitForResponse(response => response.url().endsWith("/analyses/series-correlation")
+    && response.request().postDataJSON().x.journal?.type === "caffeine");
+  await page.getByLabel(labels.firstMetric).selectOption(JSON.stringify(["journal", "caffeine", 1, "mg", "median"]));
+  const result = await detail;
+  expect(result.ok()).toBe(true);
+  const report = await result.json();
+  expect(report.summary).toMatchObject({ method: "spearman-confirmed-headache-days-v1", n: 10, missing: 21, rho: 1,
+    interval: null, headacheY: { affected: 5, confirmedFree: 5 } });
+  expect(report.points.map(({ y }: { y: number }) => y)).toEqual([1, 0, 1, 0, 1, 0, 1, 0, 1, 0]);
+  await expect(page.getByText(labels.correlationHeadacheCounts.replace("{affected}", "5").replace("{confirmedFree}", "5"))).toBeVisible();
+  await expect(page.getByText(labels.correlationHeadacheMethod, { exact: true })).toBeVisible();
+  await page.getByText(labels.shareCorrelationPair, { exact: true }).click();
+  const preview = JSON.parse((await page.getByLabel(labels.reportPreview).textContent())!);
+  expect(preview.result).toMatchObject({ n: 10, missing: 21, headacheY: { affected: 5, confirmedFree: 5 } });
+  expect(preview.result).not.toHaveProperty("points");
+  await page.getByRole("button", { name: labels.grantOnce, exact: true }).click();
+  const code = page.getByLabel(labels.mcpCode, { exact: true });
+  await expect(code).toHaveValue(/^[A-F0-9]{64}$/);
+  const grant = { headers, data: { tool: preview.tool, grant: await code.inputValue() } };
+  const released = await page.request.post("/api/v1/shares/redeem", grant);
+  expect(released.ok()).toBe(true);
+  expect(await released.json()).toEqual(preview);
+});
 
 test("custom journal values and explicitly confirmed beverage zeros can be compared", async ({ page }) => {
   const headers = { "X-Life-Request": "1" };

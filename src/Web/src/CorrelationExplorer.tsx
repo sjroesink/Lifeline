@@ -19,6 +19,7 @@ const defaultAxes = Object.keys(names) as Metric[];
 const maximumAxes = 6;
 type Matrix = components["schemas"]["SeriesMatrixReport"];
 type Point = { xDay: string; yDay: string; x: number; y: number };
+type HeadacheCoverage = components["schemas"]["HeadacheCoverage"];
 type Detail = {
   summary: {
     from: string;
@@ -30,6 +31,8 @@ type Detail = {
     missing: number;
     rho: number | null;
     interval: { lower: number; upper: number; blockDays: number; replicates: number } | null;
+    headacheX?: HeadacheCoverage | null;
+    headacheY?: HeadacheCoverage | null;
   };
   points: Point[];
 };
@@ -63,15 +66,17 @@ export function CorrelationExplorer({
   days,
   modelQuestion,
   types,
+  startWithHeadache = false,
 }: {
   day: string;
   days: number;
   modelQuestion: string;
   types: EntryType[];
+  startWithHeadache?: boolean;
 }) {
   const [lag, setLag] = useState(0);
-  const [[x, y], select] = useState<[string, string]>(["sleep", "hrv"]);
-  const [matrixKeys, setMatrixKeys] = useState<string[]>(defaultAxes);
+  const [[x, y], select] = useState<[string, string]>(["sleep", startWithHeadache ? "headache" : "hrv"]);
+  const [matrixKeys, setMatrixKeys] = useState<string[]>(startWithHeadache ? [...defaultAxes, "headache"] : defaultAxes);
   const matrixId = useId();
   const catalog = useReport<SeriesDescriptor[]>("/series");
   const options: AxisOption[] = [
@@ -95,6 +100,13 @@ export function CorrelationExplorer({
       },
     })),
     ...journalAxisOptions(types),
+    {
+      key: "headache",
+      label: labels.correlationHeadacheAxis,
+      axis: labels.correlationHeadacheAxis,
+      searchTerms: labels.questionKeywords.headacheCorrelation,
+      request: { headache: true },
+    },
   ];
   const first = options.find((option) => option.key === x) ?? options[0];
   const second = options.find((option) => option.key === y) ?? options[1];
@@ -119,6 +131,7 @@ export function CorrelationExplorer({
   );
   const report = detail?.value;
   const summary = report?.summary;
+  const hasHeadache = !!(first.request.headache || second.request.headache);
   return (
     <section>
       <h3>{labels.correlationMatrix}</h3>
@@ -190,6 +203,7 @@ export function CorrelationExplorer({
       <p>{labels.seriesCorrelationDays}</p>
       {(shownAxes.some((axis) => axis.request.journal) || first.request.journal || second.request.journal) &&
         <p>{labels.correlationJournalMethod}</p>}
+      {(hasHeadache || shownAxes.some(axis => axis.request.headache)) && <p>{labels.correlationHeadacheMethod}</p>}
       <div className="correlation-selectors">
         {[labels.firstMetric, labels.secondMetric].map((label, index) => (
           <label key={label}>
@@ -235,7 +249,7 @@ export function CorrelationExplorer({
                   : format(report.summary.rho)}
               </dd>
             </div>
-            <div>
+            {!hasHeadache && <div>
               <dt>{labels.blockInterval}</dt>
               <dd>
                 {report.summary.interval
@@ -244,12 +258,19 @@ export function CorrelationExplorer({
                     format(report.summary.interval.upper)
                   : labels.noBlockInterval}
               </dd>
-            </div>
+            </div>}
+            {([report.summary.headacheX, report.summary.headacheY] as const).map((counts, index) => counts && (
+              <div key={index}>
+                <dt>{index === 0 ? labels.correlationHeadacheFirst : labels.correlationHeadacheSecond}</dt>
+                <dd>{labels.correlationHeadacheCounts.replace("{affected}", String(counts.affected))
+                  .replace("{confirmedFree}", String(counts.confirmedFree))}</dd>
+              </div>
+            ))}
           </dl>
           {report.points.length > 0 && (
             <Scatter points={report.points} x={first.axis} y={second.axis} />
           )}
-          <p>{labels.correlationCaution}</p>
+          <p>{hasHeadache ? labels.correlationHeadacheCaution : labels.correlationCaution}</p>
           {summary && <ShareReport title={labels.shareCorrelationPair} preview={{
             tool: "compute_correlation",
             selection: "series-correlation",
@@ -262,6 +283,8 @@ export function CorrelationExplorer({
                 lower: summary.interval.lower, upper: summary.interval.upper,
                 blockDays: summary.interval.blockDays, replicates: summary.interval.replicates,
               } : null,
+              ...(summary.headacheX && { headacheX: summary.headacheX }),
+              ...(summary.headacheY && { headacheY: summary.headacheY }),
             },
           }} />}
         </div>

@@ -24,6 +24,7 @@ const questions = {
   nutrition: labels.mealNutritionQuestion,
   caffeine: labels.caffeineQuestion,
   correlation: labels.correlationQuestion,
+  headacheCorrelation: labels.headacheCorrelationQuestion,
   heart: labels.heartQuestion,
   alcohol: labels.alcoholHrvQuestion,
   energy: labels.weekdayEnergyQuestion,
@@ -62,7 +63,8 @@ export function JournalQuestions({
   const mentionsCaffeine = new RegExp(labels.caffeineIntentPattern, "iu").test(query);
   const hasSeriesClock = seriesOperations(query).length > 0 && (!!clock.caption || !clock.valid);
   const asksForTotal = new RegExp(labels.journalTotalIntent, "iu").test(query);
-  const period = questionRange(mentionsCaffeine || asksForTotal || hasSeriesClock ? clock.search : query, anchor, defaultDays);
+  const suggestedDays = selection === "headacheCorrelation" ? Math.max(defaultDays, 30) : defaultDays;
+  const period = questionRange(mentionsCaffeine || asksForTotal || hasSeriesClock ? clock.search : query, anchor, suggestedDays);
   const { to: day, days } = period;
   const inferred = seriesOperations(period.search);
   const tokens = normalize(period.search)
@@ -137,7 +139,8 @@ export function JournalQuestions({
         topic === "nutrition" ||
         topic === "energy" ||
         topic === "temperature" ||
-        topic === "correlation"
+        topic === "correlation" ||
+        topic === "headacheCorrelation"
       )
         return;
       if (topic === "alcohol") {
@@ -249,6 +252,7 @@ export function JournalQuestions({
             type="button"
             disabled={
               busy || !period.valid || (topic === "correlation" && days < 7)
+                || (topic === "headacheCorrelation" && period.explicit && days < 10)
             }
             key={topic}
             aria-pressed={selection === topic}
@@ -271,6 +275,8 @@ export function JournalQuestions({
         matches.some((m) => m.topic === "correlation") && (
           <small>{labels.questionCorrelationMinimum}</small>
         )}
+      {period.valid && period.explicit && days < 10 && matches.some(m => m.topic === "headacheCorrelation") &&
+        <small>{labels.questionHeadacheMinimum}</small>}
       {period.valid &&
         matches.some((m) => m.topic === "heart") &&
         period.explicit && <small>{labels.questionBaselineWindow}</small>}
@@ -284,8 +290,9 @@ export function JournalQuestions({
       {selection === "foodSymptom" && <NamedFoodSymptom day={day} days={days} />}
       {selection === "nutrition" && <MealNutrition end={day} days={days} query={period.search} onDay={onDay} />}
       {selection === "training" && <TrainingRecovery day={day} days={days} />}
-      {selection === "correlation" && (
-        <CorrelationExplorer day={day} days={days} types={types} modelQuestion={clock.valid && !clock.caption ? query.trim() : ""} />
+      {(selection === "correlation" || selection === "headacheCorrelation") && (
+        <CorrelationExplorer key={selection} day={day} days={days} types={types} startWithHeadache={selection === "headacheCorrelation"}
+          modelQuestion={clock.valid && !clock.caption ? query.trim() : ""} />
       )}
       {selection === "temperature" && (
         <BedroomTemperature day={day} days={days} />

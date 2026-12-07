@@ -1,3 +1,6 @@
+using Dapper;
+using Npgsql;
+
 namespace Life;
 
 static class JournalStudyOutcomes
@@ -37,4 +40,14 @@ static class JournalStudyOutcomes
         SELECT day,CASE WHEN affected AND NOT headache_free THEN 100 WHEN headache_free AND NOT affected THEN 0 END AS value,
             affected AND headache_free AS conflicting FROM evidence
         """;
+
+    internal static async Task<DateOnly[]> SymptomaticHeadacheDays(NpgsqlConnection connection, NpgsqlTransaction snapshot,
+        DateOnly from, DateOnly to, TimeZoneInfo zone, CancellationToken ct)
+    {
+        var episodes = await connection.QueryAsync<SymptomEpisode>(new CommandDefinition(SymptomEpisode.Query(namedSymptom: false), new
+        {
+            start = Database.Midnight(from, zone), until = Database.Midnight(to.AddDays(1), zone),
+        }, snapshot, cancellationToken: ct));
+        return SymptomEpisode.SymptomaticDays(episodes, from, to, zone).ToArray();
+    }
 }

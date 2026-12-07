@@ -12,7 +12,8 @@ static class CorrelationShare
 
     private sealed record Preview(string Tool, string Selection, Summary Result);
     private sealed record Summary(string X, string Y, DateOnly From, DateOnly End, int Lag, string Zone, string Method,
-        int N, int Missing, double? Rho, Interval? Interval);
+        int N, int Missing, double? Rho, Interval? Interval,
+        Correlations.HeadacheCoverage? HeadacheX = null, Correlations.HeadacheCoverage? HeadacheY = null);
     private sealed record Interval(double Lower, double Upper, int BlockDays, int Replicates);
 
     internal static void Validate(JsonElement input)
@@ -32,11 +33,24 @@ static class CorrelationShare
             || (report.Interval is { } interval && !ValidInterval(report, interval)))
             throw InvalidReport();
 
+        if (report.Method == Correlations.HeadacheMethod)
+        {
+            if (selection == PairSelection && report.Interval == null && (report.HeadacheX != null || report.HeadacheY != null)
+                && ValidHeadacheCoverage(report.HeadacheX, report) && ValidHeadacheCoverage(report.HeadacheY, report))
+                return;
+            throw InvalidReport();
+        }
+        if (report.HeadacheX != null || report.HeadacheY != null) throw InvalidReport();
         if (selection == PairSelection && report.Method is Correlations.SeriesMethod or Correlations.JournalMethod)
             return;
         if (report.Method != Correlations.Method || !ValidRecoverySelection(selection, report, days))
             throw InvalidReport();
     }
+
+    private static bool ValidHeadacheCoverage(Correlations.HeadacheCoverage? coverage, Summary report) =>
+        coverage == null || (coverage.Affected >= 0 && coverage.ConfirmedFree >= 0
+            && (long)coverage.Affected + coverage.ConfirmedFree == report.N
+            && (report.Rho == null || coverage.HasBothGroups));
 
     private static bool ValidInterval(Summary report, Interval interval) =>
         report.Rho != null && report.Missing == 0 && report.N >= Correlations.BlockMinimumPairs
