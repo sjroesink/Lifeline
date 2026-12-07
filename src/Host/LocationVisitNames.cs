@@ -16,7 +16,7 @@ internal sealed record VisitNameEdit(DateOnly Day, string VisitId, [property: Js
 internal sealed record VisitTimeEdit(DateOnly Day, string VisitId, [property: JsonRequired] long? ArrivalMs,
     [property: JsonRequired] long? DepartureMs, Guid? Revision);
 internal sealed record VisitPositionEdit(DateOnly Day, string VisitId, [property: JsonRequired] double? Latitude,
-    [property: JsonRequired] double? Longitude, Guid? Revision);
+    [property: JsonRequired] double? Longitude, Guid? Revision, string? Name = null);
 internal sealed record VisitNameRow(Guid Id, Guid DeviceId, Guid PointId, long StartMs, long EndMs,
     string? Name, Guid Revision, double Latitude, double Longitude, long? ArrivalMs, long? DepartureMs,
     double? CorrectedLatitude, double? CorrectedLongitude, bool ReuseName, int RadiusMeters)
@@ -103,7 +103,9 @@ internal static class LocationVisitNames
         {
             var grant = await MobileDevices.Access(phone, c, tx);
             if (grant == null) return Results.Unauthorized();
-            if (!grant.LocationHistoryAccess || (timing == null && position == null ? !grant.LocationNameEdit : !grant.LocationCorrectionEdit))
+            if (!grant.LocationHistoryAccess ||
+                (timing == null && position == null ? !grant.LocationNameEdit : !grant.LocationCorrectionEdit) ||
+                (position?.Name != null && !grant.LocationNameEdit))
                 return Results.StatusCode(403);
         }
         var name = edit.Name?.Trim();
@@ -118,6 +120,10 @@ internal static class LocationVisitNames
         if (position != null && (position.Latitude != null || position.Longitude != null)
             && !(position.Latitude is >= -90 and <= 90 && position.Longitude is >= -180 and <= 180))
             throw new ArgumentException("Provide both coordinates within the geographic bounds.");
+        var proposedName = position?.Name?.Trim();
+        if (proposedName != null && (position?.Latitude == null || proposedName.Length is < 1 or > 160 ||
+            proposedName.Any(char.IsControl)))
+            throw new ArgumentException("A proposed name requires a map position and a valid name.");
         await RouteTracks.Lock(c, tx);
         var focus = LocationSearch.IsVisitId(edit.VisitId) ? edit.VisitId : null;
         var report = await LocationTimeline.Read(edit.Day, focus, zone, false, false, false, c, tx, ct);
@@ -127,7 +133,9 @@ internal static class LocationVisitNames
         var known = imported?.VisitName ?? stop?.VisitName;
         if (known?.Revision != edit.Revision)
             return Results.Conflict();
-        if (timing != null || position != null) name = known?.Name;
+        if (proposedName != null && known?.ReuseName == true)
+            throw new ArgumentException("Edit the saved place name separately from its position.");
+        if (timing != null || position != null) name = proposedName ?? known?.Name;
         var arrival = timing == null ? known?.ArrivalMs : timing.ArrivalMs;
         var departure = timing == null ? known?.DepartureMs : timing.DepartureMs;
         var latitude = position == null ? known?.Position?.Latitude : position.Latitude;

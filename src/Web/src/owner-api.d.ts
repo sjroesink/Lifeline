@@ -8103,6 +8103,7 @@ export interface components {
             latitude: null | number | string;
             /** Format: double */
             longitude: null | number | string;
+            name?: null | string;
             /** Format: uuid */
             revision: null | string;
             visitId: string;

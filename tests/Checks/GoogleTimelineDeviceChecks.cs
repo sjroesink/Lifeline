@@ -167,6 +167,20 @@ static class GoogleTimelineDeviceChecks
         if (applied.Importable != 1 || repeated.Duplicates != 1 || (await Day(owner, date)).Records.Single().PlaceName != "Fixture phone import")
             throw new Exception("A phone confirm stores the same deduplicated record as the owner importer.");
         var savedRecord = (await Day(owner, date)).Records.Single();
+        const string positionPath = "/api/mobile/v1/location-history/visit-position";
+        var proposed = new VisitPositionEdit(day, savedRecord.Id, 52.0005, 5.0005, null, "Fixture suggested place");
+        if (await Set("location-correction-edit", true) != HttpStatusCode.NoContent ||
+            (await phone.PostAsJsonAsync(positionPath, proposed)).StatusCode != HttpStatusCode.Forbidden ||
+            await Set("location-name-edit", true) != HttpStatusCode.NoContent)
+            throw new Exception("Applying a proposed name and position requires both phone write grants.");
+        using var corrected = await phone.PostAsJsonAsync(positionPath, proposed);
+        corrected.EnsureSuccessStatusCode();
+        var savedCorrection = (await Day(owner, date)).Records.Single();
+        if (savedCorrection is not { PlaceName: "Fixture suggested place", Latitude: 52, Longitude: 5,
+            VisitName: { Position: { Latitude: 52.0005, Longitude: 5.0005 } } } ||
+            (await phone.PostAsJsonAsync(positionPath, proposed)).StatusCode != HttpStatusCode.Conflict)
+            throw new Exception("Confirming a place saves name and pin in one revision and preserves the original coordinates.");
+        var eraseRevision = savedCorrection.VisitName.Revision.ToString();
         var erasePath = path + "records/" + savedRecord.Id;
         if (await DeleteRecord(phone, erasePath, savedRecord.Id) != HttpStatusCode.Forbidden ||
             await Set("google-timeline-erase", true) != HttpStatusCode.NoContent ||
@@ -176,7 +190,7 @@ static class GoogleTimelineDeviceChecks
             await Set("location-history", true) != HttpStatusCode.NoContent ||
             await DeleteRecord(phone, erasePath, savedRecord.Id) != HttpStatusCode.Forbidden ||
             await Set("google-timeline-erase", true) != HttpStatusCode.NoContent ||
-            await DeleteRecord(phone, erasePath, savedRecord.Id) != HttpStatusCode.NoContent ||
+            await DeleteRecord(phone, erasePath, eraseRevision) != HttpStatusCode.NoContent ||
             (await Day(owner, date)).Records.Count != 0)
             throw new Exception("A phone can erase only with a separate grant that is cleared by disabling reads.");
         (await owner.PostAsJsonAsync("routes/erase", new RoutePeriod(day, day))).EnsureSuccessStatusCode();

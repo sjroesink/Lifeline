@@ -381,6 +381,7 @@ function LocationDayContent({
             item={chosen}
             items={markers}
             localBasemap={!!report.localBasemap}
+            canEditNames={report.canEditVisitNames === true}
             close={() => {
               setEditingPosition(null);
               setFocus({ id: chosen.id });
