@@ -536,10 +536,12 @@ try
             "confirmed AI input retains its provenance"
         );
         await sql.ExecuteAsync("DELETE FROM entries WHERE id=@id", new { good.id });
+        var catalog = await http.GetFromJsonAsync<JsonElement>("metrics");
         var issued = await http.PostAsJsonAsync(
             "shares",
-            new { tool = "list_metrics", result = new { selected = "synthetic" } }
+            new { tool = "list_metrics", result = new { tool = "list_metrics", selection = "/metrics", result = catalog } }
         );
+        issued.EnsureSuccessStatusCode();
         var grant = (await issued.Content.ReadFromJsonAsync<JsonElement>())
             .GetProperty("grant")
             .GetString();

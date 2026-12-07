@@ -221,6 +221,8 @@ On 2026-12-03 the expanded nine-case Dutch corpus passed on the Windows host wit
 
 The MCP adapter is a separate **stdio client process** run by the owner's agent application. Install its dependencies with `npm ci --prefix src/Mcp`. Configure the agent to invoke `node` with the absolute path to `src/Mcp/server.mjs`, and set `LIFE_BASE_URL` to the private HTTPS deployment or loopback trial URL. The adapter exposes ten read-only report tools. The `get_coverage` report counts populated, empty, unsupported, excluded and unimported days for one selected source. Counts describe import windows. A live sensor update alone does not establish historical coverage. In **Beheer → Analyse delen met een agent**, review a bounded server result, create a one-time grant and pass that grant to the corresponding tool. Grants expire after ten minutes and can be revoked in the app. A remote model may retain results once shared.
 
+Grant approval checks the report shape for each tool before issuing a code. The aggregate tools accept catalog metadata, coverage counts or analysis summaries. A detailed grant carries one reviewed measurement or event page. Event values are included when the owner selects them in the preview. On private HTTP, detailed measurement pages require the measurement scope, and event pages require both journal and note scopes.
+
 In **Inzichten → Patronen per weekdag**, calculate a report, select the full day or one time band, then choose **Dit weekpatroon delen met een agent**. The `summarize_patterns` grant exposes only the seven displayed aggregates, along with the series label, date range, time zone, units and coverage. The preview shows exactly what the agent receives.
 
 ### Private MCP over HTTPS

@@ -59,6 +59,10 @@ record StudySummary(
 
 static class Experiments
 {
+    internal const string RecoveryMethod = "phase-mean-block7-v2";
+    internal const string SeriesMethod = "phase-mean-series-day-median-block7-v1";
+    internal const string HeadacheMethod = "phase-headache-days-block7-v1";
+    internal const string RatingMethod = "phase-journal-day-median-block7-v1";
     static readonly Dictionary<string, (string Expression, string Unit)> Metrics = new()
     {
         ["sleep"] = ("seconds / 60.0", "min"),
@@ -350,11 +354,11 @@ static class Experiments
         var outcome = definition.Outcome;
         var (daily, expression, unit, method) = outcome switch
         {
-            "series" => (DailySeries.Query, "median", series!.Unit, "phase-mean-series-day-median-block7-v1"),
-            "headache-days" => (JournalStudyOutcomes.HeadacheQuery, "value", "%", "phase-headache-days-block7-v1"),
+            "series" => (DailySeries.Query, "median", series!.Unit, SeriesMethod),
+            "headache-days" => (JournalStudyOutcomes.HeadacheQuery, "value", "%", HeadacheMethod),
             _ when JournalStudyOutcomes.Ratings.Contains(outcome) =>
-                (JournalStudyOutcomes.RatingsQuery, "value", "score", "phase-journal-day-median-block7-v1"),
-            _ => (Analysis.Daily, Metrics[outcome].Expression, Metrics[outcome].Unit, "phase-mean-block7-v2")
+                (JournalStudyOutcomes.RatingsQuery, "value", "score", RatingMethod),
+            _ => (Analysis.Daily, Metrics[outcome].Expression, Metrics[outcome].Unit, RecoveryMethod)
         };
         var parameters = Analysis.Parameters(new { id, version, from = phases[0].Start, to = phases[^1].End, zone = zone.Id });
         parameters.Add("outcome", outcome);

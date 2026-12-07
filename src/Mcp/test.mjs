@@ -21,7 +21,9 @@ const cookie = login.headers
   .getSetCookie()
   .map((s) => s.split(";")[0])
   .join("; ");
-const sample = { result: [], selection: "synthetic MCP check" };
+const catalog = await fetch(new URL("/api/v1/metrics", url), { headers: { cookie } });
+assert.equal(catalog.status, 200);
+const sample = { tool: "list_metrics", selection: "/metrics", result: await catalog.json() };
 const approval = await fetch(new URL("/api/v1/shares", url), {
   method: "POST",
   headers: { ...headers, cookie },
@@ -108,6 +110,16 @@ try {
     ),
     30,
   );
+  for (const [tool, preview] of [
+    ["detect_anomalies", { ...anomalies, result: { ...anomalies.result, flagged: [{ day: "2018-01-31", value: 99 }] } }],
+    ["summarize_period", { ...report, result: { ...report.result, selected: { ...report.result.selected, entries: [] } } }],
+    ["get_coverage", []],
+  ]) {
+    const denied = await fetch(new URL("/api/v1/shares", url), {
+      method: "POST", headers: { ...headers, cookie }, body: JSON.stringify({ tool, result: preview }),
+    });
+    assert.equal(denied.status, 400);
+  }
   const approvalForCounts = await fetch(new URL("/api/v1/shares", url), {
     method: "POST",
     headers: { ...headers, cookie },

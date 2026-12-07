@@ -148,10 +148,10 @@ static class PeriodComparisonShare
     static string DateStamp(DateOnly day) => day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
     static bool ValidCommon(string method, string expected, string zone, int minimumDays) =>
         method == expected && ValidLabel(zone, 100) && minimumDays == PeriodReports.MinimumDays;
-    static bool ValidDays(DateOnly from, DateOnly to, int days) => days is >= 1 and <= 366 && days == to.DayNumber - from.DayNumber + 1;
+    internal static bool ValidDays(DateOnly from, DateOnly to, int days) => days is >= 1 and <= 366 && days == to.DayNumber - from.DayNumber + 1;
     static bool ValidLabel(string? value, int maximum) => !string.IsNullOrWhiteSpace(value) && value.Length <= maximum;
     static bool ValidUnit(string? unit) => unit is { Length: <= 600 };
-    static bool ValidStatistics(int days, int n, int missing, double? median, double? mean) => n >= 0 && n <= days && missing == days - n
+    internal static bool ValidStatistics(int days, int n, int missing, double? median, double? mean) => n >= 0 && n <= days && missing == days - n
         && (n < PeriodReports.MinimumDays ? median == null && mean == null
             : median is double middle && mean is double average && double.IsFinite(middle) && double.IsFinite(average));
 }

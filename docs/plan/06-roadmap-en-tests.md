@@ -77,6 +77,8 @@
 
 **T12 · Periodevergelijking delen.** De eigenaar kan een dagboekvergelijking of één herstelwaarde eenmaal delen via `compare_periods`. Voor een dagboekveld toont de voorvertoning de naam, eenheid, dagaggregatie en samenvatting per periode. De eigenaars-API accepteert voor deze tool alleen de vastgelegde vormen voor kalenderperiodes, cafeïnegroepen en gekoppelde symptoomvensters. API-, browser- en MCP-tests controleren gebonden ontvangers, het weigeren van extra gegevens en de exacte overdracht via stdio en private HTTPS.
 
+**T12 · Vrijgave per tool.** Een vrijgavecode vereist een geldig rapport voor één van de tien MCP-tools. Samenvattende tools accepteren alleen hun vastgelegde rapportvelden, ook bij geneste rapporten. Een detailvrijgave bevat één beoordeelde pagina met meetpunten of dagboekgebeurtenissen. De eigenaarskeuze bepaalt of die dagboekpagina veldwaarden bevat. Private HTTP-tests controleren dat een cliënt met alleen toegang tot meetpunten een voor diezelfde ontvanger klaargezette dagboekpagina niet kan verzilveren. Een cliënt met beide dagboekrechten ontvangt het beoordeelde rapport eenmaal.
+
 ## Native Android voor de eigenaar
 
 De projectgoal omvat de bestaande platformroadmap, A1–A5 hieronder en de [locatietijdlijn ter vervanging van Google Maps-tijdlijn](#locatietijdlijn-ter-vervanging-van-google-maps-tijdlijn). Bouw eerst een bruikbare registratieketen en push geverifieerde mijlpalen naar de Lifeline-repository. De doeltelefoon is de Pixel 9 Pro. Persoonlijke praktijkresultaten en exacte locaties blijven buiten Git.

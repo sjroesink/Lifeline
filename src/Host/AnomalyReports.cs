@@ -6,12 +6,13 @@ namespace Life;
 static class AnomalyReports
 {
 
-    const double Threshold = 3.5;
+    internal const double Threshold = 3.5;
+    internal const string Method = "rolling-source-mad-v1";
 
     record AnomalyReference(DateOnly Day, double Value);
     record FlaggedDay(DateOnly Day, Guid Source, string Label, double Value, double Median, double Mad,
         bool High, AnomalyReference[] References);
-    record AnomalySummary(string Method, string Metric, string Zone, DateOnly From, DateOnly End, int Days,
+    internal sealed record AnomalySummary(string Method, string Metric, string Zone, DateOnly From, DateOnly End, int Days,
         int Lookback, int MinimumReference, double Threshold, int High, int Low, int Typical,
         int Missing, int Insufficient, int ZeroMad);
     record AnomalyReport(AnomalySummary Summary, string Unit, List<FlaggedDay> Flagged);
@@ -66,7 +67,7 @@ static class AnomalyReports
             if (detail) flagged.Add(new(day, today.Source, today.Label, value / divisor, median / divisor, mad / divisor, z > 0,
                 baseline.References.Select(r => new AnomalyReference(r.Day, r.Value / divisor)).ToArray()));
         }
-        var summary = new AnomalySummary("rolling-source-mad-v1", metric, zone.Id, from, end, days, Lookback,
+        var summary = new AnomalySummary(Method, metric, zone.Id, from, end, days, Lookback,
             MinimumReference, Threshold, high, low, typical, missing, insufficient, constant);
         return new(summary, unit, flagged);
     }

@@ -105,4 +105,15 @@ test("the owner sees confirmed, conflicting and missing headache days in the exp
   expect(result).not.toHaveProperty("points");
   expect(result).not.toHaveProperty("definition");
   expect(result).not.toHaveProperty("journalSensitivity");
+  const approved = JSON.parse(await preview.innerText());
+  const malformed = structuredClone(approved);
+  malformed.result.sensitivity.notes = ["Fixture private note"];
+  const refused = await page.request.post("/api/v1/shares", { headers, data: { tool: approved.tool, result: malformed } });
+  expect(refused.status()).toBe(400);
+  await share.getByRole("button", { name: labels.grantOnce }).click();
+  const code = share.getByLabel(labels.mcpCode);
+  await expect(code).toBeVisible();
+  const released = await page.request.post("/api/v1/shares/redeem", { headers, data: { tool: approved.tool, grant: await code.inputValue() } });
+  expect(released.ok()).toBe(true);
+  expect(await released.json()).toEqual(approved);
 });

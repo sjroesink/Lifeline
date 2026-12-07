@@ -210,7 +210,7 @@ static class McpHttpChecks
             throw new Exception(
                 "The scoped client could not discover the approved report classes."
             );
-        async Task<string> Grant(string tool, string client, object? preview = null)
+        async Task<string> Grant(string tool, string client, object preview)
         {
             var result = await http.PostAsJsonAsync(
                 "/api/v1/shares",
@@ -218,7 +218,7 @@ static class McpHttpChecks
                 {
                     tool,
                     client,
-                    result = preview ?? new { count = 11 },
+                    result = preview,
                 }
             );
             result.EnsureSuccessStatusCode();
@@ -226,7 +226,32 @@ static class McpHttpChecks
                 .GetProperty("grant")
                 .GetString()!;
         }
-        var grant = await Grant("get_coverage", "first");
+        const string fixtureSource = "00000000-0000-4000-8000-000000000033";
+        var coverage = new { tool = "get_coverage", selection = $"/connections/{fixtureSource}/coverage/summary?from=2024-01-01&to=2024-01-07", result = new
+        {
+            method = "import-window-coverage-v1", source = fixtureSource, zone = "Europe/Amsterdam", from = "2024-01-01", to = "2024-01-07", days = 7,
+            counts = new { populated = 1, empty = 0, unsupported = 0, unimported = 6, excluded = 0 },
+            datasets = new[] { new { dataset = "history", populated = 1, empty = 0, unsupported = 0, records = 11 } },
+        } };
+        var series = new { tool = "get_series", selection = $"/series/{fixtureSource}/points?metric=environment&unit=ppm&day=2024-01-01&dataset=history", page = 1,
+            result = new[] { new SeriesReading(new DateTime(2024, 1, 1, 10, 0, 0, DateTimeKind.Utc), "history", 21, null, "ppm") } };
+        var coverageWithNotes = JsonSerializer.SerializeToNode(coverage, Database.Json)!;
+        coverageWithNotes["result"]!["events"] = new System.Text.Json.Nodes.JsonArray("Fixture note");
+        foreach (var (tool, raw) in new (string, object)[] {
+            ("get_coverage", coverageWithNotes),
+            ("get_series", new { series.tool, series.selection, series.page, result = new[] {
+                new { at = "2024-01-01T10:00:00Z", dataset = "history", value = 21, state = (string?)null, unit = "ppm", note = "Fixture note" },
+            } }),
+            ("list_metrics", new { tool = "list_metrics", selection = "/metrics", result = new[] {
+                new { source = fixtureSource, label = "Fixture", metric = "environment", unit = "ppm", first = "2024-01-01", last = "2024-01-07", value = 21 },
+            } }),
+        })
+        {
+            using var refused = await http.PostAsJsonAsync("/api/v1/shares", new { tool, client = "first", result = raw });
+            if (refused.StatusCode != HttpStatusCode.BadRequest)
+                throw new Exception("A catalog, coverage or series grant cannot carry another type of data.");
+        }
+        var grant = await Grant("get_coverage", "first", coverage);
         var args = new Dictionary<string, object?> { { "grant", grant } };
         if (
             (
@@ -243,10 +268,8 @@ static class McpHttpChecks
         var released = await aggregated.CallToolAsync("get_coverage", args);
         if (
             released.IsError == true
-            || JsonSerializer
-                .Deserialize<JsonElement>(((TextContentBlock)released.Content.Single()).Text)
-                .GetProperty("count")
-                .GetInt32() != 11
+            || !JsonElement.DeepEquals(JsonSerializer.Deserialize<JsonElement>(((TextContentBlock)released.Content.Single()).Text),
+                JsonSerializer.SerializeToElement(coverage, Database.Json))
             || (await aggregated.CallToolAsync("get_coverage", args)).IsError != true
         )
             throw new Exception("MCP must release the exact approved result once.");
@@ -324,10 +347,25 @@ static class McpHttpChecks
                 JsonSerializer.SerializeToElement(journal, Database.Json))
             || (await aggregated.CallToolAsync(periodTool, args)).IsError != true)
             throw new Exception("An aggregate client receives only the approved journal comparison, once.");
-        args["grant"] = await Grant("get_series", "first");
+        args["grant"] = await Grant("get_series", "first", series);
         if ((await aggregated.CallToolAsync("get_series", args)).IsError != true)
             throw new Exception("A grant cannot widen the client's token scopes.");
-        args["grant"] = await Grant("get_series", "second");
+        var events = new { tool = "search_events", selection = "/entries/search", page = 1, result = new
+        {
+            from = "2024-01-01", to = "2024-01-07", zone = "Europe/Amsterdam", type = "note", textFiltered = false,
+            includeValues = true, events = new[] { new { id = fixtureSource, type = "note", typeVersion = 1, label = "Fixture note",
+                observedAt = "2024-01-01T10:00:00Z", zone = "Europe/Amsterdam", values = new { text = "Fixture approved text" }, valuesTooLarge = false } },
+        } };
+        await using var seriesOnly = await Client(Token(scope: "lifeline.reports lifeline.series", client: "second"));
+        args["grant"] = await Grant("search_events", "second", events);
+        if ((await seriesOnly.CallToolAsync("search_events", args)).IsError != true)
+            throw new Exception("A client with the measurement scope cannot redeem a journal page for the same recipient.");
+        var releasedEvents = await detailed.CallToolAsync("search_events", args);
+        if (releasedEvents.IsError == true || !JsonElement.DeepEquals(
+            JsonSerializer.Deserialize<JsonElement>(((TextContentBlock)releasedEvents.Content.Single()).Text),
+            JsonSerializer.SerializeToElement(events, Database.Json)))
+            throw new Exception("The journal and notes scopes permit exactly the approved event page.");
+        args["grant"] = await Grant("get_series", "second", series);
         (await http.PostAsync("/api/v1/shares/revoke", null)).EnsureSuccessStatusCode();
         if ((await detailed.CallToolAsync("get_series", args)).IsError != true)
             throw new Exception("Revoked grants must stop working immediately.");
