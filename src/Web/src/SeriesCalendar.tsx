@@ -5,11 +5,13 @@ import type { components } from "./owner-api";
 import { HistoryChart } from "./SeriesHistory";
 import { calendarMaximumDays, type CalendarGroup } from "./questionCalendar";
 import { measurementSearchTerms, rankQuestionChoices } from "./questionChoices";
+import { ShareReport } from "./ReportApproval";
 
 type Bucket = components["schemas"]["SeriesCalendarBucket"];
 type Selection = { from: string; to: string; groupBy: CalendarGroup };
 type Question = Selection & { search: string };
 const groups = Object.entries(labels.seriesCalendarGroups) as [CalendarGroup, string][];
+const shareMinimumDays = 5;
 const formatNumber = new Intl.NumberFormat("nl-NL", { maximumSignificantDigits: 6 });
 const display = (value: number | null) => value == null ? "—" : formatNumber.format(value);
 const dayCount = (from: string, to: string) => 1 + (Date.parse(to) - Date.parse(from)) / 86400000;
@@ -171,5 +173,17 @@ function CalendarResult({ series, buckets, selection }: { series: SeriesDescript
         })}</tbody>
       </table>
     </div>
+    <ShareReport title={labels.seriesCalendarShare} preview={{
+      tool: "summarize_calendar", selection: "series-calendar",
+      result: {
+        method: "calendar-series-day-median-v1", source: series.label, dataset: series.dataset,
+        metric: series.metric, unit: series.unit, from, to, groupBy, minimumDays: shareMinimumDays,
+        buckets: buckets.map(({ from, to, possible, reported, excluded, median }) => ({
+          from, to, possible, reported, excluded, median: reported < shareMinimumDays ? null : median,
+        })),
+      },
+    }}>
+      <p>{labels.seriesCalendarShareCoverage.replace("{minimum}", String(shareMinimumDays))}</p>
+    </ShareReport>
   </div>;
 }

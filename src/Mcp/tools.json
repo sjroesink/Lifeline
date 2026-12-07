@@ -8,5 +8,6 @@
   "detect_anomalies": "Read approved counts of unusually high, low and typical days for recovery or one exact measurement series against the preceding 28 days, with coverage counts.",
   "analyze_experiment": "Compare baseline and intervention phases for the selected personal experiment outcome.",
   "summarize_period": "Read a period summary of recovery, nutrition, journal totals or a selected measurement-series statistic with units and coverage.",
-  "summarize_patterns": "Read aggregate weekday medians, quartiles and coverage for one selected measurement series, date range and local time band. Band -1 means the full day. Bands 0 through 3 are consecutive six-hour windows starting at local midnight."
+  "summarize_patterns": "Read aggregate weekday medians, quartiles and coverage for one selected measurement series, date range and local time band. Band -1 means the full day. Bands 0 through 3 are consecutive six-hour windows starting at local midnight.",
+  "summarize_calendar": "Read reviewed week, month or year medians and coverage for one measurement series and date range. Each day contributes one daily median. Periods with fewer than five measurement days provide coverage only."
 }

@@ -119,6 +119,7 @@ static class SeriesPatternChecks
             Bucket("2024-01-01", "2024-01-01", "2024-12-31", 366, 366, 5, 1, 2, 10, 103)
             || yearly[4] != Bucket("2025-01-01", "2025-01-01", "2025-01-01", 365, 1, 1, 0, 16, 16, 16))
             throw new Exception("Calendar years must retain multi-year coverage and handle leap days.");
+        await CheckCalendarShare(api, yearly);
         const string dates = "&from=2024-01-01&to=2025-01-01";
         foreach (var invalid in new[] {
             path + dates + "&groupBy=day",
@@ -133,5 +134,42 @@ static class SeriesPatternChecks
                 throw new Exception("Calendar trends must reject ambiguous units, reversed or oversized periods, and unsupported grouping.");
         }
         Console.WriteLine("OK calendar trends across weeks, months, years, sparse data and excluded source days");
+    }
+
+    static async Task CheckCalendarShare(HttpClient api, SeriesCalendarBucket[] years)
+    {
+        const string tool = CalendarShare.ToolName;
+        var preview = new { tool, selection = "series-calendar", result = new
+        {
+            method = CalendarShare.Method, source = "Fixture", dataset = "history", metric = "fixture.pattern", unit = "",
+            from = "2021-01-01", to = "2025-01-01", groupBy = "year", minimumDays = CalendarShare.MinimumDays,
+            buckets = years.Select(row => new { row.From, row.To, row.Possible, row.Reported, row.Excluded,
+                median = row.Reported < CalendarShare.MinimumDays ? null : row.Median }).ToArray(),
+        } };
+        var issued = await api.PostAsJsonAsync("shares", new { tool, result = preview });
+        issued.EnsureSuccessStatusCode();
+        var grant = (await issued.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("grant").GetString();
+        using var delivered = await api.PostAsJsonAsync("shares/redeem", new { tool, grant });
+        if (!JsonElement.DeepEquals(await delivered.Content.ReadFromJsonAsync<JsonElement>(),
+            JsonSerializer.SerializeToElement(preview, Database.Json)))
+            throw new Exception("The approved calendar aggregates must be released without changing their values or metadata.");
+        Action<JsonNode>[] invalid = [
+            json => json["result"]!["sourceId"] = Guid.NewGuid().ToString(),
+            json => json["result"]!["buckets"]![0]!["observations"] = new JsonArray(14),
+            json => json["result"]!["buckets"]![4]!["median"] = 16,
+            json => json["result"]!["buckets"]![3]!["median"] = null,
+            json => json["result"]!["buckets"]![3]!["excluded"] = 366,
+            json => json["result"]!["buckets"]![3]!["from"] = "2024-01-02",
+            json => json["result"]!["buckets"]!.AsArray().RemoveAt(0),
+        ];
+        foreach (var mutate in invalid)
+        {
+            var json = JsonSerializer.SerializeToNode(preview, Database.Json)!;
+            mutate(json);
+            using var refused = await api.PostAsJsonAsync("shares", new { tool, result = json });
+            if (refused.StatusCode != HttpStatusCode.BadRequest)
+                throw new Exception("The calendar policy must enforce metadata, exact calendar coverage and suppression of sparse results.");
+        }
+        Console.WriteLine("OK calendar grant contains only approved aggregate coverage and medians from at least five reporting days");
     }
 }

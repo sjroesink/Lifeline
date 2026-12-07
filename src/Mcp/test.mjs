@@ -40,7 +40,7 @@ const client = new Client({ name: "integration-check", version: "1" });
 try {
   await client.connect(transport);
   const { tools } = await client.listTools();
-  assert.equal(tools.length, 10);
+  assert.equal(tools.length, 11);
   assert.match(tools.find(t => t.name === "compare_periods").description, /matched symptom and control windows/);
   assert.ok(tools.some((t) => t.name === "get_coverage"));
   assert.ok(tools.every((tool) => tool.annotations?.readOnlyHint));
@@ -177,6 +177,28 @@ try {
   const matchingPattern = await client.callTool({ name: pattern.tool, arguments: patternArgs });
   assert.deepEqual(JSON.parse(matchingPattern.content[0].text), pattern);
   assert.equal((await client.callTool({ name: pattern.tool, arguments: patternArgs })).isError, true);
+  const calendar = {
+    tool: "summarize_calendar", selection: "series-calendar", result: {
+      method: "calendar-series-day-median-v1", source: "Fixture", dataset: "history", metric: "environment", unit: "ppm",
+      from: "2024-02-27", to: "2024-03-07", groupBy: "month", minimumDays: 5,
+      buckets: [
+        { from: "2024-02-27", to: "2024-02-29", possible: 3, reported: 2, excluded: 1, median: null },
+        { from: "2024-03-01", to: "2024-03-07", possible: 7, reported: 6, excluded: 1, median: 405 },
+      ],
+    },
+  };
+  assert.match(tools.find(tool => tool.name === calendar.tool).description, /week, month or year/);
+  const calendarApproval = await fetch(new URL("/api/v1/shares", url), {
+    method: "POST",
+    headers: { ...headers, cookie },
+    body: JSON.stringify({ tool: calendar.tool, result: calendar }),
+  });
+  assert.equal(calendarApproval.status, 200);
+  const calendarArgs = { grant: (await calendarApproval.json()).grant };
+  assert.equal((await client.callTool({ name: pattern.tool, arguments: calendarArgs })).isError, true);
+  const receivedCalendar = await client.callTool({ name: calendar.tool, arguments: calendarArgs });
+  assert.deepEqual(JSON.parse(receivedCalendar.content[0].text), calendar);
+  assert.equal((await client.callTool({ name: calendar.tool, arguments: calendarArgs })).isError, true);
   const pairResponse = await fetch(new URL("/api/v1/analyses/series-correlation", url), {
     method: "POST",
     headers: { ...headers, cookie },
@@ -247,7 +269,7 @@ try {
     true,
   );
   console.log(
-    "Ten read-only tools discovered. Aggregate report grants are scoped, single-use and match the approved preview.",
+    `${tools.length} read-only tools discovered. Aggregate report grants are scoped, single-use and match the approved preview.`,
   );
 } finally {
   await client.close();

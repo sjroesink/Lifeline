@@ -196,7 +196,7 @@ static class McpHttpChecks
             );
         await using var aggregated = await Client(Token());
         var tools = await aggregated.ListToolsAsync();
-        if (tools.Count != 8 || tools.Any(t => t.Name is "get_series" or "search_events"))
+        if (tools.Count != 9 || tools.Any(t => t.Name is "get_series" or "search_events"))
             throw new Exception("Aggregate-only clients must discover only aggregate reports.");
         if (tools.Single(t => t.Name == "compare_periods").Description?.Contains("matched symptom and control windows") != true)
             throw new Exception("Private HTTP clients must be able to discover matched food comparisons.");
@@ -206,7 +206,7 @@ static class McpHttpChecks
                 client: "second"
             )
         );
-        if ((await detailed.ListToolsAsync()).Count != 10)
+        if ((await detailed.ListToolsAsync()).Count != 11)
             throw new Exception(
                 "The scoped client could not discover the approved report classes."
             );
@@ -291,6 +291,28 @@ static class McpHttpChecks
                 JsonSerializer.SerializeToElement(pattern, Database.Json))
             || (await aggregated.CallToolAsync(patternTool, args)).IsError != true)
             throw new Exception("The weekday pattern must match the one-time reviewed aggregate release.");
+        const string calendarTool = CalendarShare.ToolName;
+        if (tools.Single(t => t.Name == calendarTool).ProtocolTool.Annotations?.ReadOnlyHint != true)
+            throw new Exception("The calendar report must be discoverable with the read-only aggregate scope.");
+        var calendar = new { tool = calendarTool, selection = "series-calendar", result = new
+        {
+            method = CalendarShare.Method, source = "Fixture", dataset = "history", metric = "environment", unit = "ppm",
+            from = "2024-12-29", to = "2025-01-05", groupBy = "week", minimumDays = CalendarShare.MinimumDays,
+            buckets = new[] {
+                new { from = "2024-12-29", to = "2024-12-29", possible = 1, reported = 1, excluded = 0, median = (double?)null },
+                new { from = "2024-12-30", to = "2025-01-05", possible = 7, reported = 5, excluded = 1, median = (double?)412 },
+            },
+        } };
+        args["grant"] = await Grant(calendarTool, "first", calendar);
+        if ((await detailed.CallToolAsync(calendarTool, args)).IsError != true
+            || (await aggregated.CallToolAsync(patternTool, args)).IsError != true)
+            throw new Exception("A calendar grant must stay bound to the approved HTTP client and tool.");
+        var releasedCalendar = await aggregated.CallToolAsync(calendarTool, args);
+        if (releasedCalendar.IsError == true
+            || !JsonElement.DeepEquals(JsonSerializer.Deserialize<JsonElement>(((TextContentBlock)releasedCalendar.Content.Single()).Text),
+                JsonSerializer.SerializeToElement(calendar, Database.Json))
+            || (await aggregated.CallToolAsync(calendarTool, args)).IsError != true)
+            throw new Exception("The calendar result must match the one-time reviewed aggregate release.");
         const string correlationTool = "compute_correlation";
         if (tools.Single(t => t.Name == correlationTool).ProtocolTool.Annotations?.ReadOnlyHint != true)
             throw new Exception("Correlation reports must be discoverable with the read-only aggregate scope.");

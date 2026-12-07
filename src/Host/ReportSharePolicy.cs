@@ -38,6 +38,7 @@ static class ReportSharePolicy
             switch (tool)
             {
                 case PatternShare.ToolName: PatternShare.Validate(input); return true;
+                case CalendarShare.ToolName: return CalendarShare.IsValid(input);
                 case CorrelationShare.ToolName: CorrelationShare.Validate(input); return true;
                 case PeriodComparisonShare.ToolName: return PeriodComparisonShare.IsValid(input);
                 case "list_metrics": return ValidatePreview<MetricCatalogRow[]>(input, tool, (selection, rows) => selection == "/metrics"

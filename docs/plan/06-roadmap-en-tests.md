@@ -24,6 +24,8 @@
 
 **T10/T12 · Kalendertrends.** Het rapport groepeert numerieke bronreeksen op rapportagedag per ISO-week, kalendermaand of kalenderjaar. Een periode geeft mediaan en bereik van dagmedianen, met afzonderlijke tellingen voor gemeten, ontbrekende en gewiste dagen. De lokale vraaginterface vult de reeks en datums als voorstel in. De eigenaar bevestigt de analyse. De API-test toetst gedeeltelijke perioden, een week over de jaargrens, een schrikkeljaar, metingen van verschillende dichtheid en een gewiste dag. De browsertest controleert grafiek, dekking en Nederlandstalige periodekeuze.
 
+De eigenaar kan een kalendertrend via `summarize_calendar` eenmalig delen na inzage van de exacte inhoud. De vrijgave bevat de datums, reeksaanduiding, eenheid en dekking. Pas vanaf vijf meetdagen gaat de periodemediaan mee. De API weigert ontbrekende kalenderperioden, onjuiste tellingen en extra velden. De stdio- en HTTP-proeven toetsen het juiste hulpmiddel, de exacte inhoud, eenmalig gebruik en bij HTTP de gebonden ontvanger.
+
 | Laag | Scenario en bewijs |
 |---|---|
 | Domein en statistiek | Unittests voor eenheden, tijdprecisie, lokale kalenderdagen, nachtvensters, typevalidatie, revisies en herberekening. Verifieer uitkomsten tegen kleine onafhankelijk uitgerekende voorbeelden. Een ontbrekende blootstelling komt niet in de expliciet onblootgestelde groep. |

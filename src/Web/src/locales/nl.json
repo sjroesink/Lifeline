@@ -743,6 +743,8 @@
   "seriesCalendarMeasuredDays": "dagen met bruikbare metingen",
   "seriesCalendarMissing": "{count} zonder bruikbare waarde",
   "seriesCalendarNoMeasurements": "Geen bruikbare waarden in deze periode.",
+  "seriesCalendarShare": "Deze kalendertrend delen met een agent",
+  "seriesCalendarShareCoverage": "De agent ontvangt de dekking per periode. De mediaan gaat mee vanaf {minimum} meetdagen per periode.",
   "seriesCalendarQuestion": {
     "week": "\\bper\\s+week\\b",
     "month": "\\bper\\s+maand\\b",

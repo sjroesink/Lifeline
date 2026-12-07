@@ -7,10 +7,13 @@ static class SeriesCalendar
 {
     internal const int MaximumDays = 3660;
 
+    internal static bool ValidRange(DateOnly from, DateOnly to) =>
+        from.Year >= 1990 && to.Year <= 9998 && from <= to && to.DayNumber - from.DayNumber < MaximumDays;
+
     internal static async Task<IResult> Read(Guid source, string dataset, string metric, DateOnly from, DateOnly to,
         string groupBy, HttpRequest request, NpgsqlDataSource db, CancellationToken ct)
     {
-        if (from.Year < 1990 || to.Year > 9998 || from > to || to.DayNumber - from.DayNumber >= MaximumDays)
+        if (!ValidRange(from, to))
             throw new ArgumentException("Select an ordered calendar range of up to 3,660 days.");
         if (groupBy is not ("week" or "month" or "year"))
             throw new ArgumentException("Group the calendar by week, month or year.");

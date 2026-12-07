@@ -17,7 +17,7 @@ test("the owner opens calendar trends and confirms the grouping and dates from a
       : [{ period: "2024-02-26", from: "2024-02-28", to: "2024-03-03", calendarDays: 7, possible: 5,
         reported: 1, excluded: 1, minimum: 405, median: 405, maximum: 405 },
         { period: "2024-03-04", from: "2024-03-04", to: "2024-03-10", calendarDays: 7, possible: 7,
-          reported: 0, excluded: 0, minimum: null, median: null, maximum: null }] });
+          reported: 5, excluded: 0, minimum: 390, median: 410, maximum: 440 }] });
   });
   await page.goto("/");
   await page.getByRole("button", { name: labels.timeline, exact: true }).click();
@@ -33,14 +33,37 @@ test("the owner opens calendar trends and confirms the grouping and dates from a
   await panel.getByRole("button", { name: labels.seriesCalendarCompute }).click();
   await expect(panel.getByRole("img", { name: /CO₂ slaapkamer/u })).toBeVisible();
   await expect(panel.getByRole("row", { name: /2024-02-28.*Deelperiode.*405.*1\/5.*1 gewist/u })).toBeVisible();
-  await expect(panel.getByRole("row", { name: /2024-03-04.*0\/7.*7 zonder bruikbare waarde/u })).toBeVisible();
+  await expect(panel.getByRole("row", { name: /2024-03-04.*390.*410.*440.*5\/7.*2 zonder bruikbare waarde/u })).toBeVisible();
   expect(Object.fromEntries(requests[0].searchParams)).toEqual({
     dataset: "history", metric: "environment", unit: "ppm", groupBy: "week", from: "2024-02-28", to: "2024-03-10",
   });
+  await panel.getByText(labels.seriesCalendarShare, { exact: true }).click();
+  const previewText = panel.getByLabel(labels.reportPreview);
+  await expect(previewText).toBeVisible();
+  const preview = JSON.parse(await previewText.innerText());
+  expect(preview).toEqual({ tool: "summarize_calendar", selection: "series-calendar", result: {
+    method: "calendar-series-day-median-v1", source: "CO₂ slaapkamer", dataset: "history", metric: "environment", unit: "ppm",
+    from: "2024-02-28", to: "2024-03-10", groupBy: "week", minimumDays: 5,
+    buckets: [
+      { from: "2024-02-28", to: "2024-03-03", possible: 5, reported: 1, excluded: 1, median: null },
+      { from: "2024-03-04", to: "2024-03-10", possible: 7, reported: 5, excluded: 0, median: 410 },
+    ],
+  } });
+  await panel.getByRole("button", { name: labels.grantOnce }).click();
+  const grant = panel.getByLabel(labels.mcpCode);
+  await expect(grant).toBeVisible();
+  const code = await grant.inputValue();
+  const redeem = (tool: string) => page.request.post("/api/v1/shares/redeem", {
+    headers: { "X-Life-Request": "1" }, data: { tool, grant: code },
+  });
+  expect((await redeem("get_series")).status()).toBe(404);
+  expect(await (await redeem(preview.tool)).json()).toEqual(preview);
+  expect((await redeem(preview.tool)).status()).toBe(404);
   await panel.getByRole("button", { name: labels.seriesCalendarAvailable }).click();
   await expect(panel.getByLabel(labels.periodStart)).toHaveValue("2021-01-01");
   await expect(panel.getByLabel(labels.periodEnd)).toHaveValue("2024-03-31");
   await expect(panel.getByRole("table")).toHaveCount(0);
+  await expect(grant).toHaveCount(0);
 
   const finder = page.getByRole("searchbox", { name: labels.findQuestion });
   const answer = page.getByRole("heading", { name: labels.seriesCalendar, level: 3 }).locator("..");
