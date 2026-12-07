@@ -126,8 +126,10 @@ static class Sources
                 return Results.NoContent();
             }
         ).Produces(204).Produces(400);
-        api.MapGet("/connections", (NpgsqlDataSource db) =>
-            Database.List(
+        api.MapGet("/connections", (NpgsqlDataSource db, TimeZoneInfo zone) =>
+        {
+            var archiveThrough = Weather.ArchiveEligibleThrough(DateTime.UtcNow, zone);
+            return Database.List(
                 db,
                 """
                 SELECT id,kind,label,entity,h.attribute_name AS attribute,h.unit_attribute AS "unitAttribute",h.fixed_unit AS "fixedUnit",
@@ -136,12 +138,16 @@ static class Sources
                   paused,interval_minutes AS "intervalMinutes",last_success AS "lastSuccess",
                   last_error AS "lastError",next_run AS "nextRun",start_day AS "startDay",
                   live_enabled AS "liveEnabled",live_status AS "liveStatus",live_received_at AS "liveReceivedAt",
-                  (SELECT count(*) FROM sync_jobs j WHERE j.source_id=s.id AND j.due_at<=now()) pending,
+                  (SELECT count(*) FROM sync_jobs j WHERE j.source_id=s.id AND j.due_at<=now()
+                    AND (s.kind<>'weather' OR j.day<=@archiveThrough)) pending,
+                  (SELECT count(*) FROM sync_jobs j WHERE j.source_id=s.id AND s.kind='weather'
+                    AND (j.day>@archiveThrough OR (j.day>=@graceStart AND j.due_at>now() AND j.last_error IS NULL
+                      AND NOT EXISTS(SELECT FROM source_windows w WHERE w.source_id=s.id AND w.day=j.day AND w.record_count>0)))) AS "waitingForArchive",
                   (SELECT min(day) FROM source_windows w WHERE w.source_id=s.id AND record_count>0) oldest
                 FROM sources s LEFT JOIN home_attributes h ON h.source_id=s.id ORDER BY label
-                """
-            )
-        ).Produces<SourceStatus[]>();
+                """, new { archiveThrough, graceStart = Weather.ArchiveGraceStart(archiveThrough) }
+            );
+        }).Produces<SourceStatus[]>();
         api.MapPost(
             "/connections/discover",
             async (

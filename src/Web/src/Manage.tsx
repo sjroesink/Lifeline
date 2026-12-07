@@ -236,7 +236,9 @@ export function Manage({
                   ? labels.needsAttention
                   : s.lastSuccess
                     ? labels.active
-                    : labels.queued}
+                    : s.waitingForArchive > 0 && s.pending === 0
+                      ? labels.weatherArchivePending
+                      : labels.queued}
             </summary>
             <p>
               {s.lastError ??
@@ -247,6 +249,18 @@ export function Manage({
                   : labels.initialSyncScheduled)}{" "}
               · {s.pending} {labels.openPeriods}
             </p>
+            {s.kind === "weather" && (
+              <p className="muted">
+                {labels.weatherArchiveLag}{" "}
+                {s.waitingForArchive > 0 && labels.weatherArchiveWaitingDays.replace("{days}", String(s.waitingForArchive))}
+              </p>
+            )}
+            {s.kind === "air" && (
+              <p className="muted">
+                {labels.airHistoryAvailability}{" "}
+                <a href="https://open-meteo.com/en/docs/air-quality-api#citation">{labels.airDataAttribution}</a>
+              </p>
+            )}
             <label>
               {labels.recoveryDay}
               <input

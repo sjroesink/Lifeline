@@ -1,6 +1,36 @@
 import { expect, test } from "./owner";
 import labels from "../src/locales/nl.json" with { type: "json" };
 
+test("the owner sees today's ERA5 day waiting for publication", async ({ page }) => {
+  const label = "Weather publication fixture";
+  await page.goto("/");
+  await page.getByRole("button", { name: labels.settings, exact: true }).click();
+  await page.getByText(labels.connectOtherSource, { exact: true }).click();
+  const sourceType = page.getByRole("combobox", { name: labels.source, exact: true });
+  const form = page.locator("form").filter({ has: sourceType });
+  await sourceType.selectOption("weather");
+  await form.getByLabel(labels.name, { exact: true }).fill(label);
+  await form.getByLabel(labels.weatherLocation).fill("52.1,5.1");
+  const start = form.getByLabel(labels.historyFrom, { exact: true });
+  await start.fill((await start.getAttribute("max"))!);
+  const connection = page.waitForResponse(response => response.url().endsWith("/api/v1/connections") && response.request().method() === "POST");
+  await form.getByRole("button", { name: labels.connect, exact: true }).click();
+  const created = await connection;
+  expect(created.ok()).toBe(true);
+  const { id } = await created.json();
+  try {
+    await page.getByText(`${label} · ${labels.weatherArchivePending}`, { exact: true }).click();
+    await expect(page.getByText(labels.weatherArchiveWaitingDays.replace("{days}", "1"))).toBeVisible();
+    await expect(page.getByText(`0 ${labels.openPeriods}`, { exact: false })).toBeVisible();
+    const coverage = await page.request.get(`/api/v1/connections/${id}/coverage`);
+    expect(await coverage.json()).toEqual([]);
+  } finally {
+    await page.request.post(`/api/v1/connections/${id}/sync`, {
+      headers: { "X-Life-Request": "1" }, data: { action: "pause" },
+    });
+  }
+});
+
 test("the owner compares two Home Assistant dates without queuing an import", async ({ page }) => {
   const id = "00000000-0000-4000-8000-000000000033";
   const recent = "2024-10-27";

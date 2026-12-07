@@ -7972,6 +7972,8 @@ export interface components {
             /** Format: date */
             startDay: string;
             unitAttribute: null | string;
+            /** Format: int64 */
+            waitingForArchive: number;
         };
         StudySeries: {
             dataset: string;

@@ -175,6 +175,7 @@ try
         "25-hour local day at the autumn transition"
     );
     var keys = DataProtectionProvider.Create(keyPath, o => o.SetApplicationName("Life"));
+    await WeatherChecks.Run(sql, db, keys, zone);
     var secret = keys.CreateProtector("source-credentials").Protect("synthetic-fixture");
     var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, zone));
     var ha = Guid.NewGuid();

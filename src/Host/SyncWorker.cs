@@ -38,7 +38,9 @@ sealed class SyncWorker(
 
     internal async Task<bool> RunOne(CancellationToken ct)
     {
-        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, zone));
+        var now = DateTime.UtcNow;
+        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(now, zone));
+        var archiveThrough = Weather.ArchiveEligibleThrough(now, zone);
         await using var c = await db.OpenConnectionAsync(ct);
         await ScheduleMissedDays(c, today, ct);
         await using var tx = await c.BeginTransactionAsync(ct);
@@ -48,10 +50,11 @@ sealed class SyncWorker(
               CASE WHEN kind IN ('garmin','garmin-extra') THEN (SELECT secret FROM garmin_account) ELSE secret END AS secret,
               entity,interval_minutes AS IntervalMinutes,failures,h.attribute_name AS Attribute,h.unit_attribute AS UnitAttribute,h.fixed_unit AS FixedUnit
             FROM sources s LEFT JOIN home_attributes h ON h.source_id=s.id WHERE NOT paused AND next_run<=now()
-              AND EXISTS(SELECT FROM sync_jobs j WHERE j.source_id=s.id AND j.due_at<=now())
+              AND EXISTS(SELECT FROM sync_jobs j WHERE j.source_id=s.id AND j.due_at<=now()
+                  AND (s.kind<>'weather' OR j.day<=@archiveThrough))
             ORDER BY last_success NULLS FIRST FOR UPDATE OF s SKIP LOCKED LIMIT 1
             """,
-            transaction: tx
+            new { archiveThrough }, tx
         );
         if (s == null)
         {
@@ -60,8 +63,11 @@ sealed class SyncWorker(
         }
         var day = DateOnly.Parse(
             await c.QuerySingleAsync<string>(
-                "SELECT day::text FROM sync_jobs WHERE source_id=@id AND due_at<=now() ORDER BY day DESC LIMIT 1",
-                s,
+                """
+                SELECT day::text FROM sync_jobs WHERE source_id=@id AND due_at<=now()
+                  AND (@kind<>'weather' OR day<=@archiveThrough) ORDER BY day DESC LIMIT 1
+                """,
+                new { s.Id, s.Kind, archiveThrough },
                 tx
             )
         );
@@ -104,6 +110,16 @@ sealed class SyncWorker(
                 },
                 tx
             );
+            await tx.CommitAsync(ct);
+            return true;
+        }
+        if (s.Kind == "weather" && day >= Weather.ArchiveGraceStart(archiveThrough)
+            && Weather.ArchiveIncomplete(batches.Single()))
+        {
+            // ERA5 can serve an HTTP 200 response with nulls while the newest run is still publishing.
+            await c.ExecuteAsync("""
+                UPDATE sync_jobs SET due_at=now()+interval '3 hours',last_error=NULL WHERE source_id=@id AND day=@day
+                """, new { s.Id, day }, tx);
             await tx.CommitAsync(ct);
             return true;
         }
@@ -208,8 +224,9 @@ sealed class SyncWorker(
             );
         }
         if (
-            source.Kind is "garmin" or "garmin-extra"
-            && (batch.Points.Count > 0 || batch.Night != null || batch.Dataset == "activities")
+            source.Kind is "weather" or "air"
+            || (source.Kind is "garmin" or "garmin-extra"
+                && (batch.Points.Count > 0 || batch.Night != null || batch.Dataset == "activities"))
         )
             await c.ExecuteAsync(
                 "DELETE FROM points WHERE source_id=@id AND dataset=@dataset AND day=@day",
