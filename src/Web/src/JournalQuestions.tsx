@@ -22,6 +22,7 @@ import { PeriodComparison } from "./PeriodComparison";
 import { questionPeriodComparison } from "./questionPeriodComparison";
 import { ThresholdQuestion } from "./ThresholdQuestion";
 import { questionThreshold } from "./questionThreshold";
+import { questionControlledCorrelation } from "./questionCorrelation";
 import labels from "./locales/nl.json";
 
 const questions = {
@@ -166,6 +167,17 @@ export function JournalQuestions({
         }}
       />
     </>
+  );
+  const controlled = questionControlledCorrelation(period.search);
+  if (controlled) return (
+    <section className="panel">
+      {searchField}
+      {!clock.valid || clock.caption ? <p role="status">{labels.correlationQuestionClockHelp}</p>
+        : !period.valid || days < 7 ? <p role="status">{!period.valid ? labels.questionRangeHelp : labels.questionCorrelationMinimum}</p>
+        : controlled === "syntax" ? <p role="status">{labels.correlationQuestionSyntaxHelp}</p>
+        : <CorrelationExplorer key={query} day={day} days={days} types={types}
+          modelQuestion="" controlledQuestion={controlled} />}
+    </section>
   );
   const comparison = questionPeriodComparison(query, anchor, defaultDays);
   const calendar = questionCalendar(clock.search, anchor);

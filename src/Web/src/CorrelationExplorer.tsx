@@ -5,6 +5,8 @@ import { measurementSearchTerms, rankQuestionChoices } from "./questionChoices";
 import type { components } from "./owner-api";
 import { ShareReport } from "./ReportApproval";
 import { journalAxisOptions, type AxisOption } from "./journalAxes";
+import { ControlledCorrelationProposal } from "./ControlledCorrelationProposal";
+import { maximumCorrelationLag, type ControlledCorrelation } from "./questionCorrelation";
 
 const names = {
   sleep: labels.sleepDuration,
@@ -14,7 +16,7 @@ const names = {
 };
 const units = { sleep: "min", hrv: "ms", rest: "bpm", score: labels.scoreUnit };
 type Metric = keyof typeof names;
-const lags = Array.from({ length: 8 }, (_, index) => index);
+const lags = Array.from({ length: maximumCorrelationLag + 1 }, (_, index) => index);
 const defaultAxes = Object.keys(names) as Metric[];
 const maximumAxes = 6;
 type Matrix = components["schemas"]["SeriesMatrixReport"];
@@ -73,6 +75,7 @@ export function CorrelationExplorer({
   days,
   modelQuestion,
   types,
+  controlledQuestion,
   startWithHeadache = false,
   startWithSymptom = false,
 }: {
@@ -80,6 +83,7 @@ export function CorrelationExplorer({
   days: number;
   modelQuestion: string;
   types: EntryType[];
+  controlledQuestion?: ControlledCorrelation;
   startWithHeadache?: boolean;
   startWithSymptom?: boolean;
 }) {
@@ -94,9 +98,12 @@ export function CorrelationExplorer({
   const [chooseControl, setChooseControl] = useState(false);
   const [controlKey, setControlKey] = useState("");
   const [onOutcomeDay, setOnOutcomeDay] = useState(false);
+  const [questionApplied, setQuestionApplied] = useState(false);
+  const awaitingReview = !!controlledQuestion && !questionApplied;
   const matrixId = useId();
   const catalog = useReport<SeriesDescriptor[]>("/series");
-  const numericCatalog = useReport<SeriesDescriptor[]>("/series?numericOnly=true", undefined, chooseControl || !!controlKey);
+  const numericCatalog = useReport<SeriesDescriptor[]>("/series?numericOnly=true", undefined,
+    awaitingReview || chooseControl || !!controlKey);
   const options: AxisOption[] = [
     ...(Object.keys(names) as Metric[]).map((metric) => ({
       key: metric,
@@ -136,8 +143,9 @@ export function CorrelationExplorer({
   const hasNamedSymptom = !!(first.request.symptom || second.request.symptom);
   const canCompareChanges = !hasHeadache && !hasNamedSymptom;
   const numericKeys = new Set(numericCatalog?.value?.map(seriesKey));
-  const controlOptions = options.filter(option => option.key !== first.key && option.key !== second.key &&
+  const numericOptions = options.filter(option =>
     !option.request.headache && !option.request.symptom && (!option.request.source || numericKeys.has(option.key)));
+  const controlOptions = numericOptions.filter(option => option.key !== first.key && option.key !== second.key);
   const control = first.key === second.key ? undefined : controlOptions.find(option => option.key === controlKey);
   const matrixAxes = matrixKeys.map((key) => options.find((option) => option.key === key));
   const shownAxes = matrixAxes.every((axis) => axis !== undefined) ? matrixAxes : options.slice(0, defaultAxes.length);
@@ -147,7 +155,7 @@ export function CorrelationExplorer({
     lag,
     axes: shownAxes.map((axis) => axis.request),
   };
-  const matrix = useReport<Matrix>("/analyses/series-correlation-matrix", JSON.stringify(matrixInput));
+  const matrix = useReport<Matrix>("/analyses/series-correlation-matrix", JSON.stringify(matrixInput), !awaitingReview);
   const detailInput: components["schemas"]["CorrelationSelection"] = {
     end: day,
     days,
@@ -158,7 +166,7 @@ export function CorrelationExplorer({
     ...(canCompareChanges && includeDailyChanges && { includeDailyChanges: true }),
     ...(control && { control: { axis: control.request, onOutcomeDay: lag > 0 && onOutcomeDay } }),
   };
-  const detail = useReport<Detail>("/analyses/series-correlation", JSON.stringify(detailInput));
+  const detail = useReport<Detail>("/analyses/series-correlation", JSON.stringify(detailInput), !awaitingReview);
   const report = detail?.value;
   const summary = report?.summary;
   function selectPair(firstKey: string, secondKey: string) {
@@ -175,6 +183,22 @@ export function CorrelationExplorer({
   function shareLabel(option: AxisOption) {
     if (option.request.symptom && !shareNames) return labels.correlationNamedSymptom;
     return (option.request.recovery ? option.axis : option.label).slice(0, 500);
+  }
+  if (controlledQuestion && awaitingReview) {
+    if (!catalog || !numericCatalog) return <p role="status">{labels.correlationQuestionLoading}</p>;
+    return <>
+      {(catalog.error || numericCatalog.error) && <p role="status">{labels.correlationControlCatalogError}</p>}
+      <ControlledCorrelationProposal question={controlledQuestion} options={options} controls={numericOptions}
+        from={dayShift(day, 1 - days)} to={day}
+        apply={draft => {
+          selectPair(draft.first, draft.second);
+          setControlKey(draft.control);
+          setLag(draft.lag);
+          setOnOutcomeDay(draft.onOutcomeDay);
+          setChooseControl(true);
+          setQuestionApplied(true);
+        }} />
+    </>;
   }
   return (
     <section>
