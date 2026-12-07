@@ -10,6 +10,8 @@ import { MealNutrition } from "./MealNutrition";
 import { TrainingRecovery } from "./TrainingRecovery";
 import { questionRange } from "./questionRange";
 import { SeriesQuestion, seriesOperations } from "./SeriesQuestion";
+import { SeriesCalendarReport } from "./SeriesCalendar";
+import { questionCalendar } from "./questionCalendar";
 import { questionClock } from "./questionClock";
 import { CaffeineSleep } from "./CaffeineSleep";
 import { CoffeeEnergy } from "./CoffeeEnergy";
@@ -166,6 +168,7 @@ export function JournalQuestions({
     </>
   );
   const comparison = questionPeriodComparison(query, anchor, defaultDays);
+  const calendar = questionCalendar(clock.search, anchor);
   if (threshold) return (
     <section className="panel">
       {searchField}
@@ -193,6 +196,12 @@ export function JournalQuestions({
   return (
     <section className="panel">
       {searchField}
+      {calendar && <section>
+        <h3>{labels.seriesCalendar}</h3>
+        {!clock.valid || clock.caption ? <p role="status">{labels.seriesCalendarClockHelp}</p> :
+          calendar.valid ? <SeriesCalendarReport day={anchor} question={calendar} /> :
+            <p role="status">{labels.seriesCalendarRangeHelp}</p>}
+      </section>}
       {period.valid ? (
         <p>
           {labels.questionPeriod} · <time>{period.from}</time> –{" "}

@@ -87,5 +87,51 @@ static class SeriesPatternChecks
                 throw new Exception("Pattern reports must reject ambiguous units and oversized periods.");
         }
         Console.WriteLine("OK recurring series patterns, equal day weighting, repeated clocks, sparse coverage and erased days");
+        await CheckCalendar(api, sql, ha);
+    }
+
+    static async Task CheckCalendar(HttpClient api, NpgsqlConnection sql, Guid ha)
+    {
+        await sql.ExecuteAsync("""
+            INSERT INTO points(source_id,dataset,day,metric,observed_at,value,unit)
+            VALUES(@ha,'history','2025-01-01','fixture.pattern','2024-12-31T23:15Z',16,'');
+            """, new { ha });
+        var path = $"series/{ha}/calendar?dataset=history&metric=fixture.pattern&unit=";
+        var monthly = (await api.GetFromJsonAsync<SeriesCalendarBucket[]>(path + "&from=2024-10-06&to=2025-01-01&groupBy=month"))!;
+        SeriesCalendarBucket Bucket(string period, string from, string to, int fullDays, long days,
+            long reported, long excluded, double? min, double? median, double? max) =>
+            new(DateOnly.Parse(period), DateOnly.Parse(from), DateOnly.Parse(to), fullDays, days, reported, excluded, min, median, max);
+        if (!monthly.SequenceEqual(new[] {
+            Bucket("2024-10-01", "2024-10-06", "2024-10-31", 31, 26, 4, 0, 2, 7, 103),
+            Bucket("2024-11-01", "2024-11-01", "2024-11-30", 30, 30, 1, 1, 14, 14, 14),
+            Bucket("2024-12-01", "2024-12-01", "2024-12-31", 31, 31, 0, 0, null, null, null),
+            Bucket("2025-01-01", "2025-01-01", "2025-01-01", 31, 1, 1, 0, 16, 16, 16),
+        }))
+            throw new Exception("Calendar months must retain partial boundaries, empty and erased days, and one vote per source day.");
+        var weekly = (await api.GetFromJsonAsync<SeriesCalendarBucket[]>(path + "&from=2024-12-29&to=2025-01-01&groupBy=week"))!;
+        if (!weekly.SequenceEqual(new[] {
+            Bucket("2024-12-23", "2024-12-29", "2024-12-29", 7, 1, 0, 0, null, null, null),
+            Bucket("2024-12-30", "2024-12-30", "2025-01-01", 7, 3, 1, 0, 16, 16, 16),
+        }))
+            throw new Exception("ISO weeks must start on Monday and span the calendar year boundary.");
+        var yearly = (await api.GetFromJsonAsync<SeriesCalendarBucket[]>(path + "&from=2021-01-01&to=2025-01-01&groupBy=year"))!;
+        if (yearly.Length != 5 || yearly[0].Median != null || yearly[3] !=
+            Bucket("2024-01-01", "2024-01-01", "2024-12-31", 366, 366, 5, 1, 2, 10, 103)
+            || yearly[4] != Bucket("2025-01-01", "2025-01-01", "2025-01-01", 365, 1, 1, 0, 16, 16, 16))
+            throw new Exception("Calendar years must retain multi-year coverage and handle leap days.");
+        const string dates = "&from=2024-01-01&to=2025-01-01";
+        foreach (var invalid in new[] {
+            path + dates + "&groupBy=day",
+            path.Replace("&unit=", "", StringComparison.Ordinal) + dates + "&groupBy=year",
+            path + dates + "&groupBy=year&unit=",
+            path + "&from=2000-01-01&to=2025-01-01&groupBy=year",
+            path + "&from=2025-01-01&to=2024-01-01&groupBy=year",
+        })
+        {
+            using var response = await api.GetAsync(invalid);
+            if (response.StatusCode != HttpStatusCode.BadRequest)
+                throw new Exception("Calendar trends must reject ambiguous units, reversed or oversized periods, and unsupported grouping.");
+        }
+        Console.WriteLine("OK calendar trends across weeks, months, years, sparse data and excluded source days");
     }
 }

@@ -183,6 +183,14 @@ static class Analysis
                 operation.Parameters!.Add(ApiContract.Unit(true));
                 return Task.CompletedTask;
             });
+        api.MapGet("/series/{source:guid}/calendar", SeriesCalendar.Read)
+            .Produces<SeriesCalendarBucket[]>().Produces(400)
+            .WithDescription("Calendar buckets over up to 3,660 source reporting days. ISO weeks start Monday. Values summarize daily medians of finite readings. Empty and excluded days are reported separately.")
+            .AddOpenApiOperationTransformer((operation, _, _) =>
+            {
+                operation.Parameters!.Add(ApiContract.Unit(true));
+                return Task.CompletedTask;
+            });
         api.MapGet("/series/{source:guid}/points", SeriesPoints.Read)
             .Produces<MeasurementPage>().Produces(400)
             .WithDescription("Supply pageSize (1–1000) or cursor to receive a page. Omitting both returns up to 10,000 readings in a legacy array.")

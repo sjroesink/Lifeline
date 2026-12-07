@@ -6704,6 +6704,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/series/{source}/calendar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Calendar buckets over up to 3,660 source reporting days. ISO weeks start Monday. Values summarize daily medians of finite readings. Empty and excluded days are reported separately. */
+        get: {
+            parameters: {
+                query: {
+                    dataset: string;
+                    from: string;
+                    groupBy: string;
+                    metric: string;
+                    to: string;
+                    /** @description An empty string selects readings recorded without a unit. */
+                    unit: string;
+                };
+                header?: never;
+                path: {
+                    source: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SeriesCalendarBucket"][];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Owner sign-in required. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/series/{source}/daily": {
         parameters: {
             query?: never;
@@ -8622,6 +8682,28 @@ export interface components {
             /** Format: int32 */
             zeroMad: number | string;
             zone: string;
+        };
+        SeriesCalendarBucket: {
+            /** Format: int32 */
+            calendarDays: number;
+            /** Format: int64 */
+            excluded: number;
+            /** Format: date */
+            from: string;
+            /** Format: double */
+            maximum: null | number;
+            /** Format: double */
+            median: null | number;
+            /** Format: double */
+            minimum: null | number;
+            /** Format: date */
+            period: string;
+            /** Format: int64 */
+            possible: number;
+            /** Format: int64 */
+            reported: number;
+            /** Format: date */
+            to: string;
         };
         SeriesCorrelationReport: {
             points: components["schemas"]["Pair"][];

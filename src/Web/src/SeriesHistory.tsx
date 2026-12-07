@@ -46,7 +46,7 @@ function useDailySeries(
   return report?.path === path ? report : undefined;
 }
 
-function HistoryChart({
+export function HistoryChart({
   rows,
   title,
   days,
@@ -54,14 +54,19 @@ function HistoryChart({
   end,
   unit,
   showRolling,
+  legend = labels.seriesHistoryLegend,
+  coverage,
 }: {
-  rows: Summary[];
+  rows: (Pick<Summary, "day" | "minimum" | "median" | "maximum"> &
+    Partial<Pick<Summary, "records" | "rollingDays" | "rollingMean">>)[];
   title: string;
   days: number;
   from: string;
   end: string;
   unit: string;
-  showRolling: boolean;
+  showRolling?: boolean;
+  legend?: string;
+  coverage?: { days: number; label: string };
 }) {
   const measured = rows.filter((r) => r.minimum != null && r.maximum != null);
   const means = showRolling
@@ -70,20 +75,20 @@ function HistoryChart({
   const low = Math.min(...measured.map((r) => r.minimum!), ...means);
   const high = Math.max(...measured.map((r) => r.maximum!), ...means);
   const byDay = new Map(rows.map((r) => [r.day, r]));
-  const step = 434 / (days - 1);
+  const step = days > 1 ? 434 / (days - 1) : 0;
   const y = (v: number) =>
     high === low ? 52 : 100 - 96 * ((v - low) / (high - low));
   return (
     <div>
       <h3>{title}</h3>
       <p>
-        {from} – {end} · {rows.filter((r) => r.records > 0).length} / {days}{" "}
-        {labels.daysWithRecords}
+        {from} – {end} · {coverage?.days ?? rows.filter((r) => (r.records ?? 0) > 0).length} / {days}{" "}
+        {coverage?.label ?? labels.daysWithRecords}
       </p>
       {measured.length > 0 && (
         <figure className="series-history">
           <figcaption>
-            {labels.seriesHistoryLegend} · {display(low)} – {display(high)}{" "}
+            {legend} · {display(low)} – {display(high)}{" "}
             {unit}
             {showRolling && <> · {labels.seriesRollingLegend}</>}
           </figcaption>
@@ -92,7 +97,7 @@ function HistoryChart({
             role="img"
             aria-label={[
               title,
-              labels.seriesHistoryLegend,
+              legend,
               ...(showRolling ? [labels.seriesRollingLegend] : []),
             ].join(" · ")}
           >
@@ -108,7 +113,7 @@ function HistoryChart({
               {from}
             </text>
             <text x="496" y="120" textAnchor="end">
-              {end}
+              {end !== from && end}
             </text>
             {rows.map((r) => {
               if (r.median == null || r.minimum == null || r.maximum == null)
@@ -125,7 +130,7 @@ function HistoryChart({
                     {display(r.maximum)} {unit}
                   </title>
                   <line x1={x} x2={x} y1={y(r.minimum)} y2={y(r.maximum)} />
-                  <circle cx={x} cy={y(r.median)} r={days > 30 ? 1.1 : 2.8} />
+                  <circle cx={x} cy={y(r.median)} r={rows.length > 30 ? 1.1 : 2.8} />
                   {showRolling && r.rollingMean != null && (
                     <>
                       {previousMean != null && (
