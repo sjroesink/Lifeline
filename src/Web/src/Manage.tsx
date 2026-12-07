@@ -21,6 +21,7 @@ import { GarminFileImport } from "./GarminFiles";
 import { GoogleTimelineImport } from "./GoogleTimeline";
 import { MobileDevices } from "./MobileDevices";
 import { HomeFieldSelector, homeFields, mainState } from "./HomeFieldSelector";
+import { HomeAccount } from "./HomeAccount";
 import { HomeEntityMapping } from "./HomeEntityMapping";
 import { RouteManager } from "./RouteManager";
 import { ScreenErasure } from "./ScreenTime";
@@ -176,7 +177,7 @@ export function Manage({
     [label, setLabel] = useState<string>(labels.roomSensor),
     [entity, setEntity] = useState(""),
     [homeSelection, setHomeSelection] = useState(mainState),
-    [entities, setEntities] = useState<{ id: string; unit: string }[]>([]),
+    [entities, setEntities] = useState<{ id: string; unit: string | null }[]>([]),
     [start, setStart] = useState(() => dayShift(today, -6)),
     [interval, setInterval] = useState(5);
   const [name, setName] = useState(""),
@@ -187,6 +188,7 @@ export function Manage({
   const [range, setRange] = useState(today),
     [rotation, setRotation] = useState(""),
     [coverageSource, setCoverageSource] = useState("");
+  const [homeConfigured, setHomeConfigured] = useState(false);
   const weather = kind === "weather" || kind === "air";
   async function load() {
     setSources(requireData(await ownerApi.GET("/api/v1/connections")));
@@ -225,6 +227,7 @@ export function Manage({
       <section className="panel">
         <h2>{labels.dataSources}</h2>
         <GarminAccount sources={sources} reload={load} today={today} />
+        <HomeAccount configured={homeConfigured} change={setHomeConfigured} />
         {!sources.length && <p className="muted">{labels.connectionHint}</p>}
         {sources.map((s) => (
           <details key={s.id}>
@@ -341,29 +344,21 @@ export function Manage({
                 <p>{s.entity} · {s.attribute ?? labels.homeMainState}
                   {s.unitAttribute && ` · ${s.unitAttribute}`}{s.fixedUnit && ` · ${s.fixedUnit}`}
                 </p>
-                <label>
-                  {labels.replaceKey}
-                  <input
-                    type="password"
-                    autoComplete="new-password"
-                    value={rotation}
-                    onChange={(e) => setRotation(e.target.value)}
-                  />
-                </label>
-                <button
-                  disabled={!rotation}
-                  onClick={() =>
-                    act(async () => {
-                      await api("/connections/" + s.id + "/sync", "POST", {
-                        action: "rotate",
-                        token: rotation,
-                      });
-                      setRotation("");
-                    })
-                  }
-                >
-                  {labels.saveKey}
-                </button>
+                {s.sharedHomeCredential && homeConfigured ? <p>{labels.homeSourceUsesSharedToken}</p> : <>
+                  <label>
+                    {labels.replaceKey}
+                    <input type="password" autoComplete="new-password" value={rotation}
+                      onChange={(e) => setRotation(e.target.value)} />
+                  </label>
+                  <button disabled={!rotation} onClick={() => act(async () => {
+                    await api("/connections/" + s.id + "/sync", "POST", { action: "rotate", token: rotation });
+                    setRotation("");
+                  })}>{labels.saveKey}</button>
+                  {homeConfigured && <button type="button" onClick={() => void act(() =>
+                    api("/connections/" + s.id + "/sync", "POST", { action: "use-home-account" }))}>
+                    {labels.homeSourceUseSharedToken}
+                  </button>}
+                </>}
               </>
             )}
             {s.kind === "ha" && (
@@ -415,7 +410,7 @@ export function Manage({
               act(async () => {
                 await api("/connections", "POST", {
                   kind,
-                  token,
+                  token: kind === "ha" && homeConfigured ? undefined : token,
                   label,
                   entity,
                   ...(kind === "ha" ? homeFields(homeSelection) : {}),
@@ -462,7 +457,7 @@ export function Manage({
                 onChange={(e) => setLabel(e.target.value)}
               />
             </label>
-            {!weather && (
+            {!weather && !homeConfigured && (
               <label>
                 {labels.apiKeyOrToken}
                 <input
@@ -488,13 +483,17 @@ export function Manage({
             )}
             {kind === "ha" && (
               <>
+                {homeConfigured && <p>{labels.homeSourceUsesSharedToken}</p>}
                 <button
                   type="button"
+                  disabled={!homeConfigured && !token.trim()}
                   onClick={() =>
                     act(
                       async () =>
                         setEntities(
-                          await api("/connections/discover", "POST", { token }),
+                          requireData(await ownerApi.POST("/api/v1/connections/discover", {
+                            params: { header: writeHeaders }, body: { token: homeConfigured ? null : token },
+                          })),
                         ),
                       labels.selectEntity,
                     )
@@ -518,7 +517,7 @@ export function Manage({
                     ))}
                   </datalist>
                 </label>
-                <HomeFieldSelector entity={entity} token={token} selection={homeSelection} change={setHomeSelection} />
+                <HomeFieldSelector entity={entity} token={homeConfigured ? null : token} selection={homeSelection} change={setHomeSelection} />
               </>
             )}
             <div className="pair">

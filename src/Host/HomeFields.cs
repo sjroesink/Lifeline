@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Net;
-using System.Net.Http.Headers;
+using Microsoft.AspNetCore.DataProtection;
+using Npgsql;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
@@ -8,7 +9,7 @@ namespace Life;
 
 static class HomeFields
 {
-    internal sealed record PreviewInput(string Token, string Entity, string? Attribute = null, string? UnitAttribute = null, string? FixedUnit = null);
+    internal sealed record PreviewInput(string? Token, string Entity, string? Attribute = null, string? UnitAttribute = null, string? FixedUnit = null);
     internal sealed record PreviewResult(string[] Attributes, string? Value, string Unit);
 
     internal static IResult UpstreamFailure(HttpStatusCode status)
@@ -64,27 +65,18 @@ static class HomeFields
         return (NumericText(fields.Child(attribute)) ?? "unknown", unit ?? fixedUnit ?? "");
     }
 
-    internal static async Task<IResult> Preview(PreviewInput input, IConfiguration cfg, IHttpClientFactory clients, CancellationToken ct)
+    internal static async Task<IResult> Preview(PreviewInput input, IConfiguration cfg, NpgsqlDataSource db,
+        IDataProtectionProvider keys, IHttpClientFactory clients, CancellationToken ct)
     {
         Sources.CheckEntity(input.Entity);
         Validate("ha", input.Attribute, input.UnitAttribute, input.FixedUnit);
-        if (string.IsNullOrWhiteSpace(input.Token) || input.Token.Length > 8192)
-            throw new ArgumentException("Enter a valid credential.");
-        using var request = new HttpRequestMessage(HttpMethod.Get, Sources.HomeUrl(cfg) + "/api/states/" + input.Entity);
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", input.Token.Trim());
-        using var client = clients.CreateClient("sources");
-        try
+        var url = Sources.HomeUrl(cfg);
+        var token = await HomeAccount.Token(input.Token, url, db, keys, ct);
+        return await HomeAccount.Read(clients, url + "/api/states/" + input.Entity, token, ct, row =>
         {
-            using var response = await client.SendAsync(request, ct);
-            if (!response.IsSuccessStatusCode) return UpstreamFailure(response.StatusCode);
-            var row = await response.Content.ReadFromJsonAsync<JsonElement>(ct);
             if (row.String("entity_id") != input.Entity) return Results.BadRequest(new { error = "Home Assistant returned another entity." });
             var reading = Reading(row, input.Attribute, input.UnitAttribute, input.FixedUnit);
             return Results.Ok(new PreviewResult(NumericNames(row.Child("attributes")), reading.State, reading.Unit));
-        }
-        catch (Exception e) when (e is HttpRequestException or JsonException || e is OperationCanceledException && !ct.IsCancellationRequested)
-        {
-            return Results.BadRequest(new { error = "Home Assistant could not read this entity." });
-        }
+        });
     }
 }

@@ -2376,12 +2376,21 @@ export interface paths {
             };
             requestBody: {
                 content: {
-                    "application/json": components["schemas"]["DiscoverInput"];
+                    "application/json": components["schemas"]["HomeCredentialInput"];
                 };
             };
             responses: {
                 /** @description OK */
                 200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["HomeEntityChoice"][];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -3842,6 +3851,92 @@ export interface paths {
             requestBody: {
                 content: {
                     "application/json": components["schemas"]["DiscoverInput"];
+                };
+            };
+            responses: {
+                /** @description No Content */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Owner sign-in required. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Request header missing or invalid. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/home-assistant/account": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["HomeAccountStatus"];
+                    };
+                };
+                /** @description Owner sign-in required. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-Life-Request": "1";
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["HomeCredentialInput"];
                 };
             };
             responses: {
@@ -7632,6 +7727,10 @@ export interface components {
             /** Format: int32 */
             confirmedFree: number;
         };
+        HomeAccountStatus: {
+            available: boolean;
+            configured: boolean;
+        };
         HomeComparisonBatch: {
             /** Format: int32 */
             ambiguous: null | number | string;
@@ -7677,6 +7776,13 @@ export interface components {
             metric: string;
             retained: null | components["schemas"]["HomeComparisonReading"];
             status: string;
+        };
+        HomeCredentialInput: {
+            token: null | string;
+        };
+        HomeEntityChoice: {
+            id: string;
+            unit: null | string;
         };
         HomeEntityPeriod: {
             entity: string;
@@ -8163,7 +8269,7 @@ export interface components {
             attribute?: null | string;
             entity: string;
             fixedUnit?: null | string;
-            token: string;
+            token: null | string;
             unitAttribute?: null | string;
         };
         PreviewResult: {
@@ -8645,6 +8751,7 @@ export interface components {
             paused: boolean;
             /** Format: int64 */
             pending: number;
+            sharedHomeCredential: boolean;
             /** Format: date */
             startDay: string;
             unitAttribute: null | string;

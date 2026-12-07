@@ -78,8 +78,8 @@ internal static class HomeComparison
 
     static async Task<Scope?> ReadScope(Guid id, DateOnly day, NpgsqlConnection connection, NpgsqlTransaction tx, CancellationToken ct)
     {
-        var source = await connection.QuerySingleOrDefaultAsync<SourceRow>(new CommandDefinition("""
-            SELECT s.id,s.kind,s.base_url AS BaseUrl,s.secret,s.entity,s.interval_minutes AS IntervalMinutes,s.failures,
+        var source = await connection.QuerySingleOrDefaultAsync<SourceRow>(new CommandDefinition($"""
+            SELECT s.id,s.kind,s.base_url AS BaseUrl,{HomeAccount.EffectiveSecret} AS secret,s.entity,s.interval_minutes AS IntervalMinutes,s.failures,
                 h.attribute_name AS Attribute,h.unit_attribute AS UnitAttribute,h.fixed_unit AS FixedUnit
             FROM sources s LEFT JOIN home_attributes h ON s.id=h.source_id WHERE s.id=@id AND s.kind='ha'
             """, new { id }, tx, cancellationToken: ct));

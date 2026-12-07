@@ -308,12 +308,12 @@ static class PortableArchive
             await using var tx = await c.BeginTransactionAsync(ct);
             await RouteTracks.Lock(c, tx);
             await c.ExecuteAsync(
-                "LOCK TABLE garmin_account,sources,entry_types,entries,analysis_experiments IN ACCESS EXCLUSIVE MODE",
+                "LOCK TABLE garmin_account,sources,home_account,entry_types,entries,analysis_experiments IN ACCESS EXCLUSIVE MODE",
                 transaction: tx
             );
             if (
                 await c.ExecuteScalarAsync<bool>(
-                    $"SELECT EXISTS(SELECT FROM screen_intervals) OR EXISTS(SELECT FROM route_points) OR EXISTS(SELECT FROM google_timeline_records) OR EXISTS(SELECT FROM {ManualLocationVisits.Table}) OR EXISTS(SELECT FROM {ManualLocationTrips.Table}) OR EXISTS(SELECT FROM entries) OR EXISTS(SELECT FROM sources) OR EXISTS(SELECT FROM garmin_account) OR EXISTS(SELECT FROM analysis_experiments) OR EXISTS(SELECT FROM entry_types WHERE NOT (key=ANY(@keys)))",
+                    $"SELECT EXISTS(SELECT FROM screen_intervals) OR EXISTS(SELECT FROM route_points) OR EXISTS(SELECT FROM google_timeline_records) OR EXISTS(SELECT FROM {ManualLocationVisits.Table}) OR EXISTS(SELECT FROM {ManualLocationTrips.Table}) OR EXISTS(SELECT FROM entries) OR EXISTS(SELECT FROM sources) OR EXISTS(SELECT FROM garmin_account) OR EXISTS(SELECT FROM home_account) OR EXISTS(SELECT FROM analysis_experiments) OR EXISTS(SELECT FROM entry_types WHERE NOT (key=ANY(@keys)))",
                     new { keys = Catalog.Builtins.Select(t => t.Key).ToArray() },
                     tx
                 )

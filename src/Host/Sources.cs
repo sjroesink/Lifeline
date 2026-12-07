@@ -1,5 +1,3 @@
-using System.Net;
-using System.Net.Http.Headers;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Dapper;
@@ -79,7 +77,7 @@ static class Sources
 
     static bool UsesGarminAccount(string kind) => kind is "garmin" or "garmin-extra";
 
-    static string ProtectKey(IDataProtectionProvider keys, string? token)
+    internal static string ProtectKey(IDataProtectionProvider keys, string? token)
     {
         if (string.IsNullOrWhiteSpace(token) || token.Length > 8192)
             throw new ArgumentException("Enter a valid credential.");
@@ -91,16 +89,13 @@ static class Sources
         ON CONFLICT(singleton) DO UPDATE SET secret=EXCLUDED.secret
         """;
 
-    internal static string HomeUrl(IConfiguration cfg)
-    {
-        if (
-            !Uri.TryCreate(cfg["HA_URL"], UriKind.Absolute, out var uri)
-            || uri.Scheme is not ("http" or "https")
-            || !string.IsNullOrEmpty(uri.UserInfo)
-        )
-            throw new ArgumentException("Configure HA_URL on the server first.");
-        return uri.AbsoluteUri.TrimEnd('/');
-    }
+    internal static string? ConfiguredHomeUrl(IConfiguration cfg) =>
+        Uri.TryCreate(cfg["HA_URL"], UriKind.Absolute, out var uri) && (uri.Scheme is "http" or "https")
+        && uri.UserInfo.Length == 0 && uri.Query.Length == 0 && uri.Fragment.Length == 0
+            ? uri.AbsoluteUri.TrimEnd('/') : null;
+
+    internal static string HomeUrl(IConfiguration cfg) => ConfiguredHomeUrl(cfg)
+        ?? throw new ArgumentException("Configure HA_URL on the server first.");
 
     internal static void CheckEntity(string entity)
     {
@@ -110,6 +105,7 @@ static class Sources
 
     public static void Map(RouteGroupBuilder api)
     {
+        HomeAccount.Map(api);
         api.MapGet("/garmin/account", async (NpgsqlDataSource db) =>
         {
             await using var c = await db.OpenConnectionAsync();
@@ -133,6 +129,7 @@ static class Sources
                 db,
                 """
                 SELECT id,kind,label,entity,h.attribute_name AS attribute,h.unit_attribute AS "unitAttribute",h.fixed_unit AS "fixedUnit",
+                  (s.kind='ha' AND s.secret='') AS "sharedHomeCredential",
                   coalesce((SELECT jsonb_agg(jsonb_build_object('until',p.until_at,'entity',p.entity) ORDER BY p.until_at)
                     FROM home_entity_periods p WHERE p.source_id=s.id),'[]') AS "earlierEntities",
                   paused,interval_minutes AS "intervalMinutes",last_success AS "lastSuccess",
@@ -148,43 +145,6 @@ static class Sources
                 """, new { archiveThrough, graceStart = Weather.ArchiveGraceStart(archiveThrough) }
             );
         }).Produces<SourceStatus[]>();
-        api.MapPost(
-            "/connections/discover",
-            async (
-                DiscoverInput input,
-                IConfiguration cfg,
-                IHttpClientFactory clients,
-                CancellationToken ct
-            ) =>
-            {
-                using var req = new HttpRequestMessage(
-                    HttpMethod.Get,
-                    HomeUrl(cfg) + "/api/states"
-                );
-                req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", input.Token);
-                try
-                {
-                    using var response = await clients.CreateClient("sources").SendAsync(req, ct);
-                    if (!response.IsSuccessStatusCode)
-                        return HomeFields.UpstreamFailure(response.StatusCode);
-                    var items = await response.Content.ReadFromJsonAsync<JsonElement>(ct);
-                    return Results.Ok(
-                        items
-                            .EnumerateArray()
-                            .Select(e => new
-                            {
-                                id = e.GetProperty("entity_id").GetString(),
-                                unit = e.GetProperty("attributes").String("unit_of_measurement"),
-                            })
-                            .ToArray()
-                    );
-                }
-                catch (HttpRequestException)
-                {
-                    return Results.BadRequest(new { error = "Home Assistant is unavailable." });
-                }
-            }
-        );
         api.MapPost("/connections/home-preview", HomeFields.Preview).Produces<HomeFields.PreviewResult>().Produces(400);
         api.MapPost(
             "/connections",
@@ -202,7 +162,6 @@ static class Sources
                 var environment = input.Kind is "weather" or "air";
                 if (
                     input.Kind is not ("garmin" or "garmin-extra" or "ha" or "weather" or "air")
-                    || (input.Kind == "ha" && string.IsNullOrWhiteSpace(input.Token))
                     || string.IsNullOrWhiteSpace(input.Label)
                     || input.Label.Length > 100
                     || input.StartDay.Year < 1990
@@ -225,9 +184,11 @@ static class Sources
                 if (input.Kind == "garmin-extra" && !GarminExtra.Datasets.Contains(input.Entity))
                     throw new ArgumentException("Select a Garmin dataset.");
                 var id = Guid.NewGuid();
-                var secret = input.Kind == "ha" ? ProtectKey(keys, input.Token) : "";
+                var secret = input.Kind == "ha" && !string.IsNullOrWhiteSpace(input.Token) ? ProtectKey(keys, input.Token) : "";
                 await using var c = await db.OpenConnectionAsync();
                 await using var tx = await c.BeginTransactionAsync();
+                if (input.Kind == "ha" && secret.Length == 0 && !await HomeAccount.Configured(url, c, tx))
+                    return Results.Conflict(new { error = "Save the Home Assistant access token first." });
                 if (UsesGarminAccount(input.Kind))
                 {
                     // Older clients submit a key with the first source.
@@ -373,6 +334,13 @@ static class Sources
                             tx
                         );
                         break;
+                    case "use-home-account":
+                        if (kind != "ha") throw new ArgumentException("This action requires a Home Assistant entity.");
+                        var homeUrl = await c.QuerySingleAsync<string>("SELECT base_url FROM sources WHERE id=@id", new { id }, tx);
+                        if (!await HomeAccount.Configured(homeUrl, c, tx))
+                            return Results.Conflict(new { error = "Save a Home Assistant token for this source's server first." });
+                        await c.ExecuteAsync("UPDATE sources SET secret='' WHERE id=@id", new { id }, tx);
+                        break;
                     case "rename":
                         if (kind != "ha")
                             throw new ArgumentException(
@@ -495,6 +463,10 @@ static class Sources
                         );
                         goto case "resume";
                     case "resume":
+                        if (kind == "ha" && !await c.ExecuteScalarAsync<bool>($"""
+                            SELECT {HomeAccount.EffectiveSecret}<>'' FROM sources s WHERE id=@id
+                            """, new { id }, tx))
+                            return Results.Conflict(new { error = "Save the Home Assistant access token first." });
                         if (
                             UsesGarminAccount(kind)
                             && !await c.ExecuteScalarAsync<bool>(

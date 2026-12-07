@@ -45,9 +45,10 @@ sealed class SyncWorker(
         await ScheduleMissedDays(c, today, ct);
         await using var tx = await c.BeginTransactionAsync(ct);
         var s = await c.QuerySingleOrDefaultAsync<SourceRow>(
-            """
+            $"""
             SELECT id,kind,base_url AS BaseUrl,
-              CASE WHEN kind IN ('garmin','garmin-extra') THEN (SELECT secret FROM garmin_account) ELSE secret END AS secret,
+              CASE WHEN kind IN ('garmin','garmin-extra') THEN (SELECT secret FROM garmin_account)
+                   WHEN kind='ha' THEN {HomeAccount.EffectiveSecret} ELSE s.secret END AS secret,
               entity,interval_minutes AS IntervalMinutes,failures,h.attribute_name AS Attribute,h.unit_attribute AS UnitAttribute,h.fixed_unit AS FixedUnit
             FROM sources s LEFT JOIN home_attributes h ON h.source_id=s.id WHERE NOT paused AND next_run<=now()
               AND EXISTS(SELECT FROM sync_jobs j WHERE j.source_id=s.id AND j.due_at<=now()

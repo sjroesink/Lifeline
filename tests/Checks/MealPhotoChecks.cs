@@ -136,7 +136,7 @@ sealed class MealPhotoChecks
     }
 
     internal static Task ResetArchiveTarget(NpgsqlConnection sql) => sql.ExecuteAsync("""
-        TRUNCATE garmin_account,sources,entries,analysis_experiments,route_points,screen_intervals,google_timeline_records,manual_location_visits,manual_location_trips CASCADE;
+        TRUNCATE garmin_account,home_account,sources,entries,analysis_experiments,route_points,screen_intervals,google_timeline_records,manual_location_visits,manual_location_trips CASCADE;
         DELETE FROM entry_types WHERE NOT (key=ANY(@keys));
         """, new { keys = Catalog.Builtins.Select(type => type.Key).ToArray() });
 

@@ -16,7 +16,7 @@ export function homeFields(selection: HomeSelection) {
 
 export function HomeFieldSelector({ entity, token, selection, change }: {
   entity: string;
-  token: string;
+  token: string | null;
   selection: HomeSelection;
   change: (value: HomeSelection) => void;
 }) {
@@ -69,7 +69,7 @@ export function HomeFieldSelector({ entity, token, selection, change }: {
           onChange={(e) => change({ ...selection, fixedUnit: e.target.value })} />
       </label>
     </>}
-    <button type="button" disabled={!entity || !token || busy} onClick={preview}>{labels.homePreview}</button>
+    <button type="button" disabled={!entity || token === "" || busy} onClick={preview}>{labels.homePreview}</button>
     {sample && <p role="status">{sample}</p>}
   </>;
 }

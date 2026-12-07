@@ -135,17 +135,19 @@ static class HomeLiveChecks
         });
         await mock.StartAsync();
         var id = Guid.NewGuid();
+        var url = mock.Urls.Single();
         try
         {
             await sql.ExecuteAsync(
                 """
+                INSERT INTO home_account(base_url,secret) VALUES(@url,@protectedKey);
                 INSERT INTO sources(id,kind,label,base_url,secret,entity,interval_minutes,start_day,backfill_day,next_run)
-                VALUES(@id,'ha','Live test',@url,@protectedKey,@entity,60,'2025-01-01','2025-01-01','infinity')
+                VALUES(@id,'ha','Live test',@url,'',@entity,60,'2025-01-01','2025-01-01','infinity')
                 """,
                 new
                 {
                     id,
-                    url = mock.Urls.Single(),
+                    url,
                     protectedKey,
                     entity,
                 }
@@ -201,7 +203,7 @@ static class HomeLiveChecks
                 throw new Exception("Live subscription reintroduced an excluded day.");
             await Toggle("live-off");
             Console.WriteLine(
-                "OK entity-scoped WebSocket: reconnect, state deltas, privacy, deduplication and erasures"
+                "OK entity-scoped WebSocket with a shared credential: reconnect, state deltas, privacy, deduplication and erasures"
             );
         }
         finally
@@ -209,6 +211,7 @@ static class HomeLiveChecks
             sendAfterErase.TrySetResult();
             finish.TrySetResult();
             await mock.StopAsync();
+            await sql.ExecuteAsync("DELETE FROM home_account WHERE base_url=@url", new { url });
         }
     }
 }

@@ -16,7 +16,7 @@ sealed class HomeLiveWorker(
 
     readonly Dictionary<Guid, Listener> listeners = [];
     const string Current =
-        "id=@id AND kind='ha' AND live_enabled AND NOT paused AND secret=@secret AND entity=@entity AND base_url=@baseUrl";
+        $"id=@id AND kind='ha' AND live_enabled AND NOT paused AND {HomeAccount.EffectiveSecret}=@secret AND entity=@entity AND base_url=@baseUrl";
 
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
@@ -29,8 +29,8 @@ sealed class HomeLiveWorker(
                     await using var c = await db.OpenConnectionAsync(ct);
                     var desired = (
                         await c.QueryAsync<SourceRow>(
-                            """
-                            SELECT id,kind,base_url AS BaseUrl,secret,entity,0 AS IntervalMinutes,0 AS Failures,
+                            $"""
+                            SELECT id,kind,base_url AS BaseUrl,{HomeAccount.EffectiveSecret} AS secret,entity,0 AS IntervalMinutes,0 AS Failures,
                                    h.attribute_name AS Attribute,h.unit_attribute AS UnitAttribute,h.fixed_unit AS FixedUnit
                             FROM sources s LEFT JOIN home_attributes h ON h.source_id=s.id WHERE kind='ha' AND live_enabled AND NOT paused
                             """
@@ -93,6 +93,7 @@ sealed class HomeLiveWorker(
             try
             {
                 await Status("connecting");
+                if (source.Secret.Length == 0) throw new SourceProblem("Save the Home Assistant access token first.", auth: true);
                 var key = keys.CreateProtector("source-credentials").Unprotect(source.Secret);
                 using var channel = await HomeSocket.Connect(source.BaseUrl, key, ct);
                 using (var handshake = CancellationTokenSource.CreateLinkedTokenSource(ct))
@@ -142,7 +143,7 @@ sealed class HomeLiveWorker(
             await using var c = await db.OpenConnectionAsync(ct);
             var args = new DynamicParameters(source);
             args.Add("status", status);
-            await c.ExecuteAsync("UPDATE sources SET live_status=@status WHERE " + Current, args);
+            await c.ExecuteAsync("UPDATE sources s SET live_status=@status WHERE " + Current, args);
         }
     }
 
@@ -156,7 +157,7 @@ sealed class HomeLiveWorker(
         args.Add("observed", batch.Points[0].At);
         if (
             await c.QuerySingleOrDefaultAsync<Guid?>(
-                "SELECT id FROM sources WHERE " + Current + " AND start_day<=@day FOR UPDATE",
+                "SELECT id FROM sources s WHERE " + Current + " AND start_day<=@day FOR UPDATE",
                 args,
                 tx
             ) == null

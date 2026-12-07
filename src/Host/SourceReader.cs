@@ -44,6 +44,7 @@ sealed class SourceReader(
         var midnight = Database.Midnight(day, zone);
         if (source.Kind == "ha")
         {
+            if (source.Secret.Length == 0) throw new SourceProblem("Save the Home Assistant access token first.", auth: true);
             var key = keys.CreateProtector("source-credentials").Unprotect(source.Secret);
             var end = Database.Midnight(day.AddDays(1), zone);
             var batches = new List<Batch>();

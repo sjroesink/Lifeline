@@ -743,6 +743,8 @@ try
         await JournalStudyChecks.VerifyCustomFields(http, customOutcomeExperiment);
         Check(await sql.ExecuteScalarAsync<bool>("SELECT EXISTS(SELECT FROM home_attributes WHERE source_id=@thermostat AND attribute_name='current_temperature' AND unit_attribute='temperature_unit')", new { thermostat }),
             "Portable import preserves the selected thermostat field and unit source.");
+        Check(!(await http.GetFromJsonAsync<HomeAccountStatus>("home-assistant/account"))!.Configured,
+            "Portable import restores Home Assistant mappings without their shared credential.");
         await HomeEntityHistoryChecks.VerifyStored(sql, thermostat);
         Check(await sql.ExecuteScalarAsync<int>("SELECT count(*) FROM screen_intervals")==2,
             "Portable import restores both retained phone intervals and honors a newer screen erasure.");
