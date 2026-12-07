@@ -374,18 +374,32 @@ try
             BaseAddress = new Uri("http://127.0.0.1:" + port + "/api/v1/"),
             Timeout = evaluationModel is null ? TimeSpan.FromSeconds(10) : TimeSpan.FromMinutes(4),
         };
-        for (int i = 0; ; i++)
+        using (var startup = new CancellationTokenSource(TimeSpan.FromSeconds(30)))
         {
-            if (process.HasExited)
-                throw new Exception("Test host stopped during startup: " + childErrors);
+            HttpRequestException? lastFailure = null;
             try
             {
-                (await http.GetAsync("/health/ready")).EnsureSuccessStatusCode();
-                break;
+                while (true)
+                {
+                    if (process.HasExited)
+                        throw new Exception("Test host stopped during startup: " + childErrors);
+                    try
+                    {
+                        using var response = await http.GetAsync("/health/ready", startup.Token);
+                        response.EnsureSuccessStatusCode();
+                        break;
+                    }
+                    catch (HttpRequestException error)
+                    {
+                        lastFailure = error;
+                        await Task.Delay(100, startup.Token);
+                    }
+                }
             }
-            catch (HttpRequestException) when (i < 15)
+            catch (OperationCanceledException error) when (startup.IsCancellationRequested)
             {
-                await Task.Delay(100);
+                throw new TimeoutException("Test host did not become ready within 30 seconds. " + childErrors,
+                    lastFailure ?? (Exception)error);
             }
         }
         Check(
