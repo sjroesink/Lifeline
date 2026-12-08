@@ -2,6 +2,7 @@
   "list_metrics": "Discover available metrics, units and date ranges.",
   "get_coverage": "Read import coverage counts for one source and date range, including empty, unsupported and missing days.",
   "get_series": "Read observations for a selected measurement series and reporting period.",
+  "get_workouts": "Read an approved workout overview for one sport or all sports in a selected period. Includes calendar dates, recorded distances and durations, weekly totals and import coverage.",
   "search_events": "Read one reviewed page of journal events matching the selected period and filters, with field values when approved.",
   "compare_periods": "Read an approved aggregate comparison of two calendar periods for recovery, a measurement series, or one journal field. Also supports caffeine exposure groups or one ingredient across matched symptom and control windows.",
   "compute_correlation": "Read an aggregate lagged Spearman rank correlation for one approved pair. Includes period, coverage and available block interval. May include a separately approved partial Spearman summary with one numeric control.",

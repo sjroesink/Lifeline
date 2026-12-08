@@ -218,7 +218,8 @@ sealed class SyncWorker(
         {
             await c.ExecuteAsync(
                 """
-                INSERT INTO raw_records(source_id,dataset,day,hash,payload) VALUES(@id,@dataset,@day,@hash,CAST(@raw AS jsonb)) ON CONFLICT DO NOTHING
+                INSERT INTO raw_records(source_id,dataset,day,hash,payload) VALUES(@id,@dataset,@day,@hash,CAST(@raw AS jsonb))
+                ON CONFLICT (source_id,dataset,day,hash) DO UPDATE SET received_at=now() WHERE excluded.dataset='activities'
                 """,
                 args,
                 tx

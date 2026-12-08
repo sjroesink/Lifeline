@@ -54,7 +54,9 @@ static class ApiContract
                 || context.JsonTypeInfo.Type == typeof(LegacyReading) || context.JsonTypeInfo.Type == typeof(NightSensorHistory.NightSensorInterval)
                 || context.JsonTypeInfo.Type == typeof(SeriesPatternCell) || context.JsonTypeInfo.Type == typeof(HomeComparisonReading)
                 || context.JsonTypeInfo.Type == typeof(GarminRecoveryComparisonMetric)
-                || context.JsonTypeInfo.Type == typeof(SeriesCalendarBucket))
+                || context.JsonTypeInfo.Type == typeof(SeriesCalendarBucket)
+                || context.JsonTypeInfo.Type == typeof(WorkoutReports.WorkoutSession)
+                || context.JsonTypeInfo.Type == typeof(WorkoutReports.WorkoutTotals))
                 foreach (var property in schema.Properties!.Values.OfType<OpenApiSchema>().Where(p => p.Format == "double"))
                 {
                     property.Type &= ~JsonSchemaType.String;

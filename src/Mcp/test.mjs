@@ -40,7 +40,7 @@ const client = new Client({ name: "integration-check", version: "1" });
 try {
   await client.connect(transport);
   const { tools } = await client.listTools();
-  assert.equal(tools.length, 11);
+  assert.equal(tools.length, 12);
   assert.match(tools.find(t => t.name === "compare_periods").description, /matched symptom and control windows/);
   assert.ok(tools.some((t) => t.name === "get_coverage"));
   assert.ok(tools.every((tool) => tool.annotations?.readOnlyHint));
@@ -54,6 +54,25 @@ try {
     arguments: { grant },
   });
   assert.deepEqual(JSON.parse(read.content[0].text), sample);
+  const workoutTool = "get_workouts";
+  const workoutTotals = { count: 1, withDistance: 1, withDuration: 1, distanceMeters: 10000, durationSeconds: 3600, longestMeters: 10000 };
+  const workoutDates = { from: "2024-04-01", to: "2024-04-07", verifiedDays: 7 };
+  const workoutReport = { tool: workoutTool, selection: "workouts", result: {
+    method: "recorded-workouts-v1", sport: "running", ...workoutDates, zone: "Europe/Amsterdam", unknownSport: 0,
+    conflicts: 0, totals: workoutTotals, weeks: [{ ...workoutDates, totals: workoutTotals }],
+    sessions: [{ day: "2024-04-02", sport: "running", distanceMeters: 10000, durationSeconds: 3600 }],
+  } };
+  const workoutApproval = await fetch(new URL("/api/v1/shares", url), {
+    method: "POST",
+    headers: { ...headers, cookie },
+    body: JSON.stringify({ tool: workoutTool, result: workoutReport }),
+  });
+  assert.equal(workoutApproval.status, 200);
+  const workoutArgs = { grant: (await workoutApproval.json()).grant };
+  assert.equal((await client.callTool({ name: "get_series", arguments: workoutArgs })).isError, true);
+  const workoutResult = await client.callTool({ name: workoutTool, arguments: workoutArgs });
+  assert.deepEqual(JSON.parse(workoutResult.content[0].text), workoutReport);
+  assert.equal((await client.callTool({ name: workoutTool, arguments: workoutArgs })).isError, true);
   const selection = "/analyses/periods?from=2018-01-01&to=2018-01-31";
   const preview = await fetch(new URL("/api/v1" + selection, url), {
     headers: { cookie },

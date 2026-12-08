@@ -891,6 +891,7 @@ try
         await JournalAnalysisChecks.Run(http, sql, garmin, ha);
         await FoodHeadacheChecks.Run(http, sql);
         await TrainingRecoveryChecks.Run(http, sql, db, garmin);
+        await WorkoutChecks.Run(http, sql);
         await JournalPeriodChecks.Run(http);
         await IllnessAnalysisChecks.Run(http, sql, garmin, ha);
         await CorrelationChecks.Run(http, sql, garmin, ha);

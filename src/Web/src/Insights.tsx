@@ -7,6 +7,7 @@ import { JournalQuestions } from "./JournalQuestions";
 import { ScreenSleep } from "./ScreenTime";
 import { SeriesPatterns } from "./SeriesPatterns";
 import { SeriesCalendar } from "./SeriesCalendar";
+import { WorkoutOverview } from "./WorkoutOverview";
 import { useEffect, useState } from "react";
 import { Night, api, duration, type EntryType } from "./data";
 type Comparison = {
@@ -140,6 +141,7 @@ export function Insights({
         </p>
         {comparison && <CaffeineNights key={day + days} end={day} days={days} cutoff="14:00" outcome="duration" onDay={onDay} />}
       </section>
+      <WorkoutOverview key={"workouts-" + day} day={day} />
       <PeriodComparison key={day} day={day} types={types} />
       <SeriesPatterns key={"patterns-" + day} day={day} />
       <SeriesCalendar key={"series-calendar-" + day} day={day} />

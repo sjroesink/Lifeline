@@ -41,6 +41,7 @@ static class ReportSharePolicy
                 case CalendarShare.ToolName: return CalendarShare.IsValid(input);
                 case CorrelationShare.ToolName: CorrelationShare.Validate(input); return true;
                 case PeriodComparisonShare.ToolName: return PeriodComparisonShare.IsValid(input);
+                case WorkoutReports.ToolName: return WorkoutReports.ValidateShare(input);
                 case "list_metrics": return ValidatePreview<MetricCatalogRow[]>(input, tool, (selection, rows) => selection == "/metrics"
                     && rows.All(row => row != null && row.Source != Guid.Empty && Present(row.Label) && Present(row.Metric)
                         && row.Unit != null && row.First <= row.Last));

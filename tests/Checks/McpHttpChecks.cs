@@ -196,7 +196,7 @@ static class McpHttpChecks
             );
         await using var aggregated = await Client(Token());
         var tools = await aggregated.ListToolsAsync();
-        if (tools.Count != 9 || tools.Any(t => t.Name is "get_series" or "search_events"))
+        if (tools.Count != 9 || tools.Any(t => t.Name is "get_series" or "search_events" or WorkoutReports.ToolName))
             throw new Exception("Aggregate-only clients must discover only aggregate reports.");
         if (tools.Single(t => t.Name == "compare_periods").Description?.Contains("matched symptom and control windows") != true)
             throw new Exception("Private HTTP clients must be able to discover matched food comparisons.");
@@ -206,7 +206,7 @@ static class McpHttpChecks
                 client: "second"
             )
         );
-        if ((await detailed.ListToolsAsync()).Count != 11)
+        if ((await detailed.ListToolsAsync()).Count != 12)
             throw new Exception(
                 "The scoped client could not discover the approved report classes."
             );
@@ -393,6 +393,18 @@ static class McpHttpChecks
                 observedAt = "2024-01-01T10:00:00Z", zone = "Europe/Amsterdam", values = new { text = "Fixture approved text" }, valuesTooLarge = false } },
         } };
         await using var seriesOnly = await Client(Token(scope: "lifeline.reports lifeline.series", client: "second"));
+        const string workoutTool = WorkoutReports.ToolName;
+        var workouts = new { tool = workoutTool, selection = "workouts", result = WorkoutChecks.Sample };
+        args["grant"] = await Grant(workoutTool, "second", workouts);
+        if ((await aggregated.CallToolAsync(workoutTool, args)).IsError != true
+            || (await seriesOnly.CallToolAsync("get_series", args)).IsError != true)
+            throw new Exception("Workout shares require the configured recipient, measurement scope and matching tool.");
+        var releasedWorkouts = await seriesOnly.CallToolAsync(workoutTool, args);
+        if (releasedWorkouts.IsError == true
+            || !JsonElement.DeepEquals(JsonSerializer.Deserialize<JsonElement>(((TextContentBlock)releasedWorkouts.Content.Single()).Text),
+                JsonSerializer.SerializeToElement(workouts, Database.Json))
+            || (await seriesOnly.CallToolAsync(workoutTool, args)).IsError != true)
+            throw new Exception("The series scope permits exactly the reviewed workout report once.");
         args["grant"] = await Grant("search_events", "second", events);
         if ((await seriesOnly.CallToolAsync("search_events", args)).IsError != true)
             throw new Exception("A client with the measurement scope cannot redeem a journal page for the same recipient.");

@@ -190,7 +190,7 @@ sealed record McpAccess(Uri? Resource, string[] Clients)
         && (
             tool switch
             {
-                "get_series" => HasScope(user, "lifeline.series"),
+                "get_series" or WorkoutReports.ToolName => HasScope(user, "lifeline.series"),
                 "search_events" => HasScope(user, "lifeline.journal")
                     && HasScope(user, "lifeline.notes"),
                 _ => true,

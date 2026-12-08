@@ -184,6 +184,7 @@ GarminFiles.Map(api);
 GoogleTimelineImport.Map(api);
 LocationTimeline.Map(api);
 Analysis.Map(api);
+WorkoutReports.Map(api);
 NightCorrections.Map(api);
 Statistics.Map(api);
 JournalAnalyses.Map(api);

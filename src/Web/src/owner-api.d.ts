@@ -1669,6 +1669,112 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/analyses/workouts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query: {
+                    from: string;
+                    sport: string;
+                    to: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["WorkoutReport"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Owner sign-in required. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/analyses/workouts.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query: {
+                    from: string;
+                    sport: string;
+                    to: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description File download. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/csv": string;
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Owner sign-in required. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/archive": {
         parameters: {
             query?: never;
@@ -9383,6 +9489,56 @@ export interface components {
             /** Format: uuid */
             revision: null | string;
             visitId: string;
+        };
+        WorkoutReport: {
+            /** Format: int32 */
+            conflicts: number;
+            /** Format: date */
+            from: string;
+            method: string;
+            sessions: components["schemas"]["WorkoutSession"][];
+            sport: string;
+            /** Format: date */
+            to: string;
+            totals: components["schemas"]["WorkoutTotals"];
+            /** Format: int32 */
+            unknownSport: number;
+            /** Format: int32 */
+            verifiedDays: number;
+            weeks: components["schemas"]["WorkoutWeek"][];
+            zone: string;
+        };
+        WorkoutSession: {
+            /** Format: date */
+            day: string;
+            /** Format: double */
+            distanceMeters: null | number;
+            /** Format: double */
+            durationSeconds: null | number;
+            sport: string;
+        };
+        WorkoutTotals: {
+            /** Format: int32 */
+            count: number;
+            /** Format: double */
+            distanceMeters: null | number;
+            /** Format: double */
+            durationSeconds: null | number;
+            /** Format: double */
+            longestMeters: null | number;
+            /** Format: int32 */
+            withDistance: number;
+            /** Format: int32 */
+            withDuration: number;
+        };
+        WorkoutWeek: {
+            /** Format: date */
+            from: string;
+            /** Format: date */
+            to: string;
+            totals: components["schemas"]["WorkoutTotals"];
+            /** Format: int32 */
+            verifiedDays: number;
         };
     };
     responses: never;
