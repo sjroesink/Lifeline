@@ -10,7 +10,7 @@ WORKDIR /work
 COPY src/Host/Life.csproj src/Host/
 RUN dotnet restore src/Host/Life.csproj
 COPY src/Host/ src/Host/
-COPY src/Mcp/tools.json src/Mcp/
+COPY src/Mcp/tools.json src/Mcp/raw-tools.json src/Mcp/
 COPY --from=web /work/src/Host/wwwroot/ src/Host/wwwroot/
 RUN dotnet publish src/Host/Life.csproj -c Release --no-restore -o /publish
 
