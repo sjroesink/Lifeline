@@ -273,6 +273,14 @@ Use JWT access tokens with `typ=at+jwt`, a lifetime of at most 15 minutes, and `
 
 Recreate the app service, connect the agent to the resource URL, then choose its client ID under **Beheer → Analyse delen met een agent** before approving the report. The resulting code works once, for that tool and client. The local stdio adapter has a separate recipient option. **Alle vrijgaven intrekken** invalidates outstanding grants across transports. Removing a client ID and restarting the app also prevents subsequent HTTP use by that client. An HTTP tool returns the approved report snapshot and requires a fresh grant for another report.
 
+### Direct raw data access
+
+Open **Beheer → Ruwe gegevens via MCP → MCP-toegangssleutels beheren** to issue a separate expiring key for a trusted stdio client. Store the downloaded key file with access restricted to that client. Set the adapter's `LIFE_RAW_TOKEN_FILE` environment variable to its absolute path and reload the client. The adapter sends the key to Lifeline over HTTPS. Only its hash is stored in Lifeline. Revoke a key in the same management panel to deny subsequent requests. Raw credentials have access to health and location history, journal text and available photos. Any session that can use the configured client can request those records. A private Streamable HTTP client can instead receive the explicitly authorized OAuth scope `lifeline.raw` alongside `lifeline.reports`.
+
+- `list_raw_datasets` lists the stored columns and supported filters. This includes source payloads in `raw_records`, individual measurements, journal rows and revisions, imported and phone location evidence, screen intervals, experiments, and meal photos.
+- `read_raw_rows` reads one dataset. Where supported, narrow the request by inclusive reporting date, source ID, upstream dataset or metric. Omit date filters to traverse its full history. Repeat the same filters and page size with `nextCursor`. Pages reflect the live database.
+- `read_raw_record` reconstructs a referenced oversized JSON row or retained BMP photo. Decode and concatenate the bytes from successive base64 chunks, starting at offset zero and following `nextOffset`. The catalog exposes curated data columns. It excludes erased records, credentials, signing keys and other operational secrets.
+
 ## Storage and recovery
 
 PostgreSQL stores versioned entry types, revisions, normalized observations, source windows, raw source records and the persistent sync queue. The app applies numbered SQL migrations at startup under a database lock. Npgsql and Dapper execute parameterized queries. The application stores encryption keys and a persistent erasure register in the `keys` volume. Restrict access to that volume and use encrypted disks on the host.

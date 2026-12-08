@@ -17,6 +17,7 @@ sealed record McpAccess(Uri? Resource, string[] Clients)
         "lifeline.series",
         "lifeline.journal",
         "lifeline.notes",
+        McpRawData.OAuthScope,
     ];
     const string MetadataPath = "/.well-known/oauth-protected-resource/mcp";
     static readonly JsonElement GrantSchema = JsonSerializer.Deserialize<JsonElement>(
@@ -131,15 +132,28 @@ sealed record McpAccess(Uri? Resource, string[] Clients)
                                         DestructiveHint = false,
                                     },
                                 })
+                                .Concat(HasScope(ctx.User, McpRawData.OAuthScope) ? McpRawData.Tools.Values : [])
                                 .ToList(),
                         }
                     )
             )
             .WithCallToolHandler(
-                (ctx, ct) =>
+                async (ctx, ct) =>
                 {
                     var name = ctx.Params?.Name;
                     string? json = null;
+                    if (McpRawData.IsTool(name))
+                    {
+                        if (!HasScope(ctx.User, McpRawData.OAuthScope))
+                            return Result(null);
+                        try
+                        {
+                            var arguments = JsonSerializer.SerializeToElement(ctx.Params!.Arguments ?? new Dictionary<string, JsonElement>());
+                            var result = await ctx.Services!.GetRequiredService<McpRawData>().Execute(name!, arguments, ct);
+                            return Result(JsonSerializer.Serialize(result, Database.Json));
+                        }
+                        catch (ArgumentException error) { return Result(null, error.Message); }
+                    }
                     if (
                         name != null
                         && ReportShares.Tools.ContainsKey(name)
@@ -151,24 +165,17 @@ sealed record McpAccess(Uri? Resource, string[] Clients)
                     )
                         json = ctx.Services!.GetRequiredService<ReportShares>()
                             .Redeem(name, grant.GetString(), client);
-                    return ValueTask.FromResult(
-                        new CallToolResult
-                        {
-                            IsError = json == null,
-                            Content =
-                            [
-                                new TextContentBlock
-                                {
-                                    Text = json
-                                        ?? "This report is unavailable for this client, scope or grant.",
-                                },
-                            ],
-                        }
-                    );
+                    return Result(json);
                 }
             );
         return new(resource, clients);
     }
+
+    static CallToolResult Result(string? json, string? error = null) => new()
+    {
+        IsError = json == null,
+        Content = [new TextContentBlock { Text = json ?? error ?? "This report is unavailable for this client, scope or grant." }],
+    };
 
     static bool Https(
         string? value,

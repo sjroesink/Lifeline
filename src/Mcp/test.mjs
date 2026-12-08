@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
+import { mkdtempSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 
@@ -305,4 +308,58 @@ try {
   );
 } finally {
   await client.close();
+}
+
+const label = "Fixture raw adapter " + crypto.randomUUID();
+const credentialsUrl = new URL("/api/v1/mcp/raw-credentials", url);
+const issued = await fetch(credentialsUrl, {
+  method: "POST",
+  headers: { ...headers, cookie },
+  body: JSON.stringify({ label, days: 1 }),
+});
+assert.equal(issued.status, 200);
+const { token } = await issued.json();
+const stored = await fetch(credentialsUrl, { headers: { cookie } });
+assert.equal(stored.status, 200);
+const credential = (await stored.json()).find(item => item.label === label);
+assert.ok(credential);
+const directory = mkdtempSync(join(tmpdir(), "lifeline-mcp-fixture-"));
+const keyFile = join(directory, "token");
+const rawTransport = new StdioClientTransport({
+  command: process.execPath,
+  args: [fileURLToPath(new URL("./server.mjs", import.meta.url))],
+  env: { LIFE_BASE_URL: url, LIFE_RAW_TOKEN_FILE: keyFile },
+});
+const rawClient = new Client({ name: "raw-integration-check", version: "1" });
+async function revoke() {
+  const result = await fetch(new URL(credentialsUrl.pathname + "/" + credential.id, url), {
+    method: "DELETE", headers: { ...headers, cookie },
+  });
+  assert.equal(result.status, 204);
+}
+try {
+  writeFileSync(keyFile, token, { mode: 0o600 });
+  await rawClient.connect(rawTransport);
+  const { tools } = await rawClient.listTools();
+  assert.equal(tools.length, 15);
+  assert.equal(tools.find(tool => tool.name === "read_raw_rows").annotations.readOnlyHint, true);
+  const listing = await rawClient.callTool({ name: "list_raw_datasets", arguments: {} });
+  assert.ok(JSON.parse(listing.content[0].text).datasets.some(dataset => dataset.name === "raw_records"));
+  const page = await rawClient.callTool({ name: "read_raw_rows", arguments: { dataset: "entry_types", limit: 1 } });
+  const result = JSON.parse(page.content[0].text);
+  assert.equal(result.rows.length, 1);
+  assert.ok(result.nextCursor);
+  const next = await rawClient.callTool({
+    name: "read_raw_rows",
+    arguments: { dataset: "entry_types", limit: 1, cursor: result.nextCursor },
+  });
+  assert.notDeepEqual(JSON.parse(next.content[0].text).rows[0].key, result.rows[0].key);
+  await revoke();
+  assert.equal((await rawClient.callTool({ name: "list_raw_datasets", arguments: {} })).isError, true);
+  console.log("The raw MCP adapter uses a reusable file credential, paginates results and honors revocation.");
+} finally {
+  await rawClient.close();
+  await revoke();
+  unlinkSync(keyFile);
+  rmdirSync(directory);
 }

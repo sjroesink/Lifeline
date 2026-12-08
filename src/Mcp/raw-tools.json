@@ -1,0 +1,36 @@
+{
+  "list_raw_datasets": {
+    "description": "List readable Lifeline datasets, stored column names, reporting time zone and supported filters.",
+    "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
+  },
+  "read_raw_rows": {
+    "description": "Read unaggregated records from one Lifeline dataset. Date filters include both endpoints. Omit dates to scan all available history. Pass nextCursor with the same filters to read the next page. Use read_raw_record for a record with a reference.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "dataset": { "type": "string" },
+        "from": { "type": "string", "format": "date" },
+        "to": { "type": "string", "format": "date" },
+        "sourceId": { "type": "string", "format": "uuid" },
+        "sourceDataset": { "type": "string", "maxLength": 120 },
+        "metric": { "type": "string", "maxLength": 160 },
+        "limit": { "type": "integer", "minimum": 1, "maximum": 100 },
+        "cursor": { "type": "string", "maxLength": 4096 }
+      },
+      "required": ["dataset"],
+      "additionalProperties": false
+    }
+  },
+  "read_raw_record": {
+    "description": "Read a large raw record or retained meal photo in base64 byte chunks. Start at offset 0, concatenate decoded bytes, and pass nextOffset until it is null.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "reference": { "type": "string", "minLength": 1, "maxLength": 4096 },
+        "offset": { "type": "integer", "minimum": 0, "maximum": 2147483646 }
+      },
+      "required": ["reference"],
+      "additionalProperties": false
+    }
+  }
+}

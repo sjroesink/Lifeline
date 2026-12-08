@@ -93,6 +93,7 @@ builder
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 builder.Services.AddSingleton<Privacy>();
 builder.Services.AddSingleton<ReportShares>();
+builder.Services.AddSingleton<McpRawData>();
 var mcp = McpAccess.Configure(builder.Services, config);
 builder.Services.AddSingleton(mcp);
 builder.Services.AddHostedService<SyncWorker>();
@@ -193,6 +194,7 @@ DraftAssistant.Map(api);
 QuestionPlanner.Map(api);
 Dictation.Map(api);
 ReportShares.Map(api);
+McpRawCredentials.Map(api);
 PortableArchive.Map(api);
 app.MapGet("/health/ready", async () =>
 {

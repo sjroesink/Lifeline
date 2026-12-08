@@ -17,6 +17,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.IdentityModel.Tokens;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
+using Npgsql;
 
 static class McpHttpChecks
 {
@@ -60,7 +61,7 @@ static class McpHttpChecks
         }
     }
 
-    internal static async Task Run()
+    internal static async Task Run(NpgsqlDataSource db, TimeZoneInfo zone)
     {
         using var rsa = RSA.Create(2048);
         using var untrustedKey = RSA.Create(2048);
@@ -81,6 +82,9 @@ static class McpHttpChecks
         var access = McpAccess.Configure(builder.Services, builder.Configuration);
         builder.Services.AddSingleton(access);
         builder.Services.AddSingleton<ReportShares>();
+        builder.Services.AddSingleton(db);
+        builder.Services.AddSingleton(zone);
+        builder.Services.AddSingleton<McpRawData>();
         builder.Services.Configure<JwtBearerOptions>("McpBearer", o =>
             o.BackchannelHttpHandler = new Discovery(rsa)
         );
@@ -198,6 +202,14 @@ static class McpHttpChecks
         var tools = await aggregated.ListToolsAsync();
         if (tools.Count != 9 || tools.Any(t => t.Name is "get_series" or "search_events" or WorkoutReports.ToolName))
             throw new Exception("Aggregate-only clients must discover only aggregate reports.");
+        if ((await aggregated.CallToolAsync("list_raw_datasets", new Dictionary<string, object?>())).IsError != true)
+            throw new Exception("An aggregate-only OAuth token must not read raw data.");
+        await using var rawClient = await Client(Token(scope: "lifeline.reports lifeline.raw"));
+        var rawTools = await rawClient.ListToolsAsync();
+        var rawCatalog = await rawClient.CallToolAsync("list_raw_datasets", new Dictionary<string, object?>());
+        if (rawTools.Count != 12 || !rawTools.Any(tool => tool.Name == "read_raw_rows" && tool.ProtocolTool.Annotations?.ReadOnlyHint == true)
+            || rawCatalog.IsError == true || !((TextContentBlock)rawCatalog.Content.Single()).Text.Contains("raw_records"))
+            throw new Exception("The raw OAuth scope must discover and execute only the advertised raw readers.");
         if (tools.Single(t => t.Name == "compare_periods").Description?.Contains("matched symptom and control windows") != true)
             throw new Exception("Private HTTP clients must be able to discover matched food comparisons.");
         await using var detailed = await Client(

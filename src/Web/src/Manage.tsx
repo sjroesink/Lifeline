@@ -14,6 +14,7 @@ import {
   localDate,
 } from "./data";
 import { ReportShare } from "./ReportShare";
+import { McpRawAccess } from "./McpRawAccess";
 import { BackupStatusPanel } from "./BackupStatusPanel";
 import { JournalExport } from "./JournalExport";
 import { MeasurementExport } from "./MeasurementExport";
@@ -801,6 +802,7 @@ export function Manage({
       <GarminFileImport onImport={load} />
       <GoogleTimelineImport openDay={openDay} />
       <ReportShare sources={sources} types={types} today={today} />
+      <McpRawAccess />
     </>
   );
 }

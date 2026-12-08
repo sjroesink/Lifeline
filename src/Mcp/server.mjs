@@ -13,6 +13,7 @@ if (
 )
   throw new Error("Use a private HTTPS endpoint or loopback HTTP.");
 const tools = JSON.parse(readFileSync(new URL("./tools.json", import.meta.url), "utf8"));
+const rawTools = JSON.parse(readFileSync(new URL("./raw-tools.json", import.meta.url), "utf8"));
 const server = new McpServer({ name: "daglicht", version: "0.1.0" });
 for (const [name, description] of Object.entries(tools)) {
   server.registerTool(
@@ -46,4 +47,49 @@ for (const [name, description] of Object.entries(tools)) {
     },
   );
 }
+const rawTokenFile = process.env.LIFE_RAW_TOKEN_FILE;
+if (rawTokenFile) {
+  for (const [name, definition] of Object.entries(rawTools)) {
+    server.registerTool(
+      name,
+      {
+        description: definition.description,
+        inputSchema: z.fromJSONSchema(definition.inputSchema),
+        annotations: { readOnlyHint: true, openWorldHint: false, destructiveHint: false },
+      },
+      async (arguments_) => {
+        let token;
+        try {
+          token = readFileSync(rawTokenFile, "utf8").trim();
+        } catch {
+          return rawError("The Lifeline credential file could not be read.");
+        }
+        if (!/^[0-9A-Fa-f]{64}$/.test(token))
+          return rawError("The Lifeline credential file does not contain a valid key.");
+        const reply = await fetch(new URL("/api/v1/shares/redeem", base), {
+          method: "POST",
+          redirect: "error",
+          headers: {
+            "Authorization": "Bearer " + token,
+            "Content-Type": "application/json",
+            "X-Life-Request": "1",
+          },
+          body: JSON.stringify({ tool: name, arguments: arguments_ }),
+          signal: AbortSignal.timeout(20000),
+        });
+        if (reply.status === 401)
+          return rawError("The Lifeline credential is invalid, expired or revoked.");
+        if (reply.status === 400)
+          return rawError((await reply.json()).error ?? "The raw-data request was rejected.");
+        if (!reply.ok) return rawError("The Lifeline raw-data request failed.");
+        return { content: [{ type: "text", text: await reply.text() }] };
+      },
+    );
+  }
+}
+
+function rawError(text) {
+  return { isError: true, content: [{ type: "text", text }] };
+}
+
 await server.connect(new StdioServerTransport());

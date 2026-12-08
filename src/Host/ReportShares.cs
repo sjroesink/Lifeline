@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Npgsql;
 
 namespace Life;
 
@@ -69,14 +70,25 @@ sealed class ReportShares
                 store.grants.Clear();
             return Results.NoContent();
         });
-        api.MapPost("/shares/redeem", (ShareGrant input, ReportShares store) =>
+        api.MapPost("/shares/redeem", async (ShareGrant input, ReportShares store, HttpContext ctx) =>
             {
+                if (McpRawData.IsTool(input.Tool))
+                {
+                    if (!await McpRawCredentials.IsAuthorized(ctx.Request,
+                        ctx.RequestServices.GetRequiredService<NpgsqlDataSource>(), ctx.RequestAborted))
+                        return Results.Unauthorized();
+                    if (input.Grant != null || input.Arguments is not { ValueKind: JsonValueKind.Object } arguments)
+                        return Results.BadRequest(new { error = "Provide raw-data tool arguments." });
+                    return Results.Ok(await ctx.RequestServices.GetRequiredService<McpRawData>()
+                        .Execute(input.Tool, arguments, ctx.RequestAborted));
+                }
+                if (input.Arguments != null) return Results.BadRequest(new { error = "Provide a report grant." });
                 var json = store.Redeem(input.Tool, input.Grant, null);
                 return json is null ? Results.NotFound() : Results.Text(json, "application/json");
             })
             .AllowAnonymous()
-            .WithDescription("Redeem an approved local stdio report with its single-use grant and matching tool name.")
-            .Produces<JsonElement>().Produces(404);
+            .WithDescription("Redeem an approved stdio report or read raw data using a dedicated bearer credential.")
+            .Produces<JsonElement>().Produces(400).Produces(401).Produces(404);
     }
 
     internal string? Redeem(string tool, string? grant, string? client)
@@ -99,4 +111,4 @@ sealed class ReportShares
 
 record ShareInput(string Tool, JsonElement Result, string? Client = null);
 
-record ShareGrant(string Tool, string Grant);
+record ShareGrant(string Tool, string? Grant = null, JsonElement? Arguments = null);
